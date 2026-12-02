@@ -365,6 +365,28 @@
           container.appendChild(details);
         });
       }
+      // ── Project (GitHub repo) ───────────────────────────
+      const projDiv = document.createElement('div');
+      projDiv.className = 'external-links';
+
+      const projH3 = document.createElement('h3');
+      projH3.textContent = 'Project';
+      projDiv.appendChild(projH3);
+
+      const projUl = document.createElement('ul');
+      projUl.style.listStyle = 'none';
+      const projLi = document.createElement('li');
+      const projA = document.createElement('a');
+      projA.className = 'ext-link';
+      projA.href = 'https://github.com/msteinmn/aim-65-neo';
+      projA.target = '_blank';
+      projA.rel = 'noopener noreferrer';
+      projA.textContent = 'GitHub Repository';
+      projLi.appendChild(projA);
+      projUl.appendChild(projLi);
+      projDiv.appendChild(projUl);
+      container.appendChild(projDiv);
+
 
       // ── External Links ──────────────────────────────────
       const extDiv = document.createElement('div');
