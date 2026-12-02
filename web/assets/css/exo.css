@@ -1,0 +1,35 @@
+/* ============================================================
+   AIM-65 NEO · Exo — site-wide typography
+   Load this stylesheet LAST in every page's <head>.
+   Exo (variable 100–900, roman + italic) loads from Google Fonts.
+   code / pre / kbd / samp / tt keep their monospace faces so
+   memory maps, hex dumps and listings stay column-aligned.
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&display=swap');
+
+:root {
+  --font-exo: 'Exo', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}
+
+html, body {
+  font-family: var(--font-exo) !important;
+}
+
+/* Every element gets Exo — except monospace contexts and icon fonts.
+   :where() holds specificity at (0,0,1) so the restore rule below wins. */
+body *:where(:not(code, pre, kbd, samp, tt,
+                  .fa, .fas, .far, .fab, .fal, .fad,
+                  .material-icons, .material-symbols-outlined, .icon-font)) {
+  font-family: var(--font-exo) !important;
+}
+
+/* Descendants of code/pre (e.g. highlight spans) inherit monospace, never Exo. */
+body :is(pre, code, kbd, samp, tt) * {
+  font-family: inherit !important;
+}
+
+/* Aligned figures in data tables: load addresses, sizes, test counts. */
+th, td {
+  font-variant-numeric: tabular-nums;
+}
