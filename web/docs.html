@@ -268,6 +268,16 @@
     }
 
     async function discoverDocs() {
+      // 1) Static manifest — used on GitHub Pages (no directory listings there)
+      try {
+        const resp = await fetch(DOCS_DIR + 'manifest.json', { cache: 'no-store' });
+        if (resp.ok) {
+          const m = await resp.json();
+          return { md: m.md || [], pdf: m.pdf || [], sections: m.sections || [] };
+        }
+      } catch (e) { /* ignore — fall back to directory listing */ }
+
+      // 2) Directory listing — works with local python3 -m http.server
       try {
         const top = await listDir(DOCS_DIR);
         const sections = await Promise.all(
