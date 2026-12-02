@@ -1,0 +1,55 @@
+# ==============================================================================
+# AIM-65 Original Monitor Entry Map
+# This table is used by the disassembler for Language ROMs
+# it replaces these absolute addresses with labels the Linker can resolve
+# Format: ORIG_ADDR, LABEL # Used by: [ROMs]      — Description
+# ==============================================================================
+
+# --- Core Monitor Command & Error Recovery ---
+0xE1A1, COMIN              # Used by: ASM, PL/65               — Return to Monitor command loop
+0xE32F, LOADTA_SD          # Used by: ASM, FORTH, PL/65        — LOAD ROUTINE FROM TAPE BY BLOCKS
+
+# --- Device & SD-Card File I/O (Replaces AIM-65 Cassette Tape) ---
+0xE50A, DU11               # Used by: BASIC, ASM, FORTH, PL/65 — CLOSE TAPE BLOCK IF ACTIVE
+0xE520, DU13               # Used by: BASIC                    — Both tapes ON, Timer
+0xE53B, OUTCK1_SD          # Used by: ASM                      — Both tapes ON
+0xE6BD, TOGTA1_STUB        # Used by: ASM                      — Toggle Tape 1 control
+0xE6CB, TOGTA2_STUB        # Used by: ASM                      — Toggle Tape 2 control
+0xE7A3, FROM               # Used by: ASM                      — Print FROM=
+0xE7A7, TO                 # Used by: ASM                      — Print TO=
+0xE7DC, BSNEW_BASIC        # Used by: BASIC, FORTH             — Print /
+
+# --- Input / Output Redirection & UART Terminal I/O ---
+0xE83B, BLANK2             # Used by: PL/65                    — Print two spaces
+0xE842, TTYTST_STUB        # Used by: FORTH                    — Test TTY / KB switch
+0xE848, WHEREI             # Used by: BASIC, ASM, FORTH, PL/65 — Select input stream
+0xE871, WHEREO             # Used by: BASIC, ASM, FORTH, PL/65 — Select output stream
+0xE8FE, LL                 # Used by: FORTH, PL/65             — Line-feed / listing format helper
+0xE907, RCHTTY             # Used by: ASM, PL/65               — Check UART RX for break/space key
+0xE973, REDOUT             # Used by: ASM, PL/65               — Redirect output device
+0xE97A, OUTPUT             # Used by: BASIC, FORTH, PL/65      — Output char in A to active out
+0xE993, INALL              # Used by: BASIC, ASM, FORTH, PL/65 — Read char in A from active in
+0xE9BC, OUTALL             # Used by: BASIC, ASM, FORTH, PL/65 — Write char in A to active out
+0xE9F0, CRLF               # Used by: ASM, PL/65               — Send CR+LF to UART
+0xEA13, CRLF_1             # Used by: FORTH, PL/65             — Send CR+LF to UART
+0xEA24, CRCK               # Used by: BASIC, FORTH             — Send CR+LF + check break/pause
+
+# --- Hex Formatting & Parsing ---
+0xEA42, WRAX               # Used by: ASM                      — Print A as 2 hex digits to UART
+0xEA46, NUMA               # Used by: ASM, PL/65               — Low nibble in A -> ASCII hex
+0xEA7D, HEX                # Used by: PL/65                    — ASCII hex char in A -> nibble
+0xEB44, CLR                # Used by: PL/65                    — Clear display
+
+# --- Keyboard / UART Polling ---
+0xEC40, GETTTY             # Used by: BASIC                    — Blocking UART char read into A
+0xEC43, GETKY              # Used by: BASIC                    — Non-blocking UART key-pressed check
+
+# --- Legacy Thermal Printer & 20-Char LED Display (Obsolete on NEO UART) ---
+0xECEF, ROONEK_STUB        # Used by: BASIC, FORTH             — Wait if key still down
+0xEF02, OUTPUT             # Used by: ASM, PL/65               — Route char out to UART (or RTS; NOP; NOP)
+0xF8BC, TOPNO              # Used by: ASM, PL/65               — Set current line to top
+0xFE83, CUREAD_NEO         # Used by: BASIC                    — Read cursor/line buffer char
+
+# --- Used by Pascal
+0xE7AF, KEP                # Used by: PASCAL                    — Print Monitor message indexed by Y
+0xE7BD, PROMPT             # Used by: PASCAL                    — Print '*' prompt

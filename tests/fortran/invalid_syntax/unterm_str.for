@@ -1,0 +1,3 @@
+      PROGRAM BADSTR
+      PRINT *, 'UNTERMINATED
+      END

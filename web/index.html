@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AIM-65 NEO — The 65C816 Educational Computer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d10' stroke='%2338bdf8' stroke-width='3'/%3E%3Cg stroke='%2338bdf8' stroke-width='2.5' stroke-linecap='round'%3E%3Cline x1='22' y1='8' x2='22' y2='16'/%3E%3Cline x1='32' y1='8' x2='32' y2='16'/%3E%3Cline x1='42' y1='8' x2='42' y2='16'/%3E%3Cline x1='22' y1='48' x2='22' y2='56'/%3E%3Cline x1='32' y1='48' x2='32' y2='56'/%3E%3Cline x1='42' y1='48' x2='42' y2='56'/%3E%3Cline x1='8' y1='22' x2='16' y2='22'/%3E%3Cline x1='8' y1='32' x2='16' y2='32'/%3E%3Cline x1='8' y1='42' x2='16' y2='42'/%3E%3Cline x1='48' y1='22' x2='56' y2='22'/%3E%3Cline x1='48' y1='32' x2='56' y2='32'/%3E%3Cline x1='48' y1='42' x2='56' y2='42'/%3E%3C/g%3E%3Crect x='16' y='16' width='32' height='32' rx='6' fill='%23000000' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Ctext x='32' y='37' font-family='monospace' font-size='15' font-weight='bold' fill='%23f5f5f7' text-anchor='middle'%3E816%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #0b0d10;
+      --surface-border: rgba(255, 255, 255, 0.1);
+      --text: #f5f5f7;
+      --muted: #86868b;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Navigation */
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.9rem 6vw;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--surface-border);
+    }
+    .top-nav .brand {
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .top-nav .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.4rem;
+    }
+    .top-nav .nav-links a {
+      color: #c7c7cc;
+      font-size: 0.9rem;
+      text-decoration: none;
+    }
+    .top-nav .nav-links a:hover {
+      color: var(--accent);
+    }
+
+    /* Hero Section */
+    .hero {
+      position: relative;
+      min-height: 92vh;
+      display: flex;
+      align-items: center;
+      padding: 6rem 6vw;
+      overflow: hidden;
+      background: #000;
+    }
+    .hero-media {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .hero-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: right center;
+      transition: transform 0.25s ease-out;
+    }
+    .hero-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(
+        90deg,
+        #000000 0%,
+        rgba(0, 0, 0, 0.92) 34%,
+        rgba(0, 0, 0, 0.35) 62%,
+        rgba(0, 0, 0, 0.05) 100%
+      );
+      pointer-events: none;
+    }
+    .hero-canvas {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      mix-blend-mode: screen;
+    }
+    .hero-copy {
+      position: relative;
+      z-index: 3;
+      max-width: 560px;
+    }
+    .eyebrow {
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 1rem;
+    }
+    h1 {
+      font-size: clamp(2.8rem, 5.5vw, 4.75rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      margin-bottom: 1.25rem;
+    }
+    .lead {
+      font-size: clamp(1.1rem, 1.6vw, 1.35rem);
+      color: #c7c7cc;
+      margin-bottom: 2rem;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+    .pill {
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--surface-border);
+      color: #e5e5ea;
+    }
+
+    /* Sections */
+    section.container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 6rem 6vw;
+    }
+    h2 {
+      font-size: clamp(2rem, 3.8vw, 3rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin-bottom: 0.75rem;
+    }
+    .section-sub {
+      color: var(--muted);
+      font-size: 1.15rem;
+      max-width: 680px;
+      margin-bottom: 3rem;
+    }
+
+    /* Interactive X-Ray PCB Slider */
+    .xray-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 1126 / 986;
+      margin: 0 auto 3.5rem;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--surface-border);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9), 0 0 40px var(--accent-glow);
+      user-select: none;
+    }
+    .xray-wrap img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .xray-top {
+      clip-path: inset(0 50% 0 0);
+    }
+    .xray-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+      cursor: ew-resize;
+    }
+    .xray-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.85);
+      border: 2px solid var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .xray-badge {
+      position: absolute;
+      bottom: 14px;
+      padding: 0.35rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(0, 0, 0, 0.78);
+      border: 1px solid var(--surface-border);
+    }
+    .xray-badge.left { left: 14px; }
+    .xray-badge.right { right: 14px; }
+
+    /* Bento Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: 18px;
+      padding: 1.75rem;
+    }
+    .card h3 {
+      font-size: 1.15rem;
+      margin-bottom: 0.5rem;
+      color: #fff;
+    }
+    .card p, .card li {
+      color: #a1a1a6;
+      font-size: 0.96rem;
+    }
+    .card ul {
+      padding-left: 1.1rem;
+      margin-top: 0.5rem;
+    }
+    .card li { margin-bottom: 0.35rem; }
+    code {
+      font-family: "SF Mono", Menlo, monospace;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      padding: 0.12rem 0.35rem;
+      border-radius: 5px;
+      font-size: 0.88em;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      border-top: 1px solid var(--surface-border);
+      padding: 3rem 6vw;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <nav class="top-nav">
+    <a class="brand" href="index.html">AIM-65 NEO</a>
+    <div class="nav-links">
+      <a href="#hardware">Hardware</a>
+      <a href="#software">Software</a>
+      <a href="#docs">Documentation</a>
+      <a href="docs.html?file=./docs/README.md">Docs Reader &rarr;</a>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <header class="hero" id="hero">
+    <div class="hero-media">
+      <img id="heroImg" src="assets/hero-board.jpg" alt="AIM-65 NEO 65C816 Single-Board Computer" />
+    </div>
+    <div class="hero-scrim"></div>
+    <canvas class="hero-canvas" id="sparkCanvas"></canvas>
+
+    <div class="hero-copy">
+      <div class="eyebrow">Educational 65C816 Architecture • 2026</div>
+      <h1>AIM-65 NEO</h1>
+      <p class="lead">
+        Learn how computers work from the bare metal up—one CPU instruction and one clock cycle at a time. Built for students, educators, and classic AIM-65 enthusiasts.
+      </p>
+      <div class="pill-row">
+        <span class="pill">WDC 65C816 CPU</span>
+        <span class="pill">2 MB Static RAM</span>
+        <span class="pill">512 KB Flash</span>
+        <span class="pill">Programmable CPLD</span>
+        <span class="pill">Teensy &amp; RP2040</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- HARDWARE -->
+  <section class="container" id="hardware">
+    <h2>Transparent Hardware. Modern Power.</h2>
+    <p class="section-sub">
+      Slide between the assembled 3D board and its underlying KiCAD copper routing to inspect every bus line, CPLD interconnect, and peripheral header.
+    </p>
+
+    <div class="xray-wrap" id="xray">
+      <img src="assets/board-kicad.png" alt="AIM-65 NEO KiCAD PCB Routing" />
+      <img class="xray-top" id="xrayTop" src="assets/board-3d.png" alt="AIM-65 NEO 3D Render" />
+      <div class="xray-divider" id="xrayDivider">
+        <div class="xray-handle">&harr;</div>
+      </div>
+      <span class="xray-badge left">3D Assembly</span>
+      <span class="xray-badge right">KiCAD Copper</span>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>65C816 Processor</h3>
+        <p>Full 6502 compatibility for vintage AIM-65 software paired with 16-bit registers and 24-bit linear addressing—plus hardware single-step and clock controls.</p>
+      </div>
+      <div class="card">
+        <h3>2 MB SRAM &amp; 512 KB Flash</h3>
+        <p>Generous static RAM for native compilation and large data buffers, alongside 512 KB non-volatile Flash housing the Monitor, SD-DOS, and classic ROM languages.</p>
+      </div>
+      <div class="card">
+        <h3>Onboard CPLD (Verilog)</h3>
+        <p>Reconfigurable glue logic and address decoding. Modify the open-source Verilog design to experiment directly with digital hardware engineering.</p>
+      </div>
+      <div class="card">
+        <h3>Teensy 4.1 NE Co-Processor</h3>
+        <p>Acts as a bus master, an onboard Flash programmer, and a real-time bus activity tracer for deep hardware inspection and debugging—and can also be programmed as a DMA controller or high-speed math co-processor.</p>
+      </div>
+      <div class="card">
+        <h3>Adafruit RP2040 Co-Processor</h3>
+        <p>Serves as the onboard programmer for the CPLD and acts as a flexible peripheral controller—ready to drive a small external display and additional I/O.</p>
+      </div>
+      <div class="card">
+        <h3>Flexible Connectivity Options</h3>
+        <ul>
+          <li><strong>Laptop Terminal:</strong> Connect over USB using the AIM-65 NEO UART to interact from any serial terminal</li>
+          <li><strong>Standalone Workstation:</strong> Connect a display to the Adafruit RP2040 and plug a keyboard directly into the AIM-65 NEO</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SOFTWARE -->
+  <section class="container" id="software">
+    <h2>From Machine Code to Native Fortran 77.</h2>
+    <p class="section-sub">
+      A complete interactive software stack stored in Flash and on SD media—spanning cycle-level debugging, classic ROM environments, and compiled languages.
+    </p>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Modernized Monitor &amp; Editor</h3>
+        <ul>
+          <li>Updated Monitor kernel supporting modern AIM-65 NEO hardware</li>
+          <li>Extended mnemonic entry &amp; disassembly for the full <strong>65C816</strong> instruction set</li>
+          <li>Original NMOS 6502 2-pass Assembler preserved</li>
+          <li>Built-in <code>nano</code>-like full-screen text editor</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>SD-DOS (MS-DOS + Linux Style)</h3>
+        <p>Familiar MS-DOS workflow paired with concise Linux-style commands for FAT storage:</p>
+        <ul>
+          <li><strong>Built-in:</strong> <code>DIR</code>/<code>LS</code>, <code>CD</code>, <code>MKDIR</code>, <code>RM</code>, <code>CP</code>, <code>MV</code>, <code>CAT</code>, <code>LOAD</code>, <code>SAVE</code>, <code>RUN</code></li>
+          <li><strong>Add-on tools (<code>.PGZ</code>):</strong> Screen editor, native compilers, and system utilities (<code>more</code>, <code>head</code>, <code>tail</code>, <code>wc</code>, <code>grep</code>, <code>sed</code>, <code>find</code>, <code>cut</code>, <code>diff</code>, <code>patch</code>, <code>flashraw</code>, <code>fort</code>)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Classic Legacy Languages in Flash</h3>
+        <p>Instant-boot ROM languages adapted to the updated Monitor while preserving their authentic behavior and user experience:</p>
+        <ul>
+          <li>Microsoft BASIC</li>
+          <li>Forth with floating-point <strong>Mathpack</strong></li>
+          <li>PL/65 and Instant Pascal</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Native ANSI Fortran 77</h3>
+        <p>
+          Full C-source compiler running natively on the AIM-65 NEO. Supports ANSI Fortran 77 (omitting legacy mainframe I/O and complex-number primitives) for structured, fast numerical computing far beyond BASIC.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Calypsi C Toolchain</h3>
+        <p>
+          Build modern 65C816 C and assembly applications with the <a href="https://www.calypsi.cc/" target="_blank" rel="noopener">Calypsi 65816 Toolchain</a> (with gratitude to Håkan Thörngren), backed by our dedicated <code>libaim65neo</code> embedded C library.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Open Source, Simulator &amp; 300+ Tests</h3>
+        <ul>
+          <li>Complete KiCAD schematics &amp; PCB files, CPLD Verilog source, and compiler C sources on GitHub</li>
+          <li>Unified top-level <code>Makefile</code></li>
+          <li>Cycle-accurate AIM-65 NEO simulator—run the full OS without hardware</li>
+          <li>~300 automated functional tests verifying every release</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- DOCUMENTATION -->
+  <section class="container" id="docs">
+    <h2>Live Documentation &amp; Manuals.</h2>
+    <p class="section-sub">
+      Rendered directly from the repository’s Markdown guides in <code>./docs/</code>—so every update to the source manuals appears live on the site.
+    </p>
+
+    <div class="grid">
+      <a class="card" href="docs.html?file=./docs/README.md" style="display:block; text-decoration:none;">
+        <h3>System Overview &amp; Quickstart &rarr;</h3>
+        <p>Architecture summary, board setup, and getting started with AIM-65 NEO (<code>README.md</code>).</p>
+      </a>
+      <a class="card" href="docs.html?file=./docs/MONITOR.md" style="display:block; text-decoration:none;">
+        <h3>Monitor &amp; 65C816 Assembler &rarr;</h3>
+        <p>Interactive machine-code commands, single-step debugging, and built-in screen editor (<code>MONITOR.md</code>).</p>
+      </a>
+      <a class="card" href="docs.html?file=./docs/SD-DOS.md" style="display:block; text-decoration:none;">
+        <h3>SD-DOS &amp; <code>.PGZ</code> Utilities &rarr;</h3>
+        <p>FAT storage commands and command-line tools including <code>grep</code>, <code>sed</code>, <code>diff</code>, and <code>flashraw</code> (<code>SD-DOS.md</code>).</p>
+      </a>
+      <a class="card" href="docs.html?file=./docs/FORTRAN77.md" style="display:block; text-decoration:none;">
+        <h3>Native ANSI Fortran 77 &rarr;</h3>
+        <p>Language reference, supported intrinsics, and compiling numerical programs natively on the board (<code>FORTRAN77.md</code>).</p>
+      </a>
+    </div>
+  </section>
+
+  <footer>
+    AIM-65 NEO • Open-Source Hardware &amp; Software Educational Platform
+  </footer>
+
+  <script>
+    // Subtle mouse parallax on the hero board
+    const hero = document.getElementById("hero");
+    const heroImg = document.getElementById("heroImg");
+    hero.addEventListener("mousemove", (e) => {
+      const r = hero.getBoundingClientRect();
+      const dx = ((e.clientX - r.left) / r.width - 0.5) * -10;
+      const dy = ((e.clientY - r.top) / r.height - 0.5) * -10;
+      heroImg.style.transform = `scale(1.03) translate(${dx}px, ${dy}px)`;
+    });
+    hero.addEventListener("mouseleave", () => {
+      heroImg.style.transform = "scale(1) translate(0, 0)";
+    });
+
+    // Subtle animated lightning sparks over the board
+    const canvas = document.getElementById("sparkCanvas");
+    const ctx = canvas.getContext("2d");
+    function resize() {
+      canvas.width = hero.clientWidth;
+      canvas.height = hero.clientHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const sparks = Array.from({ length: 28 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      vx: (Math.random() - 0.5) * 0.0008,
+      vy: -0.0004 - Math.random() * 0.0008,
+      r: 1 + Math.random() * 1.8,
+      a: 0.2 + Math.random() * 0.6
+    }));
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const s of sparks) {
+        s.x = (s.x + s.vx + 1) % 1;
+        s.y = (s.y + s.vy + 1) % 1;
+        const px = (0.45 + s.x * 0.5) * canvas.width;
+        const py = s.y * canvas.height;
+        ctx.beginPath();
+        ctx.arc(px, py, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(125, 211, 252, ${s.a})`;
+        ctx.fill();
+      }
+      requestAnimationFrame(draw);
+    }
+    draw();
+
+    // Interactive 3D vs KiCAD X-Ray Slider
+    const xray = document.getElementById("xray");
+    const xrayTop = document.getElementById("xrayTop");
+    const xrayDivider = document.getElementById("xrayDivider");
+    let dragging = false;
+
+    function updateSlider(clientX) {
+      const rect = xray.getBoundingClientRect();
+      const pct = Math.max(2, Math.min(98, ((clientX - rect.left) / rect.width) * 100));
+      xrayTop.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+      xrayDivider.style.left = `${pct}%`;
+    }
+
+    xray.addEventListener("mousedown", (e) => { dragging = true; updateSlider(e.clientX); });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    window.addEventListener("mousemove", (e) => { if (dragging) updateSlider(e.clientX); });
+    xray.addEventListener("touchstart", (e) => { dragging = true; updateSlider(e.touches[0].clientX); }, { passive: true });
+    window.addEventListener("touchend", () => { dragging = false; });
+    window.addEventListener("touchmove", (e) => { if (dragging) updateSlider(e.touches[0].clientX); }, { passive: true });
+  </script>
+</body>
+</html>

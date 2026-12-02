@@ -1,0 +1,3 @@
+      PROGRAM CMPTST
+      COMPLEX Z
+      END

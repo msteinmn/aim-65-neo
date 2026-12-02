@@ -1,0 +1,3 @@
+      PROGRAM CHRTST
+      CHARACTER*16 MSG
+      END

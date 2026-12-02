@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — AIM-65 NEO</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --sidebar-width: 270px;
+      --header-height: 56px;
+      --footer-height: 42px;
+      --bg: #ffffff;
+      --sidebar-bg: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --text-muted: #656d76;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --active-bg: #ddf4ff;
+      --code-bg: #f6f8fa;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+                   Helvetica, Arial, sans-serif;
+      color: var(--text); background: var(--bg);
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+
+    /* ── Header ─────────────────────────────────────────── */
+    header {
+      height: var(--header-height); display: flex; align-items: center;
+      padding: 0 24px; border-bottom: 1px solid var(--border);
+      background: var(--bg); flex-shrink: 0; gap: 16px;
+    }
+    header h1 { font-size: 18px; font-weight: 600; }
+    header .home-link { font-size: 13px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+    header .home-link:hover { text-decoration: underline; }
+    header .source-link { margin-left: auto; font-size: 13px; color: var(--text-muted); text-decoration: none; }
+    header .source-link:hover { color: var(--accent); text-decoration: underline; }
+
+    /* ── Layout ─────────────────────────────────────────── */
+    .layout { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── Sidebar ────────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-width); min-width: var(--sidebar-width);
+      background: var(--sidebar-bg); border-right: 1px solid var(--border);
+      overflow-y: auto; padding: 16px 0; flex-shrink: 0;
+      display: flex; flex-direction: column;
+    }
+    #sidebar h3 {
+      font-size: 11px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--text-muted); padding: 0 16px 8px;
+    }
+    #sidebar ul { list-style: none; }
+    #sidebar a.doc-link {
+      display: block; padding: 6px 16px; font-size: 14px; color: var(--text);
+      text-decoration: none; border-left: 3px solid transparent;
+      transition: background 0.1s, border-color 0.1s;
+    }
+    #sidebar a.doc-link:hover { background: #eaeef2; color: var(--accent-hover); }
+    #sidebar a.doc-link.active {
+      background: var(--active-bg); border-left-color: var(--accent);
+      color: var(--accent); font-weight: 500;
+    }
+
+    /* PDF badge */
+    #sidebar a.doc-link .pdf-badge {
+      display: inline-block; margin-left: 6px; padding: 0 5px;
+      font-size: 9px; font-weight: 700; letter-spacing: 0.03em;
+      color: #cf222e; border: 1px solid #cf222e; border-radius: 4px;
+      vertical-align: middle;
+    }
+
+    /* Subdirectory sections (hierarchy) */
+    #sidebar details.doc-section { margin-top: 6px; }
+    #sidebar details.doc-section summary {
+      padding: 6px 16px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--text-muted); cursor: pointer;
+      list-style: none; user-select: none;
+    }
+    #sidebar details.doc-section summary::-webkit-details-marker { display: none; }
+    #sidebar details.doc-section summary::before { content: '▾ '; font-size: 10px; }
+    #sidebar details.doc-section:not([open]) summary::before { content: '▸ '; }
+    #sidebar details.doc-section summary:hover { color: var(--accent); }
+    #sidebar details.doc-section ul li a.doc-link { padding-left: 34px; font-size: 13px; }
+
+    #sidebar .loading-item { padding: 8px 16px; font-size: 13px; color: var(--text-muted); font-style: italic; }
+    #sidebar .error-item   { padding: 8px 16px; font-size: 13px; color: #cf222e; }
+
+    /* External links section */
+    #sidebar .external-links {
+      margin-top: auto;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    #sidebar .external-links a.ext-link {
+      display: block;
+      padding: 6px 16px;
+      font-size: 13px;
+      color: var(--accent);
+      text-decoration: none;
+      border-left: 3px solid transparent;
+      transition: background 0.1s;
+    }
+    #sidebar .external-links a.ext-link:hover {
+      background: #eaeef2;
+      text-decoration: underline;
+    }
+    #sidebar .external-links a.ext-link::after {
+      content: ' ↗';
+      font-size: 11px;
+      opacity: 0.7;
+    }
+
+    /* ── Content ────────────────────────────────────────── */
+    #content { flex: 1; overflow-y: auto; padding: 32px 48px; }
+    #content .md-body { max-width: 820px; margin: 0 auto; line-height: 1.6; }
+
+    /* Inline PDF mode: fill the pane, no padding/scroll (iframe scrolls) */
+    #content.pdf-mode { padding: 0; overflow: hidden; }
+    #content.pdf-mode iframe { display: block; width: 100%; height: 100%; border: none; }
+
+    /* ── Markdown styles ────────────────────────────────── */
+    .md-body h1,.md-body h2,.md-body h3,.md-body h4,.md-body h5,.md-body h6 {
+      margin-top: 24px; margin-bottom: 16px; font-weight: 600; line-height: 1.25;
+    }
+    .md-body h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+    .md-body h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+    .md-body h3 { font-size: 1.25em; }
+    .md-body p { margin-bottom: 16px; }
+    .md-body ul,.md-body ol { margin-bottom: 16px; padding-left: 2em; }
+    .md-body li { margin-bottom: 4px; }
+    .md-body code {
+      background: var(--code-bg); padding: .2em .4em; border-radius: 6px; font-size: 85%;
+      font-family: "SF Mono","Fira Code",Menlo,Consolas,monospace;
+    }
+    .md-body pre {
+      background: var(--code-bg); padding: 16px; border-radius: 6px; overflow-x: auto;
+      margin-bottom: 16px; border: 1px solid var(--border);
+    }
+    .md-body pre code { background: none; padding: 0; line-height: 1.45; }
+    .md-body table { border-collapse: collapse; margin-bottom: 16px; width: 100%; }
+    .md-body th,.md-body td { border: 1px solid var(--border); padding: 6px 13px; font-size: 14px; }
+    .md-body th { background: var(--sidebar-bg); font-weight: 600; }
+    .md-body tr:nth-child(even) { background: #f6f8fa; }
+    .md-body blockquote { border-left: 4px solid var(--border); padding: 0 16px; color: var(--text-muted); margin-bottom: 16px; }
+    .md-body a { color: var(--accent); text-decoration: none; }
+    .md-body a:hover { text-decoration: underline; }
+    .md-body hr { border: none; border-top: 2px solid var(--border); margin: 24px 0; }
+    .md-body img { max-width: 100%; }
+
+    /* ── Loading / Error ────────────────────────────────── */
+    .loading-msg { display:flex; align-items:center; justify-content:center; height:200px; color:var(--text-muted); font-size:15px; }
+    .error-msg { max-width:600px; margin:48px auto; padding:24px; background:#ffebe9; border:1px solid #cf222e; border-radius:6px; color:#cf222e; }
+    .error-msg h2 { font-size:16px; margin-bottom:8px; }
+    .error-msg p { font-size:14px; }
+
+    /* ── Footer ─────────────────────────────────────────── */
+    footer {
+      height: var(--footer-height); display:flex; align-items:center; justify-content:center;
+      font-size:12px; color:var(--text-muted); border-top:1px solid var(--border); background:var(--bg); flex-shrink:0;
+    }
+
+    @media (max-width: 768px) {
+      #sidebar { width: 210px; min-width: 210px; }
+      #content { padding: 24px 16px; }
+      #content.pdf-mode { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <a href="index.html" class="home-link">← AIM-65 NEO Home</a>
+    <h1>Documentation — AIM-65 NEO</h1>
+    <a href="#" class="source-link" id="source-link">View Raw Markdown</a>
+  </header>
+
+  <div class="layout">
+    <nav id="sidebar">
+      <h3>Documentation</h3>
+      <div id="doc-list">
+        <div class="loading-item">Scanning docs/…</div>
+      </div>
+    </nav>
+    <main id="content">
+      <div class="loading-msg">Loading documentation…</div>
+    </main>
+  </div>
+
+  <footer>
+    AIM-65 NEO • Open-Source Hardware &amp; Software Educational Platform
+  </footer>
+
+  <script>
+    // ── Configuration ──────────────────────────────────────
+    const DOCS_DIR     = './docs/';
+    const DEFAULT_FILE = 'README.md';
+
+    const DISPLAY_NAMES = {
+      'README.md':    'Overview',
+      'MONITOR.md':   'Monitor',
+      'SD-DOS.md':    'SD-DOS',
+      'FORTRAN/FORTRAN77.md': 'Fortran 77',
+    };
+
+    const DIR_DISPLAY_NAMES = {
+      'FORTRAN': 'Fortran',
+    };
+
+    const EXTERNAL_LINKS = [
+      { href: 'https://www.calypsi.cc/', text: 'Calypsi Toolchain' },
+      { href: 'http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/', text: 'AIM-65 Retro Archive' }
+    ];
+
+    let currentFile = null;
+
+    // ── Helpers ────────────────────────────────────────────
+    function formatName(relPath) {
+      if (DISPLAY_NAMES[relPath]) return DISPLAY_NAMES[relPath];
+      const base = relPath.split('/').pop();
+      return base.replace(/\.(md|pdf)$/i, '').replace(/[-_]/g, ' ')
+                 .replace(/\b\w/g, c => c.toUpperCase());
+    }
+    function formatDirName(dir) {
+      if (DIR_DISPLAY_NAMES[dir]) return DIR_DISPLAY_NAMES[dir];
+      return dir.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    }
+    function sortFiles(files) {
+      return [...files].sort((a, b) => {
+        const ar = /^readme\.md$/i.test(a), br = /^readme\.md$/i.test(b);
+        if (ar && !br) return -1;
+        if (br && !ar) return 1;
+        return a.localeCompare(b);
+      });
+    }
+    function isPdf(p) { return /\.pdf$/i.test(p); }
+    function docUrl(relPath) {
+      return DOCS_DIR + relPath.split('/').map(encodeURIComponent).join('/');
+    }
+    function getFileFromURL() {
+      const f = new URLSearchParams(window.location.search).get('file');
+      return f ? f.replace(/^\.\//, '').replace(/^docs\//, '') : null;
+    }
+    function setURL(filename) {
+      const url = `docs.html?file=./docs/${filename.split('/').map(encodeURIComponent).join('/')}`;
+      window.history.replaceState(null, '', url);
+    }
+
+    // ── Directory discovery (md + pdf + subdirs) ───────────
+    async function listDir(path) {
+      const resp = await fetch(path);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${path}`);
+      const html = await resp.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const md = [], pdf = [], dirs = [];
+      doc.querySelectorAll('a[href]').forEach(a => {
+        const href = a.getAttribute('href');
+        if (!href || href.startsWith('/') || href.startsWith('../') || href.startsWith('?')) return;
+        if (href.endsWith('/')) dirs.push(href);
+        else if (/\.md$/i.test(href)) md.push(decodeURIComponent(href));
+        else if (/\.pdf$/i.test(href)) pdf.push(decodeURIComponent(href));
+      });
+      return { md, pdf, dirs };
+    }
+
+    async function discoverDocs() {
+      try {
+        const top = await listDir(DOCS_DIR);
+        const sections = await Promise.all(
+          top.dirs.map(async (dir) => {
+            const sub = await listDir(DOCS_DIR + dir);
+            return {
+              name: dir.replace(/\/$/, ''),
+              md: sortFiles(sub.md),
+              pdf: sortFiles(sub.pdf)
+            };
+          })
+        );
+        return { md: sortFiles(top.md), pdf: sortFiles(top.pdf), sections };
+      } catch (err) {
+        console.warn('Directory listing failed, using fallback:', err);
+        return {
+          md: ['README.md', 'MONITOR.md', 'SD-DOS.md'],
+          pdf: [],
+          sections: [{ name: 'FORTRAN', md: ['FORTRAN77.md'], pdf: [] }]
+        };
+      }
+    }
+
+    // ── Sidebar rendering ──────────────────────────────────
+    function makeMdLink(relPath) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'doc-link';
+      a.href = `docs.html?file=./docs/${relPath}`;
+      a.textContent = formatName(relPath);
+      a.dataset.file = relPath;
+      a.addEventListener('click', (e) => { e.preventDefault(); openFile(relPath); });
+      li.appendChild(a);
+      return li;
+    }
+
+    function makePdfLink(relPath) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'doc-link pdf-link';
+      a.href = `docs.html?file=./docs/${relPath}`;
+      a.dataset.file = relPath;
+      const name = document.createElement('span');
+      name.textContent = formatName(relPath);
+      const badge = document.createElement('span');
+      badge.className = 'pdf-badge';
+      badge.textContent = 'PDF';
+      a.appendChild(name);
+      a.appendChild(badge);
+      a.addEventListener('click', (e) => { e.preventDefault(); openFile(relPath); });
+      li.appendChild(a);
+      return li;
+    }
+
+    function renderSidebar(structure) {
+      const container = document.getElementById('doc-list');
+      container.innerHTML = '';
+
+      const hasContent = structure.md.length || structure.pdf.length ||
+                         structure.sections.some(s => s.md.length || s.pdf.length);
+      if (!hasContent) {
+        container.innerHTML = '<div class="error-item">No .md or .pdf files found in docs/</div>';
+      } else {
+        // Top-level files
+        if (structure.md.length || structure.pdf.length) {
+          const ul = document.createElement('ul');
+          structure.md.forEach(f => ul.appendChild(makeMdLink(f)));
+          structure.pdf.forEach(f => ul.appendChild(makePdfLink(f)));
+          container.appendChild(ul);
+        }
+
+        // Subdirectory sections (hierarchy)
+        structure.sections.forEach(section => {
+          if (!section.md.length && !section.pdf.length) return;
+          const details = document.createElement('details');
+          details.className = 'doc-section';
+          details.open = true;
+          const summary = document.createElement('summary');
+          summary.textContent = formatDirName(section.name);
+          details.appendChild(summary);
+          const ul = document.createElement('ul');
+          section.md.forEach(f => ul.appendChild(makeMdLink(`${section.name}/${f}`)));
+          section.pdf.forEach(f => ul.appendChild(makePdfLink(`${section.name}/${f}`)));
+          details.appendChild(ul);
+          container.appendChild(details);
+        });
+      }
+
+      // ── External Links ──────────────────────────────────
+      const extDiv = document.createElement('div');
+      extDiv.className = 'external-links';
+
+      const extH3 = document.createElement('h3');
+      extH3.textContent = 'External Resources';
+      extDiv.appendChild(extH3);
+
+      const extUl = document.createElement('ul');
+      extUl.style.listStyle = 'none';
+
+      EXTERNAL_LINKS.forEach(link => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.className = 'ext-link';
+        a.href = link.href;
+        a.target = '_blank';
+        a.rel = 'noopener ';
+        a.textContent = link.text;
+        li.appendChild(a);
+        extUl.appendChild(li);
+      });
+
+      extDiv.appendChild(extUl);
+      container.appendChild(extDiv);
+    }
+
+    function setActive(file) {
+      document.querySelectorAll('#sidebar a.doc-link').forEach(a => {
+        a.classList.toggle('active', a.dataset.file === file);
+      });
+    }
+
+    // ── Dispatcher: route by file type ─────────────────────
+    function openFile(filename) {
+      if (isPdf(filename)) showPdf(filename);
+      else loadDoc(filename);
+    }
+
+    // ── Render Markdown ────────────────────────────────────
+    async function loadDoc(filename) {
+      const content = document.getElementById('content');
+      const sourceLink = document.getElementById('source-link');
+
+      currentFile = filename;
+      setURL(filename);
+      setActive(filename);
+      sourceLink.href = docUrl(filename);
+      sourceLink.removeAttribute('target');
+      sourceLink.removeAttribute('rel');
+      sourceLink.textContent = `View Raw: ${filename.split('/').pop()}`;
+
+      content.classList.remove('pdf-mode');
+      content.innerHTML = '<div class="loading-msg">Loading…</div>';
+
+      try {
+        const resp = await fetch(docUrl(filename));
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} — file not found`);
+        const markdown = await resp.text();
+        content.innerHTML = `<div class="md-body">${marked.parse(markdown)}</div>`;
+        content.scrollTop = 0;
+      } catch (err) {
+        content.innerHTML = `
+          <div class="error-msg">
+            <h2>Failed to load ${filename}</h2>
+            <p>${err.message}</p>
+            <p>Make sure the file exists under <code>docs/</code> and you're
+               serving via an HTTP server (e.g. <code>python3 -m http.server</code>).</p>
+          </div>`;
+      }
+    }
+
+    // ── Render inline PDF ──────────────────────────────────
+    async function showPdf(filename) {
+      const content = document.getElementById('content');
+      const sourceLink = document.getElementById('source-link');
+
+      currentFile = filename;
+      setURL(filename);
+      setActive(filename);
+      sourceLink.href = docUrl(filename);
+      sourceLink.target = '_blank';
+      sourceLink.rel = 'noopener';
+      sourceLink.textContent = 'Open PDF in New Tab ↗';
+
+      content.classList.remove('pdf-mode');
+      content.innerHTML = '<div class="loading-msg">Loading PDF…</div>';
+
+      try {
+        const resp = await fetch(docUrl(filename), { method: 'HEAD' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} — PDF not found`);
+        const iframe = document.createElement('iframe');
+        iframe.src = docUrl(filename);
+        iframe.title = filename;
+        content.classList.add('pdf-mode');
+        content.innerHTML = '';
+        content.appendChild(iframe);
+      } catch (err) {
+        content.classList.remove('pdf-mode');
+        content.innerHTML = `
+          <div class="error-msg">
+            <h2>Failed to load ${filename}</h2>
+            <p>${err.message}</p>
+            <p>Make sure the PDF exists under <code>docs/</code> and you're
+               serving via an HTTP server (e.g. <code>python3 -m http.server</code>).</p>
+          </div>`;
+      }
+    }
+
+    // ── Init ───────────────────────────────────────────────
+    (async function init() {
+      const structure = await discoverDocs();
+      renderSidebar(structure);
+
+      const requested = getFileFromURL();
+      if (requested) {
+        openFile(requested);
+        return;
+      }
+
+      const allMd = [
+        ...structure.md,
+        ...structure.sections.flatMap(s => s.md.map(f => `${s.name}/${f}`))
+      ];
+      const target = allMd.includes(DEFAULT_FILE) ? DEFAULT_FILE : allMd[0];
+      if (target) openFile(target);
+      else document.getElementById('content').innerHTML = `
+        <div class="error-msg">
+          <h2>No documentation found</h2>
+          <p>Place <code>.md</code> or <code>.pdf</code> files in the <code>docs/</code> directory.</p>
+        </div>`;
+    })();
+  </script>
+</body>
+</html>

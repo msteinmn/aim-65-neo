@@ -1,0 +1,4 @@
+      PROGRAM DUPLBL
+   10 CONTINUE
+   10 CONTINUE
+      END

@@ -1,0 +1,3 @@
+      PROGRAM DBLTST
+      DOUBLE PRECISION D
+      END

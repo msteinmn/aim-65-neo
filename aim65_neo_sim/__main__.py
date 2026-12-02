@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""
+NWasm65-Sim — Multi-CPU Simulator (65C02 / 65C816)
+Entry Point Script.
+
+Usage:
+  # Run as AIM-65 (Defaults to 65C02, 64KB Memory, Vintage Peripherals)
+  python3 -m NWasm65_Sim monitor.bin $E000 lang_rom.bin $8000 [listing.txt]
+
+  # Run as AIM-65 NEO with Bank 0 Monitor + Bank 3 SD-DOS
+  python3 -m NWasm65_Sim --system neo --sd-image sd.img build/rom/MonitorROM.raw $00E000 build/rom/Bank3_SD_DOS.raw $03B000 [build/rom/aim65_neo.txt]
+"""
+from __future__ import annotations
+import argparse
+import os
+import sys
+import tty
+import termios
+
+from .memory import MemoryBus
+from .listing_parser import ListingMap
+from .tracer import Tracer
+
+from .cpu import CPU65C02, HaltReason
+try:
+    from .cpu import CPU65C816
+except ImportError:
+    CPU65C816 = None
+
+from .config import (
+    REVERSE_OPCODES_65C02, MODE_SIZE_65C02,
+    REVERSE_OPCODES_65C816, MODE_SIZE_65C816,
+    IMM
+)
+
+from .hal import setup_aim65, setup_neo
+
+
+class TerminalHandler:
+    def __init__(self):
+        self.fd = sys.stdin.fileno()
+        self.old_settings = None
+
+    def __enter__(self):
+        if sys.stdin.isatty():
+            self.old_settings = termios.tcgetattr(self.fd)
+            tty.setcbreak(self.fd)
+
+            attrs = termios.tcgetattr(self.fd)
+            # Keep ISIG enabled so Ctrl-C exits the simulator,
+            # while disabling Ctrl-\ (VQUIT), Ctrl-O (VDISCARD), Ctrl-Z (VSUSP), and Ctrl-Y (VDSUSP)
+            attrs[6][termios.VQUIT] = 0
+            if hasattr(termios, "VDISCARD"):
+                attrs[6][termios.VDISCARD] = 0
+            vsusp_idx = getattr(termios, "VSUSP", 10)
+            vdsusp_idx = getattr(termios, "VDSUSP", 11)
+            if len(attrs[6]) > vdsusp_idx:
+                attrs[6][vsusp_idx] = 0
+                attrs[6][vdsusp_idx] = 0
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
+        return self
+
+    def __exit__(self, type, value, traceback):
+        if self.old_settings:
+            try:
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old_settings)
+            except Exception:
+                pass
+
+
+def parse_hex(value: str) -> int:
+    """Parse a hex string with optional $ or 0x prefix."""
+    v = value.strip()
+    if v.startswith("$"):
+        return int(v[1:], 16)
+    if v.lower().startswith("0x"):
+        return int(v, 16)
+    return int(v, 16)
+
+
+def _read_instruction_bytes(
+    mem: MemoryBus, pc: int, opcodes_map: dict, mode_sizes: dict, addr_mask: int, cpu=None
+) -> bytes:
+    """Read the full instruction bytes at PC, accounting for 65C816 16-bit M/X immediate widths."""
+    opcode = mem.read(pc & addr_mask)
+    lookup = opcodes_map.get(opcode)
+
+    if lookup is None:
+        return bytes([opcode])
+
+    mnemonic, mode = lookup
+    size = mode_sizes.get(mode, 1)
+
+    if cpu is not None and mode == IMM and getattr(cpu, "is_native_mode", False):
+        if mnemonic in ("LDA", "ADC", "SBC", "AND", "ORA", "EOR", "CMP", "BIT") and cpu.is_accumulator_16bit:
+            size = 3
+        elif mnemonic in ("LDX", "LDY", "CPX", "CPY") and cpu.is_index_16bit:
+            size = 3
+
+    result = bytearray(size)
+    pbr = pc & 0xFF0000
+    for i in range(size):
+        step_addr = (pbr | (((pc & 0xFFFF) + i) & 0xFFFF)) if addr_mask == 0xFFFFFF else ((pc + i) & addr_mask)
+        result[i] = mem.read(step_addr)
+
+    return bytes(result)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="NWasm65_Sim",
+        description="Simulator supporting WDC 65C02 and 65C816 with AIM-65 & NEO Hardware Support",
+    )
+
+    parser.add_argument(
+        "--sd-image",
+        type=str,
+        default=None,
+        help="Path to SD card raw image file (.img/.bin) for AIM-65 NEO",
+    )
+
+    parser.add_argument(
+        "--system",
+        choices=["aim65", "neo"],
+        default="aim65",
+        help="Select target system (aim65: vintage Rockwell AIM-65 [64KB, 65C02 default], neo: AIM-65 NEO [2MB RAM, 65C816 default])",
+    )
+
+    parser.add_argument(
+        "--cpu",
+        choices=["65c02", "65c816"],
+        default=None,
+        help="Select CPU core (default: 65c02 for aim65, 65c816 for neo)",
+    )
+
+    parser.add_argument(
+        "files_and_addrs",
+        nargs='+',
+        metavar="<file_or_addr>",
+        help="Sequence of: BIN_FILE LOAD_ADDR [BIN_FILE LOAD_ADDR ...] [LISTING_FILE]",
+    )
+
+    parser.add_argument(
+        "--breakpoint",
+        action="append",
+        dest="breakpoints",
+        type=str,
+        default=[],
+        help="Breakpoint address in hex (repeatable)",
+    )
+    parser.add_argument(
+        "--trace-output",
+        type=str,
+        default=None,
+        help="Output trace to FILE (default: stderr). Ignored if --quiet is set.",
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=0,
+        help="Maximum instructions to execute. 0 means run continuously (default: 0).",
+    )
+    parser.add_argument(
+        "-q", "--quiet",
+        action="store_true",
+        help="Suppress instruction trace output. Only show Display updates and errors.",
+    )
+    parser.add_argument(
+        "--trace-start",
+        type=str,
+        default="$0000",
+        help="Start address for tracing (hex).",
+    )
+    parser.add_argument(
+        "--trace-end",
+        type=str,
+        default=None,
+        help="End address for tracing (hex). Default: $FFFF for AIM-65, $FFFFFF for NEO.",
+    )
+    parser.add_argument(
+        "-s", "--single-step",
+        action="store_true",
+        help="Enable Hardware-style Single Step mode (NMI triggered after each user instruction).",
+    )
+
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    system_type = args.system.lower()
+
+    if args.cpu is not None:
+        cpu_type = args.cpu
+    else:
+        cpu_type = "65c816" if system_type == "neo" else "65c02"
+
+    if cpu_type == "65c816":
+        if CPU65C816 is None:
+            print("ERROR: 65C816 support module not found/imported correctly.", file=sys.stderr)
+            return 1
+
+        active_opcodes = REVERSE_OPCODES_65C816
+        active_modes = MODE_SIZE_65C816
+        ADDR_MASK = 0xFFFFFF
+        addr_width = 24
+        default_trace_end = "$FFFFFF"
+
+        print(f"[INFO] Initializing {cpu_type.upper()} Core ({system_type.upper()} System)...", file=sys.stderr)
+    else:
+        active_opcodes = REVERSE_OPCODES_65C02
+        active_modes = MODE_SIZE_65C02
+        ADDR_MASK = 0xFFFF
+        addr_width = 16
+        default_trace_end = "$FFFF"
+
+        print(f"[INFO] Initializing {cpu_type.upper()} Core ({system_type.upper()} System)...", file=sys.stderr)
+
+    # --- Initialize System-Specific Memory Bus & Single CPU Instance ---
+    mem = MemoryBus(system=system_type)
+    if cpu_type == "65c816":
+        cpu = CPU65C816(mem)
+    else:
+        cpu = CPU65C02(mem)
+
+    mem.set_cpu(cpu)
+
+    # --- PARSE POSITIONAL ARGS ---
+    raw_args = args.files_and_addrs
+    rom_specs = []
+    listing_path = None
+
+    i = 0
+    while i < len(raw_args):
+        arg = raw_args[i]
+
+        if arg.endswith('.txt') or arg.endswith('.lst'):
+            listing_path = arg
+            i += 1
+            continue
+
+        if not os.path.isfile(arg):
+            print(f"ERROR: File not found: {arg}", file=sys.stderr)
+            return 1
+
+        rom_path = arg
+        i += 1
+
+        if i >= len(raw_args):
+            print(f"ERROR: Missing load address for {rom_path}", file=sys.stderr)
+            return 1
+
+        addr_str = raw_args[i]
+        try:
+            addr_val = parse_hex(addr_str)
+            if system_type == "aim65" and addr_val > 0xFFFF:
+                print(f"WARNING: Address ${addr_val:X} exceeds 64KB AIM-65 limit ($FFFF). Masked to 16-bit.", file=sys.stderr)
+        except ValueError:
+            print(f"ERROR: Invalid hex address '{addr_str}' for {rom_path}", file=sys.stderr)
+            return 1
+
+        rom_specs.append((rom_path, addr_val))
+        i += 1
+
+    if not rom_specs:
+        print("ERROR: No binary files specified.", file=sys.stderr)
+        return 1
+
+    # Load all ROMs into the system-specific memory bus
+    total_loaded_size = 0
+    for path, addr in rom_specs:
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+            mem.load_binary(data, addr)
+            total_loaded_size += len(data)
+            print(f"[LOAD] {os.path.basename(path)} @ ${addr:06X} ({len(data)} bytes)", file=sys.stderr)
+        except ValueError as e:
+            print(f"ERROR loading {path}: {e}", file=sys.stderr)
+            return 1
+
+    # === INTEGRATE HARDWARE ABSTRACTION LAYER (HAL) ===
+    hal_devices = {}
+    if system_type == "aim65":
+        print("[INFO] Loading AIM-65 Hardware (VIA 6522, RIOT 6532, Display PIA)...", file=sys.stderr)
+        hal_devices = setup_aim65(mem)
+    elif system_type == "neo":
+        print("[INFO] Loading AIM-65 NEO Hardware (VIA 6522, RIOT 6532, Display, Dual UART, SD SPI)...", file=sys.stderr)
+        hal_devices = setup_aim65(mem)
+        hal_devices["via"].set_sd_card_present(bool(args.sd_image))
+        hal_devices.update(setup_neo(mem, sd_image=args.sd_image))
+        cpu.irq_check = lambda: hal_devices["via"].irq_active
+
+    riot_kb = hal_devices.get("riot")
+    display = hal_devices.get("display")
+
+    # Handle Listing File
+    listing = None
+    if listing_path:
+        lst_abs = os.path.abspath(listing_path)
+        if os.path.isfile(lst_abs):
+            try:
+                listing = ListingMap.from_file(lst_abs)
+            except Exception as e:
+                print(f"WARNING: Failed to parse listing {listing_path}: {e}", file=sys.stderr)
+        else:
+            print(f"WARNING: Listing file not found: {listing_path}", file=sys.stderr)
+
+    if listing is None:
+        listing = ListingMap()
+
+    # Parse breakpoints
+    breakpoints: set[int] = set()
+    for bp_str in args.breakpoints:
+        try:
+            bp = parse_hex(bp_str) & ADDR_MASK
+            breakpoints.add(bp)
+        except ValueError:
+            print(f"WARNING: Invalid breakpoint address: {bp_str}", file=sys.stderr)
+
+    # Parse Trace Range
+    trace_end_str = args.trace_end if args.trace_end is not None else default_trace_end
+    trace_start = parse_hex(args.trace_start) & ADDR_MASK
+    trace_end = parse_hex(trace_end_str) & ADDR_MASK
+
+    # Setup trace output
+    trace_file = None
+    tracer = None
+
+    if not args.quiet:
+        if args.trace_output:
+            trace_path = os.path.abspath(args.trace_output)
+            try:
+                trace_file = open(trace_path, "w", encoding="utf-8")
+            except OSError as e:
+                print(f"ERROR: Cannot open trace file: {e}", file=sys.stderr)
+                return 1
+
+        tracer = Tracer(
+            mem=mem,
+            listing=listing,
+            output_file=trace_file,
+            opcodes_map=active_opcodes,
+            mode_sizes=active_modes,
+            cpu_name=cpu_type,
+            addr_width=addr_width
+        )
+
+    # --- Configure Single Step Mode & Reset the Existing CPU Instance ---
+    if args.single_step:
+        cpu.single_step_enabled = True
+        print("[INFO] Single-step mode ENABLED (NMI on user RAM access)", file=sys.stderr)
+    else:
+        cpu.single_step_enabled = False
+
+    cpu.reset()
+
+    if cpu.halted:
+        if tracer:
+            first_bin_name = os.path.basename(rom_specs[0][0])
+            tracer.write_header(
+                first_bin_name, total_loaded_size, rom_specs[0][1],
+                listing_path if listing_path else "<MULTI-ROM / NO LISTING>",
+                len(listing),
+                cpu.pc, breakpoints, args.max_steps,
+            )
+            tracer.trace_halt(cpu.halt_reason, cpu.pc)
+            tracer.close()
+        else:
+            print(f"HALTED immediately: {cpu.halt_reason} at ${cpu.pc:06X}", file=sys.stderr)
+        return 1
+
+    if tracer:
+        first_bin_name = os.path.basename(rom_specs[0][0])
+        tracer.write_header(
+            first_bin_name, total_loaded_size, rom_specs[0][1],
+            listing_path if listing_path else "<MULTI-ROM / NO LISTING>",
+            len(listing),
+            cpu.pc, breakpoints, args.max_steps,
+        )
+        tracer.trace_reset()
+
+    # ===== Main Execution Loop =====
+    exit_code = 0
+    hit_breakpoint = False
+    max_steps_limit = args.max_steps if args.max_steps > 0 else float('inf')
+
+    with TerminalHandler():
+        while not cpu.halted and cpu.step_count < max_steps_limit:
+            current_pc = cpu.pc
+
+            if current_pc in breakpoints:
+                if tracer:
+                    inst_bytes = _read_instruction_bytes(mem, current_pc, active_opcodes, active_modes, ADDR_MASK, cpu)
+                    tracer.trace_instruction(current_pc, cpu.step_count, inst_bytes)
+                    tracer.trace_halt(HaltReason.BREAKPOINT, current_pc)
+                    tracer.dump_breakpoint_regions()
+                else:
+                    print(f"\n[BREAKPOINT] Hit at ${current_pc:06X} (Step {cpu.step_count})", file=sys.stderr)
+
+                hit_breakpoint = True
+                break
+
+            inst_bytes = None
+            should_trace = False
+
+            if tracer:
+                if trace_start <= current_pc <= trace_end:
+                    should_trace = True
+                    inst_bytes = _read_instruction_bytes(mem, current_pc, active_opcodes, active_modes, ADDR_MASK, cpu)
+
+            cpu.step()
+
+            if tracer and should_trace and inst_bytes:
+                tracer.trace_instruction(current_pc, cpu.step_count, inst_bytes)
+
+            if riot_kb is not None and display is not None:
+                if riot_kb.last_injected_char is not None:
+                    char = riot_kb.last_injected_char
+
+                    if char == '\x0d':
+                        display.force_newline()
+                    elif char in ('\x7f', '\x08'):
+                        sys.stderr.write("\b \b")
+                        sys.stderr.flush()
+                        display._last_printed_idx = -1
+                        display._line_active = False
+
+                    riot_kb.last_injected_char = None
+
+            if cpu.halted:
+                if tracer:
+                    if trace_start <= current_pc <= trace_end:
+                        tracer.trace_halt(cpu.halt_reason, current_pc)
+                else:
+                    print(f"\n[HALTED] {cpu.halt_reason} at ${current_pc:06X}", file=sys.stderr)
+                break
+
+        else:
+            if cpu.step_count >= max_steps_limit and max_steps_limit != float('inf'):
+                if tracer:
+                    tracer.trace_max_steps(args.max_steps)
+                else:
+                    print(f"\n[MAX STEPS] Reached {args.max_steps}", file=sys.stderr)
+                exit_code = 2
+
+    if tracer:
+        tracer.close()
+
+    sd_dev = hal_devices.get("sd")
+    if sd_dev and hasattr(sd_dev, "close"):
+        sd_dev.close()
+
+    if cpu.halted or hit_breakpoint or (max_steps_limit != float('inf')):
+        print("\n--- SIMULATION FINISHED ---", file=sys.stderr)
+        print(f"Halt Reason: {cpu.halt_reason}", file=sys.stderr)
+        print(f"Final PC: ${cpu.pc:06X}", file=sys.stderr)
+        print(f"Steps Executed: {cpu.step_count}", file=sys.stderr)
+
+        if display is not None:
+            print("\n--- AIM-65 DISPLAY CONTENT (FINAL) ---", file=sys.stderr)
+            disp_text = display.get_display_text()
+            disp_text = disp_text.ljust(20)[:20]
+            print(f"[{disp_text}]", file=sys.stderr)
+
+    return exit_code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\n[INFO] Simulation stopped by user (Ctrl+C).", file=sys.stderr)
+        sys.exit(0)

@@ -1,0 +1,105 @@
+set_global_assignment -name FAMILY "MAX II"
+set_global_assignment -name DEVICE EPM570T100C5
+set_global_assignment -name TOP_LEVEL_ENTITY AIM65_control_4D
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name OPTIMIZE_HOLD_TIMING "ALL PATHS"
+set_global_assignment -name FITTER_EFFORT "STANDARD FIT"
+set_global_assignment -name VERILOG_FILE AIM65_CPLD.v
+set_global_assignment -name SDC_FILE AIM65_CPLD.sdc
+
+# Core Clock
+set_location_assignment PIN_12 -to OSCIN
+set_instance_assignment -name GLOBAL_SIGNAL "GLOBAL CLOCK" -to OSCIN
+
+# CPU Status Inputs
+set_location_assignment PIN_1  -to VPA
+set_location_assignment PIN_2  -to VDA
+set_location_assignment PIN_3  -to RDY
+set_location_assignment PIN_4  -to RWB
+set_location_assignment PIN_5  -to E_FLAG
+
+# Data Bus D0-D7
+set_location_assignment PIN_6  -to D[0]
+set_location_assignment PIN_7  -to D[1]
+set_location_assignment PIN_8  -to D[2]
+set_location_assignment PIN_15 -to D[3]
+set_location_assignment PIN_16 -to D[4]
+set_location_assignment PIN_17 -to D[5]
+set_location_assignment PIN_18 -to D[6]
+set_location_assignment PIN_19 -to D[7]
+
+# Address Bus A0-A15
+set_location_assignment PIN_44 -to A0
+set_location_assignment PIN_47 -to A1
+set_location_assignment PIN_48 -to A2
+set_location_assignment PIN_49 -to A3
+set_location_assignment PIN_50 -to A4
+set_location_assignment PIN_51 -to A5
+set_location_assignment PIN_20 -to A6
+set_location_assignment PIN_21 -to A7
+set_location_assignment PIN_26 -to A8
+set_location_assignment PIN_27 -to A9
+set_location_assignment PIN_28 -to A10
+set_location_assignment PIN_29 -to A11
+set_location_assignment PIN_30 -to A12
+set_location_assignment PIN_33 -to A13
+set_location_assignment PIN_34 -to A14
+set_location_assignment PIN_35 -to A15
+
+# Control Inputs
+set_location_assignment PIN_36 -to RST_REQ_N
+set_location_assignment PIN_38 -to STEP_BTN
+set_location_assignment PIN_40 -to MODE_SEL
+set_location_assignment PIN_41 -to CKSEL0
+set_location_assignment PIN_42 -to CKSEL1
+set_location_assignment PIN_43 -to BUS_REQ_N
+
+# System Control Outputs
+set_location_assignment PIN_52 -to SYS_PH2
+set_location_assignment PIN_53 -to RESB
+set_location_assignment PIN_54 -to NMIB
+set_location_assignment PIN_55 -to CPU_BE
+set_location_assignment PIN_56 -to BUS_ACK_N
+
+# Memory Strobes & Chip Selects
+set_location_assignment PIN_57 -to OEB
+set_location_assignment PIN_58 -to WEB
+set_location_assignment PIN_61 -to ROM_CS
+set_location_assignment PIN_66 -to RAM_CS0
+set_location_assignment PIN_67 -to RAM_CS1
+set_location_assignment PIN_68 -to VIA_CS_N
+set_location_assignment PIN_69 -to VIA_CS2_N
+set_location_assignment PIN_70 -to UART_CS
+
+# High Address Outputs
+set_location_assignment PIN_71 -to FLASH_A16
+set_location_assignment PIN_72 -to FLASH_A17
+set_location_assignment PIN_73 -to FLASH_A18
+set_location_assignment PIN_74 -to RAM_A16
+set_location_assignment PIN_75 -to RAM_A17
+set_location_assignment PIN_76 -to RAM_A18
+
+# Interrupt & Keyboard
+set_location_assignment PIN_77 -to IRQ4B_N
+set_location_assignment PIN_78 -to KBD_RX
+
+# Bank Address Outputs
+set_location_assignment PIN_82 -to BA0
+set_location_assignment PIN_83 -to BA1
+set_location_assignment PIN_84 -to BA2
+set_location_assignment PIN_85 -to BA3
+set_location_assignment PIN_86 -to BA4
+set_location_assignment PIN_87 -to BA5
+set_location_assignment PIN_89 -to BA6
+set_location_assignment PIN_91 -to BA7
+
+# Debug LED & SD SPI
+set_location_assignment PIN_14 -to Debug_LED_N
+set_location_assignment PIN_92 -to SD_CS_N
+set_location_assignment PIN_95 -to SD_CLK
+set_location_assignment PIN_97 -to SD_MISO
+set_location_assignment PIN_98 -to SD_MOSI
+
+# RAM Upper 2 MB Chip Selects
+set_location_assignment PIN_99  -to RAM_CS2_N
+set_location_assignment PIN_100 -to RAM_CS3_N

@@ -1,0 +1,452 @@
+# ============================================================================
+# AIM-65 NEO UNIFIED MAKEFILE (Monitor + Language ROMs — Calypsi 65816)
+# ============================================================================
+
+AS       := as65816
+LD       := ln65816
+CC65816  := cc65816
+NLIB     := nlib
+PYTHON   := python3
+HOST_CC  ?= cc
+GFORTRAN ?= gfortran
+DOCKER   ?= docker
+
+# ----------------------------------------------------------------------------
+# Directories
+# ----------------------------------------------------------------------------
+SRC_DIR      := src
+INC_DIR      := include
+LNK_DIR      := linker
+
+LANG_DIR     := languages
+LANG_ORIG    := $(LANG_DIR)/orig_roms
+LANG_CFG     := $(LANG_DIR)/config
+LANG_TOOLS   := $(LANG_DIR)/tools
+LANG_SRC     := $(LANG_DIR)/src
+
+BLD_DIR      := build
+OBJ_DIR      := $(BLD_DIR)/obj
+ROM_DIR      := $(BLD_DIR)/rom
+LANG_BLD     := $(BLD_DIR)/lang_orig
+PAR_DIR      := $(BLD_DIR)/parity
+
+LINKER_SCRIPT := $(LNK_DIR)/neo_system.scm
+
+# ----------------------------------------------------------------------------
+# Assembler & Linker Flags
+# ----------------------------------------------------------------------------
+ASFLAGS_BASE := --core=65816 --debug -I$(INC_DIR)
+ASFLAGS_B0   := $(ASFLAGS_BASE)
+ASFLAGS_B20  := $(ASFLAGS_BASE) --code-model=compact --data-model=medium
+ASFLAGS_B21  := $(ASFLAGS_BASE) --code-model=compact --data-model=medium
+ASFLAGS_B22  := $(ASFLAGS_BASE) --code-model=compact --data-model=medium
+ASFLAGS_LANG := --core=65816 --debug
+
+LDFLAGS := --output-format=raw --raw-multiple-memories --no-merge-raw-memories --no-tree-shaking --list-file=$(ROM_DIR)/aim65_neo.txt
+PAR_LDFLAGS  := --output-format=raw --raw-multiple-memories --no-tree-shaking --root-symbol START
+
+# ----------------------------------------------------------------------------
+# Monitor, SD-DOS & Editor Sources
+# ----------------------------------------------------------------------------
+BANK0_SRCS := \
+	$(SRC_DIR)/monitor_vectors.s \
+	$(SRC_DIR)/zpage_shared.s
+
+BANK20_SRCS := \
+	$(SRC_DIR)/AIM-65-Monitor-RevB.s \
+	$(SRC_DIR)/AIM-65-EDITOR.s \
+	$(SRC_DIR)/AIM-65-Mnemonic_Entry.s \
+	$(SRC_DIR)/AIM-65-RTC.s \
+	$(SRC_DIR)/AIM-65-UART.s
+
+BANK21_SRCS := \
+	$(SRC_DIR)/AIM-65-SD-DOS.s \
+	$(SRC_DIR)/AIM-65-Disassembler-816.s
+
+EDITOR_SRCS := \
+	$(SRC_DIR)/editor/entry.s \
+	$(SRC_DIR)/editor/main.s \
+	$(SRC_DIR)/editor/monwrap.s \
+	$(SRC_DIR)/editor/term.s \
+	$(SRC_DIR)/editor/key.s \
+	$(SRC_DIR)/editor/buffer.s \
+	$(SRC_DIR)/editor/view.s \
+	$(SRC_DIR)/editor/file_io.s \
+	$(SRC_DIR)/editor/vars.s
+
+BANK0_OBJS  := $(patsubst $(SRC_DIR)/%.s,$(OBJ_DIR)/%.o,$(BANK0_SRCS))
+BANK20_OBJS := $(patsubst $(SRC_DIR)/%.s,$(OBJ_DIR)/%.o,$(BANK20_SRCS))
+BANK21_OBJS := $(patsubst $(SRC_DIR)/%.s,$(OBJ_DIR)/%.o,$(BANK21_SRCS))
+EDITOR_OBJS := $(patsubst $(SRC_DIR)/%.s,$(OBJ_DIR)/%.o,$(EDITOR_SRCS))
+
+MON_OBJS    := $(BANK0_OBJS) $(BANK20_OBJS) $(BANK21_OBJS) $(EDITOR_OBJS)
+DEPS        := $(wildcard $(INC_DIR)/*.h)
+
+# ----------------------------------------------------------------------------
+# Language ROM Tools, Inputs & Disassembler Flags
+# ----------------------------------------------------------------------------
+DISASM       := $(LANG_TOOLS)/dis6502_calypsi.py
+HEX2BIN      := $(LANG_TOOLS)/hex2bin.py
+MON_MAP      := $(LANG_CFG)/monitor_trampolines.txt
+
+PATCH_BASIC  := $(LANG_TOOLS)/patch_basic_neo.py
+PATCH_FORTH  := $(LANG_TOOLS)/patch_forth_neo.py
+PATCH_MATH   := $(LANG_TOOLS)/patch_mathpack_neo.py
+PATCH_PASCAL := $(LANG_TOOLS)/patch_pascal_neo.py
+
+ORIG_BASIC_B000 := $(LANG_ORIG)/basic/basic_b000.bin
+ORIG_BASIC_C000 := $(LANG_ORIG)/basic/basic_c000.bin
+ORIG_ASM_D000   := $(LANG_ORIG)/assembler/AIM-65\ Assembler\ R3224.bin
+ORIG_FORTH_B000 := $(LANG_ORIG)/forth/AIM65-Forth-ROM2.bin
+ORIG_FORTH_C000 := $(LANG_ORIG)/forth/AIM65-Forth-ROM1.bin
+ORIG_PL65_B000  := $(LANG_ORIG)/pl65/AIM65-PL65-ROM2.bin
+ORIG_PL65_C000  := $(LANG_ORIG)/pl65/AIM65-PL65-ROM1.bin
+ORIG_MATH_D000  := $(LANG_ORIG)/forth/mathpack_d000.bin
+
+ORIG_PASCAL_P2  := $(LANG_ORIG)/pascal/R32P2.HEX
+ORIG_PASCAL_P3  := $(LANG_ORIG)/pascal/R32P3.HEX
+ORIG_PASCAL_P4  := $(LANG_ORIG)/pascal/R32P4.HEX
+ORIG_PASCAL_P5  := $(LANG_ORIG)/pascal/R32P5.HEX
+ORIG_PASCAL_P6  := $(LANG_ORIG)/pascal/R32P6.HEX
+
+BASIC_FLAGS := --section basic_rom \
+	--entry 0xB003 --entry 0xB5A5 --entry 0xCA36 \
+	--rts-table 0xB00A-0xB043 --word-table 0xB044-0xB071 --op-table 0xB072-0xB08F
+
+ASM_FLAGS   := --section assembler_rom \
+	--entry 0xD68A --entry 0xD690 --entry 0xD69D
+
+FORTH_FLAGS := --section forth_rom \
+	--entry 0xB003 \
+	--entry 0xB276 --entry 0xB279 --entry 0xB282 --entry 0xB28F \
+	--entry 0xB2A8 --entry 0xB2BF --entry 0xB2CD --entry 0xB2DB \
+	--entry 0xB2EB --entry 0xB2FE --entry 0xB3B7 --entry 0xB3FF \
+	--entry 0xB413 --entry 0xB421
+
+PL65_FLAGS  := --section pl65_rom \
+	--entry 0xB610 --entry 0xB651 --entry 0xB678 --entry 0xB67D \
+	--entry 0xB697 --entry 0xB6B3 --entry 0xB6D3 --entry 0xB6E1
+
+MATH_FLAGS  := --section mathpack_rom --entry 0xD2B9
+
+PASCAL_16K_FLAGS := --section pascal_16k_rom \
+	--word-table 0x4000-0x40DF \
+	--noreturn-jsr 0xB29B --noreturn-jsr 0x54D5 \
+	--inline1-jsr 0x4A04 \
+	--entry 0x40E0 --entry 0x5A50 --entry 0x5A72 --data 0x5A87 \
+	--entry 0x5ABA --entry 0x7F9E --entry 0x7FC1 --entry 0x7FFD
+
+PASCAL_P6_FLAGS := --section pascal_p6_rom \
+	--word-table 0xB006-0xB07F \
+	--word-table 0xBEC9-0xBEEC \
+	--noreturn-jsr 0xB29B \
+	--inline1-jsr 0x4A04 \
+	--entry 0xB000 --entry 0xB003 --entry 0xBE2C --entry 0xBF45
+
+LANG_SRCS := \
+	$(LANG_SRC)/basic/basic.s \
+	$(LANG_SRC)/assembler/assembler.s \
+	$(LANG_SRC)/forth/forth.s \
+	$(LANG_SRC)/forth/mathpack.s \
+	$(LANG_SRC)/pl65/pl65.s \
+	$(LANG_SRC)/pascal/pascal_16k.s \
+	$(LANG_SRC)/pascal/pascal_p6.s
+
+LANG_OBJS := $(patsubst $(LANG_SRC)/%.s,$(OBJ_DIR)/languages/%.o,$(LANG_SRCS))
+
+ALL_OBJS  := $(MON_OBJS) $(LANG_OBJS)
+
+# Output Targets
+PARITY_STAMP := $(PAR_DIR)/.parity_verified
+TARGET_STAMP := $(ROM_DIR)/.build_complete
+
+# ----------------------------------------------------------------------------
+# Top-Level Targets
+# ----------------------------------------------------------------------------
+.DEFAULT_GOAL := all
+.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos
+
+PYTEST_XDIST := $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
+PYTEST_FLAGS := $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
+
+# Default workflow: full clean of all generated artifacts followed by complete rebuild
+all:
+	$(MAKE) distclean
+	$(MAKE) build-all
+
+# Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
+build-all: check-tools dirs parity neo checksum calypsi cmd fort-host os-sd
+
+# Verify Calypsi toolchain is available
+check-tools:
+	@command -v $(AS)      >/dev/null 2>&1 || { echo "[ERROR] $(AS) not found in PATH. Install the Calypsi 65816 toolchain."; exit 1; }
+	@command -v $(LD)      >/dev/null 2>&1 || { echo "[ERROR] $(LD) not found in PATH. Install the Calypsi 65816 toolchain."; exit 1; }
+	@command -v $(CC65816) >/dev/null 2>&1 || { echo "[ERROR] $(CC65816) not found in PATH. Install the Calypsi 65816 toolchain."; exit 1; }
+	@command -v $(NLIB)    >/dev/null 2>&1 || { echo "[ERROR] $(NLIB) not found in PATH. Install the Calypsi 65816 toolchain."; exit 1; }
+
+# Install Python test dependencies and audit every external tool required by the
+# build. Tools marked REQUIRED cause this target to fail if missing; OPTIONAL
+# tools (CPLD/Docker) are reported but do not fail.
+setup-deps:
+	@rc=0; \
+	chk() { \
+		if command -v "$$1" >/dev/null 2>&1; then \
+			printf '  [OK]       %s\n' "$$1"; \
+		else \
+			printf '  [MISSING]  %-10s %s\n' "$$1" "$$2"; \
+			[ "$$3" = req ] && rc=1; \
+		fi; \
+	}; \
+	echo "======================================================================"; \
+	echo "Dependency setup & audit"; \
+	echo "======================================================================"; \
+	$(PYTHON) -c "import pytest, xdist, pytest_sugar" >/dev/null 2>&1 || { \
+		echo "[INFO] Installing Python test dependencies (pytest, pytest-xdist, pytest-sugar)..."; \
+		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar; \
+	}; \
+	echo ""; \
+	echo "Core build (Monitor, SD-DOS, Editor, Language ROMs, Calypsi runtime):"; \
+	chk $(AS)       "Calypsi 65816 toolchain" req; \
+	chk $(LD)       "Calypsi 65816 toolchain" req; \
+	chk $(CC65816)  "Calypsi 65816 toolchain" req; \
+	chk $(NLIB)     "Calypsi 65816 toolchain" req; \
+	chk $(PYTHON)   "Python 3.7+" req; \
+	chk shasum      "ROM parity/checksum targets" req; \
+	echo ""; \
+	echo "Host tools & Fortran test suite:"; \
+	chk $(HOST_CC)  "C99 host compiler (make fort-host)" req; \
+	chk $(GFORTRAN) "GNU Fortran (Fortran test suite); macOS: brew install gcc" req; \
+	echo ""; \
+	echo "Optional - CPLD synthesis (Verilog via Docker Quartus):"; \
+	chk $(DOCKER)   "Docker Desktop (make cpld); image pulled automatically" opt; \
+	echo ""; \
+	echo "Python test dependencies:"; \
+	$(PYTHON) -c "import pytest"        >/dev/null 2>&1 && echo "  [OK]       pytest"        || echo "  [MISSING]  pytest"; \
+	$(PYTHON) -c "import xdist"         >/dev/null 2>&1 && echo "  [OK]       pytest-xdist"   || echo "  [MISSING]  pytest-xdist"; \
+	$(PYTHON) -c "import pytest_sugar"  >/dev/null 2>&1 && echo "  [OK]       pytest-sugar"   || echo "  [MISSING]  pytest-sugar"; \
+	echo "======================================================================"; \
+	if [ "$$rc" -ne 0 ]; then \
+		echo "[ERROR] One or more required dependencies are missing."; \
+		exit 1; \
+	fi; \
+	echo "All required dependencies present."
+
+# Fast test suite (skips @pytest.mark.slow); override with K="pattern" or M="expr"
+test: setup-deps build-all
+	$(PYTHON) -m pytest $(if $(M),,-m "not slow") $(PYTEST_FLAGS)
+
+test-full: setup-deps build-all
+	$(PYTHON) -m pytest $(PYTEST_FLAGS)
+
+test-calypsi: setup-deps build-all
+	$(PYTHON) -m pytest tests/test_calypsi_c_runtime.py $(PYTEST_FLAGS)
+
+test-sddos: setup-deps build-all
+	$(PYTHON) -m pytest tests/test_sd_dos_*.py $(if $(M),,-m "not slow") $(PYTEST_FLAGS)
+
+neo: dirs $(TARGET_STAMP)
+
+calypsi: neo check-tools
+	$(MAKE) -C calypsi
+
+cmd: calypsi
+	$(MAKE) -C $(SRC_DIR)/cmd
+
+fort-host: calypsi
+	$(MAKE) -C $(SRC_DIR)/cmd/fort host
+
+fort: calypsi fort-host
+	$(MAKE) -C $(SRC_DIR)/cmd ../../build/cmd/FORT.PGZ
+
+os-sd: neo cmd fort-host
+	$(PYTHON) tools/build_os_sd.py
+
+dirs:
+	@mkdir -p $(OBJ_DIR) $(ROM_DIR) $(LANG_BLD) $(PAR_DIR)
+
+# ============================================================================
+# STEP 0: CONCATENATE & CONVERT ORIGINAL LANGUAGE ROM IMAGES
+# ============================================================================
+
+$(LANG_BLD)/basic/basic_orig_8k.bin: $(ORIG_BASIC_B000) $(ORIG_BASIC_C000)
+	@mkdir -p $(dir $@)
+	cat "$(ORIG_BASIC_B000)" "$(ORIG_BASIC_C000)" > $@
+
+$(LANG_BLD)/assembler/asm_orig_4k.bin: $(ORIG_ASM_D000)
+	@mkdir -p $(dir $@)
+	cp $(ORIG_ASM_D000) $@
+
+$(LANG_BLD)/forth/forth_orig_8k.bin: $(ORIG_FORTH_B000) $(ORIG_FORTH_C000)
+	@mkdir -p $(dir $@)
+	cat "$(ORIG_FORTH_B000)" "$(ORIG_FORTH_C000)" > $@
+
+$(LANG_BLD)/pl65/pl65_orig_8k.bin: $(ORIG_PL65_B000) $(ORIG_PL65_C000)
+	@mkdir -p $(dir $@)
+	cat "$(ORIG_PL65_B000)" "$(ORIG_PL65_C000)" > $@
+
+$(LANG_BLD)/pascal/pascal_orig_16k.bin: $(ORIG_PASCAL_P2) $(ORIG_PASCAL_P3) $(ORIG_PASCAL_P4) $(ORIG_PASCAL_P5) $(HEX2BIN)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(HEX2BIN) $(ORIG_PASCAL_P2) $(LANG_BLD)/pascal/p2.bin 0x1000
+	$(PYTHON) $(HEX2BIN) $(ORIG_PASCAL_P3) $(LANG_BLD)/pascal/p3.bin 0x1000
+	$(PYTHON) $(HEX2BIN) $(ORIG_PASCAL_P4) $(LANG_BLD)/pascal/p4.bin 0x1000
+	$(PYTHON) $(HEX2BIN) $(ORIG_PASCAL_P5) $(LANG_BLD)/pascal/p5.bin 0x1000
+	cat $(LANG_BLD)/pascal/p2.bin $(LANG_BLD)/pascal/p3.bin $(LANG_BLD)/pascal/p4.bin $(LANG_BLD)/pascal/p5.bin > $@
+
+$(LANG_BLD)/pascal/pascal_p6_orig_4k.bin: $(ORIG_PASCAL_P6) $(HEX2BIN)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(HEX2BIN) $(ORIG_PASCAL_P6) $@ 0x1000
+
+# ============================================================================
+# STEP 1: BYTE-EXACT PARITY VERIFICATION (--parity -> build/parity/*.raw)
+# ============================================================================
+
+parity: $(PARITY_STAMP)
+
+$(PARITY_STAMP): $(LANG_BLD)/basic/basic_orig_8k.bin \
+                 $(LANG_BLD)/assembler/asm_orig_4k.bin \
+                 $(LANG_BLD)/forth/forth_orig_8k.bin \
+                 $(LANG_BLD)/pl65/pl65_orig_8k.bin \
+                 $(LANG_BLD)/pascal/pascal_orig_16k.bin \
+                 $(LANG_BLD)/pascal/pascal_p6_orig_4k.bin \
+                 $(DISASM) $(MON_MAP)
+	@echo "======================================================================"
+	@echo "STAGE 1: Disassembling & Verifying Byte-Exact Parity (Orig 0xExxx)"
+	@echo "======================================================================"
+	@mkdir -p $(PAR_DIR)/basic $(PAR_DIR)/assembler $(PAR_DIR)/forth $(PAR_DIR)/pl65 $(PAR_DIR)/pascal
+	$(PYTHON) $(DISASM) $(LANG_BLD)/basic/basic_orig_8k.bin 0xB000 --parity --monitor-map $(MON_MAP) $(BASIC_FLAGS) --out $(PAR_DIR)/basic/basic.s --scm-out $(PAR_DIR)/basic/basic.scm
+	$(PYTHON) $(DISASM) $(LANG_BLD)/assembler/asm_orig_4k.bin 0xD000 --parity --monitor-map $(MON_MAP) $(ASM_FLAGS) --out $(PAR_DIR)/assembler/assembler.s --scm-out $(PAR_DIR)/assembler/assembler.scm
+	$(PYTHON) $(DISASM) $(LANG_BLD)/forth/forth_orig_8k.bin 0xC000 --parity --monitor-map $(MON_MAP) $(FORTH_FLAGS) --out $(PAR_DIR)/forth/forth.s --scm-out $(PAR_DIR)/forth/forth.scm
+	$(PYTHON) $(DISASM) $(LANG_BLD)/pl65/pl65_orig_8k.bin 0xC000 --parity --monitor-map $(MON_MAP) $(PL65_FLAGS) --out $(PAR_DIR)/pl65/pl65.s --scm-out $(PAR_DIR)/pl65/pl65.scm
+	$(PYTHON) $(DISASM) $(LANG_BLD)/pascal/pascal_orig_16k.bin 0x4000 --parity --monitor-map $(MON_MAP) $(PASCAL_16K_FLAGS) --out $(PAR_DIR)/pascal/pascal_16k.s --scm-out $(PAR_DIR)/pascal/pascal_16k.scm
+	$(PYTHON) $(DISASM) $(LANG_BLD)/pascal/pascal_p6_orig_4k.bin 0xB000 --parity --monitor-map $(MON_MAP) $(PASCAL_P6_FLAGS) --out $(PAR_DIR)/pascal/pascal_p6.s --scm-out $(PAR_DIR)/pascal/pascal_p6.scm
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/basic/basic.o $(PAR_DIR)/basic/basic.s
+	$(LD) $(PAR_DIR)/basic/basic.scm $(PAR_DIR)/basic/basic.o -o $(PAR_DIR)/basic_8k.raw $(PAR_LDFLAGS)
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/assembler/assembler.o $(PAR_DIR)/assembler/assembler.s
+	$(LD) $(PAR_DIR)/assembler/assembler.scm $(PAR_DIR)/assembler/assembler.o -o $(PAR_DIR)/assembler_4k.raw $(PAR_LDFLAGS)
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/forth/forth.o $(PAR_DIR)/forth/forth.s
+	$(LD) $(PAR_DIR)/forth/forth.scm $(PAR_DIR)/forth/forth.o -o $(PAR_DIR)/forth_8k.raw $(PAR_LDFLAGS)
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/pl65/pl65.o $(PAR_DIR)/pl65/pl65.s
+	$(LD) $(PAR_DIR)/pl65/pl65.scm $(PAR_DIR)/pl65/pl65.o -o $(PAR_DIR)/pl65_8k.raw $(PAR_LDFLAGS)
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/pascal/pascal_16k.o $(PAR_DIR)/pascal/pascal_16k.s
+	$(LD) $(PAR_DIR)/pascal/pascal_16k.scm $(PAR_DIR)/pascal/pascal_16k.o -o $(PAR_DIR)/pascal_16k.raw $(PAR_LDFLAGS)
+	$(AS) $(ASFLAGS_LANG) -o $(PAR_DIR)/pascal/pascal_p6.o $(PAR_DIR)/pascal/pascal_p6.s
+	$(LD) $(PAR_DIR)/pascal/pascal_p6.scm $(PAR_DIR)/pascal/pascal_p6.o -o $(PAR_DIR)/pascal_p6_4k.raw $(PAR_LDFLAGS)
+	@for pair in \
+		"BASIC:$(LANG_BLD)/basic/basic_orig_8k.bin:$(PAR_DIR)/basic_8k.raw" \
+		"Assembler:$(LANG_BLD)/assembler/asm_orig_4k.bin:$(PAR_DIR)/assembler_4k.raw" \
+		"Forth:$(LANG_BLD)/forth/forth_orig_8k.bin:$(PAR_DIR)/forth_8k.raw" \
+		"PL/65:$(LANG_BLD)/pl65/pl65_orig_8k.bin:$(PAR_DIR)/pl65_8k.raw" \
+		"Pascal 16K:$(LANG_BLD)/pascal/pascal_orig_16k.bin:$(PAR_DIR)/pascal_16k.raw" \
+		"Pascal P6:$(LANG_BLD)/pascal/pascal_p6_orig_4k.bin:$(PAR_DIR)/pascal_p6_4k.raw"; do \
+		NAME=$${pair%%:*}; REST=$${pair#*:}; ORIG=$${REST%%:*}; NEW=$${REST#*:}; \
+		ORIG_SHA=$$(shasum -a 256 "$$ORIG" | awk '{print $$1}'); \
+		NEW_SHA=$$(shasum -a 256 "$$NEW" | awk '{print $$1}'); \
+		if [ "$$ORIG_SHA" = "$$NEW_SHA" ]; then \
+			echo "[PASS] $$NAME parity verified ($$NEW_SHA)"; \
+		else \
+			echo "[FAIL] $$NAME parity mismatch! Orig=$$ORIG_SHA New=$$NEW_SHA"; \
+			exit 1; \
+		fi; \
+	done
+	@touch $@
+
+# ============================================================================
+# STEP 2A: GENERATE .EXTERN-LINKED LANGUAGE SOURCES (languages/src/*/*.s)
+# ============================================================================
+
+$(LANG_SRC)/basic/basic.s: $(LANG_BLD)/basic/basic_orig_8k.bin $(DISASM) $(MON_MAP) $(PATCH_BASIC)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xB000 --monitor-map $(MON_MAP) $(BASIC_FLAGS) --out $@
+	$(PYTHON) $(PATCH_BASIC) $@
+
+$(LANG_SRC)/forth/forth.s: $(LANG_BLD)/forth/forth_orig_8k.bin $(DISASM) $(MON_MAP) $(PATCH_FORTH)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xB000 --monitor-map $(MON_MAP) $(FORTH_FLAGS) --out $@
+	$(PYTHON) $(PATCH_FORTH) $@
+
+$(LANG_SRC)/assembler/assembler.s: $(LANG_BLD)/assembler/asm_orig_4k.bin $(DISASM) $(MON_MAP)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xD000 --monitor-map $(MON_MAP) $(ASM_FLAGS) --out $@
+
+$(LANG_SRC)/pl65/pl65.s: $(LANG_BLD)/pl65/pl65_orig_8k.bin $(DISASM) $(MON_MAP)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xB000 --monitor-map $(MON_MAP) $(PL65_FLAGS) --out $@
+
+$(LANG_SRC)/forth/mathpack.s: $(ORIG_MATH_D000) $(DISASM) $(MON_MAP) $(PATCH_MATH)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xD000 --monitor-map $(MON_MAP) $(MATH_FLAGS) --out $@
+	$(PYTHON) $(PATCH_MATH) $@
+
+$(LANG_SRC)/pascal/pascal_16k.s: $(LANG_BLD)/pascal/pascal_orig_16k.bin $(DISASM) $(MON_MAP) $(PATCH_PASCAL)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0x4000 --monitor-map $(MON_MAP) $(PASCAL_16K_FLAGS) --out $@
+	$(PYTHON) $(PATCH_PASCAL) $@
+
+$(LANG_SRC)/pascal/pascal_p6.s: $(LANG_BLD)/pascal/pascal_p6_orig_4k.bin $(DISASM) $(MON_MAP) $(PATCH_PASCAL)
+	@mkdir -p $(dir $@)
+	$(PYTHON) $(DISASM) $< 0xB000 --monitor-map $(MON_MAP) $(PASCAL_P6_FLAGS) --out $@
+	$(PYTHON) $(PATCH_PASCAL) $@
+
+# ============================================================================
+# STEP 2B: ASSEMBLE MONITOR, SUBSYSTEMS & LANGUAGE ROMS
+# ============================================================================
+
+# Bank 0 Bridge & Shared ZP
+$(BANK0_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_B0) --list-file=$(@:.o=.lst) -o $@ $<
+
+# Monitor Modules
+$(BANK20_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_B0) --list-file=$(@:.o=.lst) -o $@ $<
+
+# SD-DOS Modules
+$(BANK21_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_B21) --list-file=$(@:.o=.lst) -o $@ $<
+
+# Editor Modules
+$(EDITOR_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_B22) --list-file=$(@:.o=.lst) -o $@ $<
+
+# Language ROM Modules (depend on parity verification completing first)
+$(LANG_OBJS): $(OBJ_DIR)/languages/%.o: $(LANG_SRC)/%.s $(PARITY_STAMP)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_LANG) --list-file=$(@:.o=.lst) -o $@ $<
+
+# ============================================================================
+# STEP 2C: UNIFIED SINGLE-PASS LINK INTO .RAW ROM IMAGES
+# ============================================================================
+
+$(TARGET_STAMP): $(ALL_OBJS) $(LINKER_SCRIPT)
+	@echo "======================================================================"
+	@echo "STAGE 2: Linking Monitor + Language ROMs via $(LINKER_SCRIPT)"
+	@echo "======================================================================"
+	$(LD) $(LINKER_SCRIPT) $(ALL_OBJS) -o $(ROM_DIR)/aim65_neo.bin $(LDFLAGS)
+	@touch $@
+	@ls -lh $(ROM_DIR)/*.raw
+
+checksum: $(TARGET_STAMP)
+	@cd $(ROM_DIR) && shasum -a 256 *.raw
+
+clean:
+	$(MAKE) -C calypsi clean
+	$(MAKE) -C $(SRC_DIR)/cmd clean
+	$(MAKE) -C $(SRC_DIR)/cmd/fort clean
+	rm -rf $(BLD_DIR)
+
+distclean: clean
+	rm -rf $(LANG_SRC)
+
+# ============================================================================
+# CPLD SYNTHESIS & VERIFICATION (Altera MAX II EPM570T100C5 via Docker Quartus)
+# ============================================================================
+.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos
+
+cpld:
+	./tools/build_cpld.sh
+
+cpld-clean:
+	rm -rf $(BLD_DIR)/cpld

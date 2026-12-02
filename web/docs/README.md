@@ -1,0 +1,376 @@
+# AIM-65 NEO Build & Test Usage
+
+## Prerequisites
+Note: This project was developed on MacOS.
+
+Run **`make setup-deps`** after cloning. It installs the Python test dependencies
+and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if a
+**required** tool is absent (optional tools only warn).
+
+### Required — Core Build
+*Monitor, SD-DOS, Editor, Language ROMs, and the Calypsi C runtime.*
+
+| Tool | Purpose |
+|---|---|
+| **Calypsi 65816 toolchain** in `PATH`: `as65816`, `ln65816`, `cc65816`, `nlib` | Assemble/link all 65816 code and build `libaim65neo.a` |
+| **Python 3.7+** with `pip` | Build scripts, disassembler, ROM patchers, simulator, OS SD image |
+| **GNU Make** | Build driver |
+| **`shasum`** | ROM parity verification and the `checksum` target (bundled with macOS; on Linux ensure `shasum`/Perl is available) |
+
+### Required — Host Tools & Fortran Test Suite
+
+| Tool | Purpose |
+|---|---|
+| **Host C compiler** (`cc`, C99-compatible) | Native Fortran compiler host build (`make fort-host`) |
+| **`gfortran`** (GNU Fortran) | Fortran test-suite reference compilation (macOS: `brew install gcc`) |
+
+### Optional — CPLD Synthesis (Verilog)
+
+| Tool | Purpose |
+|---|---|
+| **Docker Desktop** (`docker` CLI + running daemon) | Required only for `make cpld` |
+| Quartus II 13.0sp1 | Runs inside the image `ghcr.io/muratovas/sdk-docker-cpld-max2:13.0`, pulled automatically on first `make cpld` — **no local Quartus/Verilog install needed** |
+
+### Installed Automatically
+
+- **Python test dependencies** — `pytest`, `pytest-xdist`, `pytest-sugar` (installed by `make setup-deps`)
+
+> **Which target needs what:** `make` / `make build-all` need the Core Build + Host
+> tools. `make test-full` optionally needs `gfortran`. `make cpld` additionally
+> needs Docker.
+
+## Building
+
+| Command | Description |
+|---|---|
+| `make setup-deps` | Install Python test dependencies and audit all required/optional tools (fails if a required tool is missing) |
+| `make` | Full clean (`distclean`) then complete rebuild of everything (Monitor, SD-DOS, Editor, Language ROMs, Calypsi C runtime, commands, Fortran, OS SD image) |
+| `make build-all` | **Incremental** build of all ROMs, libraries, commands, host tools, and OS SD image (skips if up-to-date) |
+| `make neo` | Build only the Monitor + SD-DOS + Editor + Language ROM `.raw` images |
+| `make calypsi` | Build only the Calypsi C runtime library (`libaim65neo.a`) and example `.hex` apps |
+| `make cmd` | Build Unix-like command `.PGZ` utilities (`MORE`, `HEAD`, `TAIL`, `WC`, `FLASHRAW`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FORT`) |
+| `make fort` | Build the Fortran compiler as a `.PGZ` target executable (`FORT.PGZ`) |
+| `make fort-host` | Build the Fortran compiler as a **native host** binary (`build/fort_host`) |
+| `make os-sd` | Generate the OS SD-card image (`build/os_sd.img`) |
+| `make parity` | Run byte-exact parity verification of disassembled Language ROMs against originals |
+| `make checksum` | Print SHA-256 checksums of all generated `.raw` ROM images |
+| `make cpld` | Synthesize & verify the CPLD design (Altera MAX II EPM570T100C5 via Docker Quartus) |
+| `make cpld-clean` | Remove build/cpld/ synthesis artifacts |
+| `make clean` | Remove `build/` artifacts (including Calypsi, commands, and Fortran sub-builds) |
+| `make distclean` | Remove `build/` **and** generated `languages/src/` files |
+
+### Build Pipeline
+
+The default `make` target performs a full clean rebuild:
+
+```
+make distclean   →  remove all build artifacts and generated sources
+make build-all   →  incremental rebuild:
+  check-tools    →  verify Calypsi toolchain is in PATH
+  dirs           →  create build directories
+  parity         →  STAGE 1: disassemble original Language ROMs, reassemble,
+                     and verify byte-exact SHA-256 parity against originals
+  neo            →  STAGE 2: assemble Monitor, SD-DOS, Editor, and Language
+                     sources; link via linker/neo_system.scm into .raw images
+  checksum       →  print SHA-256 of all .raw ROM images
+  calypsi        →  build Calypsi C runtime library and example apps
+  cmd            →  build Unix-like command .PGZ utilities
+  fort-host      →  build native Fortran compiler host binary
+  os-sd          →  generate OS SD-card image (build/os_sd.img)
+```
+
+### Language ROM Parity Verification
+
+Before final assembly, the build disassembles each original Language ROM binary,
+reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
+
+| Language | Original Size | Verify Target |
+|---|---|---|
+| BASIC | 8 KB (`$B000–$CFFF`) | `build/parity/basic_8k.raw` |
+| Assembler | 4 KB (`$D000–$DFFF`) | `build/parity/assembler_4k.raw` |
+| Forth | 8 KB (`$B000–$CFFF`) | `build/parity/forth_8k.raw` |
+| PL/65 | 8 KB (`$B000–$CFFF`) | `build/parity/pl65_8k.raw` |
+| Pascal 16K (P2–P5) | 16 KB (`$4000–$7FFF`) | `build/parity/pascal_16k.raw` |
+| Pascal P6 | 4 KB (`$B000–$BFFF`) | `build/parity/pascal_p6_4k.raw` |
+
+### Build Output Directories
+
+| Directory | Contents |
+|---|---|
+| `build/rom/` | Final `.raw` ROM images and `aim65_neo.txt` listing |
+| `build/obj/` | Assembled `.o` object files and `.lst` listings |
+| `build/lang_orig/` | Concatenated/converted original Language ROM binaries |
+| `build/parity/` | Parity-verification reassembled `.raw` images |
+| `build/calypsi/` | Calypsi C runtime library, example `.hex` apps, `rom_syms.h`/`.inc` |
+| `build/calypsi/pgz/` | Example `.PGZ` executables (from `calypsi/examples/`) |
+| `build/cmd/` | Unix-like command `.PGZ` executables and Fortran `.PGZ` |
+| `build/fort_host` | Native (host) Fortran compiler binary |
+| `build/os_sd.img` | Pre-built OS SD-card image |
+| `build/cpld/` | CPLD synthesis artifacts |
+
+## Running Tests
+
+The project has **281 tests** total, including the Fortran suite.
+
+| Command | Description |
+|---|---|
+| `make test` | Fast suite (`-m "not slow"`, skips the stress/4GB/8GB tests) |
+| `make test-full` | Full 281-test regression suite |
+| `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
+| `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
+
+### Filtering & Targeted Runs
+
+Pass `K=` (pytest `-k` substring/boolean expression), `M=` (pytest `-m` marker
+expression), or `PYTEST_ARGS=` to any test target:
+
+```bash
+# Run a single test by name
+make test K="test_calypsi_directory_apis"
+
+# Run tests matching multiple keywords
+make test K="mkdir or rmdir"
+
+# Run only the slow stress tests
+make test-full M="slow"
+
+# Re-run only tests that failed on the previous run
+python3 -m pytest --lf
+
+# Disable parallel execution when debugging verbose output
+make test K="test_calypsi_directory_apis" PYTEST_ARGS="-n 0 -s"
+```
+
+### Parallel Execution
+
+When `pytest-xdist` is installed (handled automatically by `make setup-deps`),
+`make test*` automatically passes `-n auto` to run emulator tests across all CPU
+cores.
+
+## Running the Simulator
+
+```bash
+./run_sim.sh [OPTIONS]
+```
+
+The script automatically:
+1. Locates the Python simulator package under `aim65_neo_sim/`
+2. Builds Monitor, SD-DOS, Editor, Language ROMs, and the OS SD image if missing
+3. Loads all ROM images at their Flash addresses and starts the emulator with
+   `--system neo` and `--sd-image build/os_sd.img`
+
+Any extra arguments are forwarded to the simulator (e.g., `--debug`, `--trace`).
+
+### Memory Map
+
+```
+2 MB SRAM    ($000000–$1FFFFF)
+512 KB Flash ($200000–$27FFFF)
+
+Flash Bank $20 ($200000–$20FFFF): SD-DOS ($200000), Editor ($205000),
+                                  Monitor API ($208000), Disassembler ($209000),
+                                  Monitor ($20E000, overlaid at $00E000 on reset)
+Flash Bank $21 ($21B000–$21DFFF): BASIC (8 KB) + Assembler (4 KB)
+Flash Bank $22 ($22B000–$22DFFF): Forth (8 KB) + Mathpack (4 KB)
+Flash Bank $23 ($23B000–$23CFFF): PL/65 (8 KB)
+Flash Bank $24 ($244000–$24BFFF): Pascal 16K P2–P5 (16 KB) + Pascal P6 (4 KB)
+```
+
+ROM images loaded by `run_sim.sh`:
+
+| File | Load Address | Description |
+|---|---|---|
+| `aim65_neo.raw` | `$200000` | SD-DOS ROM |
+| `Bank20_Editor.raw` | `$205000` | Editor ROM |
+| `Bank20_MonitorAPI.raw` | `$208000` | Monitor API (if present) |
+| `Bank20_Disasm.raw` | `$209000` | Disassembler (if present) |
+| `Bank20_Monitor.raw` | `$20E000` | Monitor ROM |
+| `Basic_ROM.raw` | `$21B000` | BASIC (8 KB) |
+| `Assembler_ROM.raw` | `$21D000` | Assembler (4 KB) |
+| `Forth_ROM.raw` | `$22B000` | Forth (8 KB) |
+| `Mathpack_ROM.raw` | `$22D000` | Mathpack (4 KB) |
+| `PL65_ROM.raw` | `$23B000` | PL/65 (8 KB) |
+| `Pascal16K_ROM.raw` | `$244000` | Pascal P2–P5 (16 KB) |
+| `PascalP6_ROM.raw` | `$24B000` | Pascal P6 (4 KB) |
+
+## AIM-65 NEO Calypsi C Examples (`.PGZ` Executables)
+
+This directory contains C example programs targeting SD-DOS on the AIM-65 NEO
+using the Calypsi 65816 toolchain
+(`--code-model=large --data-model=large --hosted --cstartup=aim65neo`).
+
+| Source File | Output `.PGZ` (FAT16 8.3) | SD-DOS Command | Description |
+|---|---|---|---|
+| `hello_sddos.c` | `HELLO.PGZ` | `RUN HELLO` | Console `printf`, 64 KB heap `malloc`/`free`, and `stdio` file write/read (`CTEST.TXT`) |
+| `test_rtc_sddos.c` | `TESTRTC.PGZ` | `RUN TESTRTC` | DS3231M hardware RTC read/write and standard C `time()` verification |
+| `test_paths_sddos.c` | `TESTPATH.PGZ` | `RUN TESTPATH` | SD-DOS relative/absolute path resolution and file operations |
+| `test_dirs_sddos.c` | `TESTDIRS.PGZ` | `RUN TESTDIRS` | Directory creation (`sd_mkdir`), navigation (`sd_chdir`/`sd_getcwd`), and removal (`sd_rmdir`) |
+
+### Building the `.PGZ` Executables
+
+Ensure `cc65816`, `as65816`, `ln65816`, and `nlib` from the Calypsi toolchain
+are in your `PATH`.
+
+Build the ROM symbol header and `libaim65neo.a` runtime library (from the
+repository root):
+```bash
+make
+```
+
+Build all `.PGZ` executables from `calypsi/examples/`:
+```bash
+make -C calypsi/examples
+```
+
+Built `.PGZ` binaries and `.lst` linker maps are written to `build/calypsi/pgz/`:
+
+- `build/calypsi/pgz/HELLO.PGZ`
+- `build/calypsi/pgz/TESTRTC.PGZ`
+- `build/calypsi/pgz/TESTPATH.PGZ`
+- `build/calypsi/pgz/TESTDIRS.PGZ`
+
+To output `.PGZ` files to a custom folder, override `OUT_DIR`:
+```bash
+make -C calypsi/examples OUT_DIR=/tmp/pgz
+```
+
+### FAT16 8.3 Filename Note
+
+Keep `.PGZ` filenames to 1–8 uppercase characters plus `.PGZ`. Longer names
+copied from macOS create VFAT short aliases (e.g., `HELLO_~1.PGZ`) in SD-DOS
+`DIR` listings.
+
+## Unix-like Command Utilities (`.PGZ`)
+
+Built via `make cmd` into `build/cmd/`:
+
+| Command | Description |
+|---|---|
+| `MORE.PGZ` | Paginated file viewer |
+| `HEAD.PGZ` | Print first lines of a file |
+| `TAIL.PGZ` | Print last lines of a file |
+| `WC.PGZ` | Word/line/character count |
+| `FLASHRAW.PGZ` | Raw Flash memory access utility |
+| `GREP.PGZ` | Pattern search in files |
+| `SED.PGZ` | Stream editor |
+| `FIND.PGZ` | File search |
+| `CUT.PGZ` | Field/column extraction |
+| `DIFF.PGZ` | File comparison |
+| `PATCH.PGZ` | Apply patch files |
+| `FORT.PGZ` | Fortran compiler (see below) |
+
+## Fortran Compiler (FORT)
+
+The Fortran compiler is built in two forms:
+
+### Target `.PGZ` (runs on AIM-65 NEO)
+
+```bash
+make fort          # builds build/cmd/FORT.PGZ
+```
+
+The target build compiles `fort/codegen65816.c` with `-O0` (to avoid optimizer
+issues in the 65816 code generator) while all other Fortran sources use `-O1`.
+
+### Native Host Binary (for cross-compilation)
+
+```bash
+make fort-host     # builds build/fort_host
+```
+
+The host build auto-generates `build/calypsi/rom_syms.h` from the SD-DOS ROM
+symbol table (`AIM-65-SD-DOS.lst` + `aim65_neo.txt` map + `SD-DOS-Variables.h`)
+so the compiler can emit calls to SD-DOS routines at their actual linked
+addresses.
+
+### Fortran Source Files
+
+`main.c`, `lexer.c`, `symtab.c`, `parser.c`, `sema.c`, `codegen65816.c`,
+`cg_num32.c`, `pgz_writer.c` — all under `src/cmd/fort/`.
+
+## Mounting the SD-Card Image on macOS (Finder)
+
+You can mount either a virtual FAT16 SD image (`sdcard.img`) or a physical SD
+card on macOS so it appears directly in Finder under Locations.
+
+### Virtual SD Image (`sdcard.img`)
+
+> **Important:** Stop the AIM-65 NEO simulator before mounting `sdcard.img` on
+> macOS. Mounting the same FAT16 image read-write in both macOS and the
+> simulator simultaneously will corrupt the filesystem.
+
+Attach and mount the image from Terminal (or double-click `sdcard.img` in
+Finder):
+```bash
+hdiutil attach sdcard.img
+```
+
+macOS prints the device node and mount point (for example, `/Volumes/NO NAME`
+or `/Volumes/AIM65NEO`), and the volume appears in the Finder sidebar under
+Locations.
+
+Open the mounted SD card directly in a Finder window:
+```bash
+open "/Volumes/NO NAME"
+```
+(Replace `NO NAME` with the mounted volume name shown by `hdiutil attach`.)
+
+Copy `.PGZ` executables via Finder drag-and-drop or Terminal:
+```bash
+cp build/calypsi/pgz/*.PGZ "/Volumes/NO NAME/"
+cp build/cmd/*.PGZ "/Volumes/NO NAME/"
+```
+
+Clean macOS hidden `._*` metadata files and eject safely:
+
+> macOS automatically creates hidden AppleDouble (`._HELLO.PGZ`) and Spotlight
+> files on FAT16 volumes. Strip them and unmount cleanly before starting the
+> simulator:
+
+```bash
+dot_clean -m "/Volumes/NO NAME"
+hdiutil detach "/Volumes/NO NAME"
+```
+(Alternatively, click the Eject icon next to the volume in Finder after running
+`dot_clean`.)
+
+### Physical SD Card (for Hardware)
+
+Insert the FAT16-formatted SD card into your Mac's SD card reader; it mounts
+automatically in Finder under Locations (`/Volumes/<CARD_NAME>`).
+
+Drag and drop `.PGZ` files from `build/calypsi/pgz/` and `build/cmd/` onto the
+card in Finder.
+
+Run `dot_clean -m "/Volumes/<CARD_NAME>"` (optional, keeps `DIR` clean) and
+click Eject in Finder before removing the card.
+
+## Running in SD-DOS
+
+From the AIM-65 NEO Monitor (`<`), enter SD-DOS with `>` and use `RUN`
+(the `.PGZ` extension is optional):
+
+```
+<>>
+SD> DIR
+SD> RUN HELLO
+AIM-65 NEO Calypsi C Runtime Ready!
+...
+SD> RUN FORT MYPROG.F
+...
+SD>
+```
+
+## CPLD Synthesis
+
+The CPLD design targets the **Altera MAX II EPM570T100C5** and is synthesized via
+Docker Quartus II 13.0sp1 (no local Quartus install required — see Prerequisites).
+
+- **Sources:** `hdl/cpld/AIM65_CPLD.v`, `AIM65_CPLD.qsf`, `AIM65_CPLD.sdc`
+- **Flow:** `quartus_map` → `quartus_fit` → `quartus_asm` → `quartus_sta`
+- **Output:** `build/cpld/AIM65_CPLD.pof` (plus `.fit.rpt` and per-stage logs)
+
+```bash
+make cpld           # run synthesis & verification
+make cpld-clean     # remove build/cpld/ artifacts
+```

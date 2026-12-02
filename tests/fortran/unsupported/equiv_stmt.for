@@ -1,0 +1,4 @@
+      PROGRAM EQVTST
+      INTEGER A, B
+      EQUIVALENCE (A, B)
+      END
