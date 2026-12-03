@@ -146,6 +146,23 @@ code{font-family:var(--mono);font-size:.88em;background:var(--alt);border:1px so
 .d em{margin-top:auto;padding-top:8px;font-style:normal;font-size:12.5px;font-weight:700;color:var(--accent)}
 .d:hover em{text-decoration:underline}
 
+/* hardware showcase */
+.hw-show{display:grid;grid-template-columns:1.08fr .92fr;gap:18px;margin-bottom:34px;align-items:stretch}
+.hw-card{display:flex;flex-direction:column;background:var(--dark);border:1px solid var(--dark-b);border-radius:12px;overflow:hidden;box-shadow:0 12px 32px rgba(31,35,40,.14)}
+.hw-bar{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--dark-b);font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dark-d)}
+.hw-bar b{color:var(--phos);font-weight:600}
+.cmp{position:relative;flex:1;width:100%;min-height:340px;aspect-ratio:1126/984;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;cursor:ew-resize;background:#080d14}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.cmp-top{clip-path:inset(0 50% 0 0);-webkit-clip-path:inset(0 50% 0 0)}
+.cmp-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--phos);box-shadow:0 0 12px rgba(63,185,80,.7);pointer-events:none}
+.cmp-knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:var(--dark);border:2px solid var(--phos);color:var(--phos);display:grid;place-items:center;font-size:13px;font-weight:800;box-shadow:0 4px 16px rgba(0,0,0,.6);pointer-events:none}
+.cmp-range{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;margin:0}
+.cmp-tag{position:absolute;bottom:10px;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;padding:3px 8px;border-radius:5px;background:rgba(13,17,23,.82);border:1px solid var(--dark-b);color:var(--dark-t);pointer-events:none}
+.cmp-tag.l{left:10px}.cmp-tag.r{right:10px}
+.hw-hero-img{flex:1;min-height:280px;display:flex;align-items:center;justify-content:center;background:#05080d;overflow:hidden}
+.hw-hero-img img{width:100%;height:100%;object-fit:cover}
+@media(max-width:900px){.hw-show{grid-template-columns:1fr}}
+
 /* hardware */
 .hw-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:5px}
 .hw-head h3{font-size:21px;font-weight:800;letter-spacing:-.015em}
@@ -375,6 +392,29 @@ FORT     PGZ    18224
       </div>
 
       <div id="hardware">
+        <div class="hw-head rv"><h3>The Board</h3><span class="hw-count">Rev A · 2026</span></div>
+        <p class="hw-sub rv">Drag the slider to compare the 3D assembly against the KiCad copper layout.</p>
+        <div class="hw-show rv">
+          <div class="hw-card">
+            <div class="hw-bar"><span>PCB Inspection</span><b>3D ↔ KiCad</b></div>
+            <div class="cmp" id="pcbCmp">
+              <img src="assets/img/board-kicad.png" alt="AIM-65 NEO KiCad PCB copper layout">
+              <img src="assets/img/board-3d.png" alt="AIM-65 NEO 3D PCB render" class="cmp-top" id="pcbTop">
+              <div class="cmp-line" id="pcbLine"></div>
+              <div class="cmp-knob" id="pcbKnob" aria-hidden="true">↔</div>
+              <span class="cmp-tag l">3D Render</span>
+              <span class="cmp-tag r">KiCad PCB</span>
+              <input class="cmp-range" id="pcbRange" type="range" min="0" max="100" value="50" aria-label="Compare 3D board render and KiCad PCB layout">
+            </div>
+          </div>
+          <div class="hw-card">
+            <div class="hw-bar"><span>AIM-65 NEO Hardware</span><b>3.3 V CMOS</b></div>
+            <div class="hw-hero-img">
+              <img src="assets/img/AIM-65_NEO.jpeg" alt="AIM-65 NEO Rev A board perspective">
+            </div>
+          </div>
+        </div>
+
         <div class="hw-head rv"><h3>Hardware Components</h3><span class="hw-count">11 components</span></div>
         <p class="hw-sub rv">Manufacturer datasheets &amp; technical references for the AIM-65 NEO bill of materials.</p>
         <div class="hw-grid">
@@ -479,6 +519,36 @@ btn.addEventListener("click",function(){
     document.body.removeChild(ta);
   }
 });
+
+var pcbCmp=document.getElementById("pcbCmp"),pcbRange=document.getElementById("pcbRange"),
+    pcbTop=document.getElementById("pcbTop"),pcbLine=document.getElementById("pcbLine"),
+    pcbKnob=document.getElementById("pcbKnob");
+if(pcbCmp&&pcbTop){
+  var setPos=function(v){
+    v=Math.max(0,Math.min(100,v));
+    var clip="inset(0 "+(100-v)+"% 0 0)";
+    pcbTop.style.clipPath=clip;
+    pcbTop.style.webkitClipPath=clip;
+    pcbLine.style.left=v+"%";
+    pcbKnob.style.left=v+"%";
+    if(pcbRange) pcbRange.value=v;
+  };
+  var dragging=false;
+  var fromEvent=function(e){
+    var r=pcbCmp.getBoundingClientRect();
+    if(r.width>0) setPos(((e.clientX-r.left)/r.width)*100);
+  };
+  pcbCmp.addEventListener("pointerdown",function(e){
+    dragging=true;
+    if(pcbCmp.setPointerCapture) pcbCmp.setPointerCapture(e.pointerId);
+    fromEvent(e);
+  });
+  pcbCmp.addEventListener("pointermove",function(e){if(dragging) fromEvent(e);});
+  pcbCmp.addEventListener("pointerup",function(){dragging=false;});
+  pcbCmp.addEventListener("pointercancel",function(){dragging=false;});
+  if(pcbRange) pcbRange.addEventListener("input",function(){setPos(parseFloat(pcbRange.value));});
+  setPos(50);
+}
 })();
 </script>
 </body>
