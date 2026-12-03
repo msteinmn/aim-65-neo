@@ -1,4 +1,4 @@
-# AIM-65 NEO Build & Test Usage
+# AIM-65 NEO Build & Test
 
 ## Prerequisites
 Note: This project was developed on MacOS.
@@ -47,6 +47,7 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | `make` | Full clean (`distclean`) then complete rebuild of everything (Monitor, SD-DOS, Editor, Language ROMs, Calypsi C runtime, commands, Fortran, OS SD image) |
 | `make build-all` | **Incremental** build of all ROMs, libraries, commands, host tools, and OS SD image (skips if up-to-date) |
 | `make neo` | Build only the Monitor + SD-DOS + Editor + Language ROM `.raw` images |
+| `make math-rom` | Build the 16 KB Shared Math ROM (`build/rom/Math_ROM.raw` at `$250000`) and generate `math_syms.h`/`.inc` |
 | `make calypsi` | Build only the Calypsi C runtime library (`libaim65neo.a`) and example `.hex` apps |
 | `make cmd` | Build Unix-like command `.PGZ` utilities (`MORE`, `HEAD`, `TAIL`, `WC`, `FLASHRAW`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FORT`) |
 | `make fort` | Build the Fortran compiler as a `.PGZ` target executable (`FORT.PGZ`) |
@@ -72,6 +73,7 @@ make build-all   →  incremental rebuild:
                      and verify byte-exact SHA-256 parity against originals
   neo            →  STAGE 2: assemble Monitor, SD-DOS, Editor, and Language
                      sources; link via linker/neo_system.scm into .raw images
+  math-rom       -> build 16 KB Shared Math ROM (Math_ROM.raw) + math_syms.h/.inc
   checksum       →  print SHA-256 of all .raw ROM images
   calypsi        →  build Calypsi C runtime library and example apps
   cmd            →  build Unix-like command .PGZ utilities
@@ -104,20 +106,25 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 | `build/calypsi/` | Calypsi C runtime library, example `.hex` apps, `rom_syms.h`/`.inc` |
 | `build/calypsi/pgz/` | Example `.PGZ` executables (from `calypsi/examples/`) |
 | `build/cmd/` | Unix-like command `.PGZ` executables and Fortran `.PGZ` |
+| `build/build_math_rom` | Host builder merging `cg_num32.c` + hand-tuned 65C816 assembly into `Math_ROM.raw` |
 | `build/fort_host` | Native (host) Fortran compiler binary |
 | `build/os_sd.img` | Pre-built OS SD-card image |
 | `build/cpld/` | CPLD synthesis artifacts |
 
 ## Running Tests
 
-The project has **281 tests** total, including the Fortran suite.
+The project has **301 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, and Fortran (`FOR-NEO`).
 
 | Command | Description |
 |---|---|
 | `make test` | Fast suite (`-m "not slow"`, skips the stress/4GB/8GB tests) |
-| `make test-full` | Full 281-test regression suite |
+| `make test-full` | Full 301-test regression suite |
 | `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
 | `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
+| `python3 -m pytest tests/test_math_rom_*.py` | Shared Math ROM ABI, IEEE-754 ULP accuracy, Calypsi C, and Fortran integration suites |
+| `python3 tests/bench_math_rom.py --compare` | Deterministic A/B instruction-count benchmark (`cg_num32.c` baseline vs. hand-tuned 65C816 assembly) |
+
+This test <code>test_editor_load_105kb_monitor_and_assemble_to_sd</code> assembles the entire original AIM-65 monitor using the original 2-pass Assembler. It takes 10 to 15 minutes, so don't panic.
 
 ### Filtering & Targeted Runs
 
@@ -174,6 +181,7 @@ Flash Bank $21 ($21B000–$21DFFF): BASIC (8 KB) + Assembler (4 KB)
 Flash Bank $22 ($22B000–$22DFFF): Forth (8 KB) + Mathpack (4 KB)
 Flash Bank $23 ($23B000–$23CFFF): PL/65 (8 KB)
 Flash Bank $24 ($244000–$24BFFF): Pascal 16K P2–P5 (16 KB) + Pascal P6 (4 KB)
+Flash Bank $25 ($250000-$253FFF): Shared Math ROM (16 KB: int32, IEEE-754 FP & transcendentals)
 ```
 
 ROM images loaded by `run_sim.sh`:
@@ -282,6 +290,15 @@ The host build auto-generates `build/calypsi/rom_syms.h` from the SD-DOS ROM
 symbol table (`AIM-65-SD-DOS.lst` + `aim65_neo.txt` map + `SD-DOS-Variables.h`)
 so the compiler can emit calls to SD-DOS routines at their actual linked
 addresses.
+
+### Shared Math ROM Linking (`Math_ROM.raw`)
+
+By default, `FORT.PGZ` and `fort_host` emit 4-byte `JSL $25xxxx` calls into the
+16 KB Flash-resident `Math_ROM.raw` (`$250000`), keeping compiled `.PGZ`
+executables compact and sharing hand-tuned 65C816 assembly routines for IEEE-754
+arithmetic, `SQRT`, and transcendentals (`SIN`, `COS`, `TAN`, `EXP`, `LOG`,
+`LOG10`, `ATAN`, `ATAN2`). Pass `--standalone` (`FORT --standalone MYPROG.F`) to
+embed self-contained runtime routines directly into the `.PGZ` binary.
 
 ### Fortran Source Files
 

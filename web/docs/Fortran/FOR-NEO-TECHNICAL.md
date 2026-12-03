@@ -7,14 +7,14 @@ FOR-NEO is a single-binary, zero-`malloc` C99 compiler targeting native **16-bit
 ```text
 src/cmd/fort/
   forneo.h        Shared IR, AST, symbol/COMMON/DATA/FORMAT tables, static limits
-  cg_num32.h      32-bit numeric & transcendental runtime module flags (`N32_*`)
-  main.c          CLI parsing, file orchestration, and diagnostic reporting
+  cg_num32.h      32-bit numeric & transcendental runtime module flags (N32_*) & hook table
+  main.c          CLI parsing (incl. --standalone), file orchestration, and diagnostics
   lexer.c         Fixed-form card reader (cols 1-72), continuation joiner, tokenizer
-  symtab.c        Per-unit symbol/label tables, 32 intrinsics (incl. trig/exp/log), string pool, i32 formatter
+  symtab.c        Per-unit symbol/label tables, 34 intrinsics (incl. trig/exp/log/atan), string pool, i32 formatter
   parser.c        Recursive-descent parser, constant folding, FORMAT bytecode compiler
   sema.c          Type checking, COMMON layout, DO/IF/I/O validation, cross-unit calls
-  codegen65816.c  Direct 65C816 emitter + dead-code-stripped FORMAT/CHAR/SD-DOS/internal-file runtime
-  cg_num32.c      Modular software INTEGER*4 & IEEE-754 REAL*4 arithmetic, SQRT, POW, trig/EXP/LOG, F/E I/O
+  codegen65816.c  Direct 65C816 emitter + Math_ROM JSL dispatch + stripped FORMAT/CHAR/SD-DOS/internal-file runtime
+  cg_num32.c      32-bit I/O formatters (F/E/I), standalone fallback emitter, and Math_ROM baseline generator
   pgz_writer.c    PGZ ('Z') 24-bit segment binary writer
 ```
 
@@ -55,39 +55,43 @@ Compiled programs emit a single **PGZ (`'Z'`)** segment loaded at **`$02:0000`**
 
 | Address Range | Bank | Usage |
 |---|---|---|
-| `$00:0200–$00:02FF` | `$00` | Direct Page (`DP = $0200`): scratch temps, 32-bit regs, I/O state, saved caller state |
-| `$00:0300–$00:0FFF` | `$00` | Hardware stack (`SP` saved at entry, restored on `END`/`STOP`) |
-| `$02:0000–$02:47FF` | `$02` | Dead-code-stripped runtime stub + compiled 65C816 native code (up to `CG_CODE_MAX = 18 KB`) |
-| `$02:8000–$02:FCFF` | `$02` | Static data segment (`DBR = $02`, zero-cleared + `DATA`-initialized at startup) |
-| `$02:FD00–$02:FDFF` | `$02` | `CG_IO_LINE_BUF`: formatted record / tab-buffered output line scratch (256 B) |
-| `$02:FE00–$02:FFFF` | `$02` | `CG_STR_TMP`: character concatenation & numeric formatting scratch (512 B) |
+| `$00:0200-$00:0FFF` | `$00` | Hardware stack (`SP` saved at entry, restored on `END`/`STOP`) |
+| `$00:1000-$00:10FF` | `$00` | Direct Page (`DPR = $1000`): shared System Math Register Block (`$1000-$105F`), I/O state, saved caller state |
+| `$02:0000-$02:47FF` | `$02` | Dead-code-stripped runtime stub + compiled 65C816 native code (up to `CG_CODE_MAX = 18 KB`) |
+| `$02:8000-$02:FCFF` | `$02` | Static data segment (`DBR = $02`, zero-cleared + `DATA`-initialized at startup) |
+| `$02:FD00-$02:FDFF` | `$02` | `CG_IO_LINE_BUF`: formatted record / tab-buffered output line scratch (256 B) |
+| `$02:FE00-$02:FFFF` | `$02` | `CG_STR_TMP`: character concatenation & numeric formatting scratch (512 B) |
+| `$25:0000-$25:3FFF` | `$25` | Flash-resident **Shared Math ROM** (`Math_ROM.raw`, 16 KB): 22-vector `JSL` jump table + hand-tuned 65C816 FP & table-driven transcendentals |
 
-### Direct Page Layout (`DP = $0200`)
+### Direct Page Layout (`DPR = $1000`)
 
-| Offset | Symbol | Usage |
-|---|---|---|
-| `$00–$0A` | `DP_T0`..`DP_NEG` | 16-bit scratch, `DP_PTR` (`$08`), sign flag (`$0A`) |
-| `$0C–$12` | `DP_SPTR0/1`, `DP_SLEN0/1` | Character pointer & length registers |
-| `$14–$1A` | `DP_FCOL`, `DP_FLEN`, `DP_FMODE`, `DP_LAST_CR` | Formatted input cursor/length, mode, CRLF state |
-| `$20–$5F` | `DP_A32_*`..`DP_D32_*`, fmt scratch | 32-bit `INTEGER*4` & IEEE-754 `REAL*4` regs, transcendentals, and `F`/`E` formatter (`cg_num32.c`) |
-| `$E0–$EE` | `DP_IO_MODE`, `DP_IO_EOF`, `DP_IO_ERR`, `DP_IF_*`, `DP_OUT_*` | Active I/O channel (`0`=console, `1..2`=SD slot, `3`=internal/record), EOF/ERR, tab cursor |
-| `$F0–$F4` | `DP_SAV_SP`, `DP_SAV_DP`, `DP_SAV_DBR` | Saved SD-DOS caller state |
+| Offset | Physical Address | Symbol | Usage |
+|---|---|---|---|
+| `$00-$0A` | `$00:1000-$100B` | `DP_T0`..`DP_NEG` | 16-bit scratch, `DP_PTR` (`$08`), sign/preserved flag (`$0A`) |
+| `$0C-$12` | `$00:100C-$1013` | `DP_SPTR0/1`, `DP_SLEN0/1` | Character pointer & length registers |
+| `$14-$1A` | `$00:1014-$101B` | `DP_FCOL`, `DP_FLEN`, `DP_FMODE`, `DP_LAST_CR` | Formatted input cursor/length, mode, CRLF state |
+| `$20-$33` | `$00:1020-$1033` | `DP_A32_*`..`DP_D32_*` | **System Math Register Block** (shared zero-copy ABI with `Math_ROM.raw`) |
+| `$34-$5F` | `$00:1034-$105F` | FP / fmt scratch | `Math_ROM.raw` scratch & `F`/`E` numeric formatter workspace (`cg_num32.c`) |
+| `$E0-$EE` | `$00:10E0-$10EF` | `DP_IO_MODE`, `DP_IO_EOF`, `DP_IO_ERR`, `DP_IF_*`, `DP_OUT_*` | Active I/O channel (`0`=console, `1..2`=SD slot, `3`=internal/record), EOF/ERR, tab cursor |
+| `$F0-$F4` | `$00:10F0-$10F5` | `DP_SAV_SP`, `DP_SAV_DP`, `DP_SAV_DBR` | Saved SD-DOS caller state |
 
-### Embedded Runtime, Dead-Code Stripping & Calling Convention
-* **16-bit & 32-bit math:** `rt_mul16`, `rt_divmod16`, `rt_pow16`, plus `cg_num32.c` (`INTEGER*4` mul/div/cmp/pow/IO and IEEE-754 `REAL*4` add/sub/mul/div/cmp/sqrt/fpow_i, transcendentals `SIN`/`COS`/`TAN`/`EXP`/`LOG`/`ALOG`/`LOG10`/`ALOG10`, and `F`/`E` I/O).
-* **Runtime dead-code stripping:** Unused base runtime groups (`RT_BASE_CHAR_OPS`, `RT_BASE_FMT_IO`) and `N32_*` 32-bit/FP/transcendental modules (along with their transitive dependencies) are omitted from emitted `.PGZ` binaries to keep target executables compact.
+### Shared Math ROM Dispatch, `--standalone` Mode & Calling Convention
+* **Shared Math ROM by default (`$25:0000`):** All 22 32-bit `INTEGER*4` (`NEG`, `MUL`, `DIVMOD`, `POW`, `CMP`), IEEE-754 `REAL*4` (`I2F`, `F2I`, `ADD`, `SUB`, `MUL`, `DIV`, `CMP`, `SQRT`, `POW_I`), and transcendental operations (`SIN`, `COS`, `TAN`, `EXP`, `LOG`/`ALOG`, `LOG10`/`ALOG10`, `ATAN`, `ATAN2`) emit 4-byte `JSL $25xxxx` calls into the 16 KB `Math_ROM.raw`. Because `FOR-NEO` runs with `DPR = $1000`, operands in `DP_A32`/`DP_B32` require zero copying, and hand-tuned 65C816 assembly + ROM lookup tables deliver **1.4x-9x** faster core FP and **3.6x-25x** faster transcendentals while shrinking trig-heavy `.PGZ` binaries by >3 KB.
+* **`--standalone` CLI mode:** Passing `--standalone` disables `$25:xxxx` `JSL` calls and embeds dead-code-stripped `cg_num32.c` 65C816 math/transcendental bodies directly into the `.PGZ` executable.
+* **Embedded runtime & dead-code stripping:** 16-bit integer helpers (`rt_mul16`, `rt_divmod16`, `rt_pow16`), `CHARACTER` ops (`RT_BASE_CHAR_OPS`), `FORMAT` engine (`RT_BASE_FMT_IO`), and 32-bit `I`/`F`/`E` I/O formatters (`N32_I32_IO`, `N32_F32_IO`) are emitted into the `.PGZ` only when referenced.
 * **I/O & `FORMAT`:** Monitor UART (`JSL $00FF8C` / `$00FF90`), SD-DOS sequential file vectors (2 simultaneous slots with `OPEN`/`CLOSE`/`READ`/`WRITE`/`REWIND`/`ENDFILE`/`BACKSPACE`/`INQUIRE`), internal `CHARACTER` buffer I/O (`DP_IO_MODE=3`), and tab-buffered line flushing via `CG_IO_LINE_BUF`.
 * **Pass-by-reference calls:** Call sites pass 16-bit Bank `$02` pointers in `g->param_base` (and string lengths in `g->char_len_base`). Rvalue expressions spill to 2-byte (16-bit) or 4-byte (`INTEGER*4`/`REAL*4`) temporaries. Return values arrive in `A` (16-bit), `DP_A32_LO/HI` (32-bit), or `DP_SPTR0/SLEN0` (`CHARACTER`).
 
 ## Native Toolchain, Host Cross-Compiler & OS SD Packaging
 
-* **Host cross-compiler (`src/cmd/fort/Makefile`):** Built via `make fort-host` with `cc -std=c99 -O2` into `build/fort_host`, using `build/calypsi/rom_syms.h` (auto-generated from the SD-DOS ROM symbol table) for ROM I/O addresses.
+* **Host cross-compiler (`src/cmd/fort/Makefile`):** Built via `make fort-host` with `cc -std=c99 -O2` into `build/fort_host`, consuming auto-generated `build/calypsi/rom_syms.h` (SD-DOS vectors) and `build/calypsi/math_syms.h` (`Math_ROM.raw` `$25:xxxx` vectors).
 * **Native 65C816 build (`src/cmd/Makefile`):** Built via `make fort` / `make cmd` with `cc65816 --core=65816 --code-model=large --data-model=large` (`-O1` for all modules except `codegen65816.c`, which is compiled at `-O0`) and linked against `libaim65neo.a` into `build/cmd/FORT.PGZ`.
+* **Shared Math ROM (`tools/build_math_rom.c`):** Built via `make math-rom`; merges `cg_num32.c` baseline wrappers with hand-tuned 65C816 assembly (`src/math_rom/fp_opt.s`, `src/math_rom/fp_trans.s`) into the 16 KB `build/rom/Math_ROM.raw` image.
 * **OS SD Image (`tools/build_os_sd.py`):** Built via `make os-sd`; stages `/BIN/FORT.PGZ` directly into FAT16 `/BIN`, core samples (`examples/fortran/*.FOR`) into `/FORTRAN`, and documentation examples (`examples/fortran/docs/*.FOR`) into `/EXAMPLES`.
 
 ## Verification Suite
 
-The Fortran suites run as part of the full **281-test** repository regression suite (`make test` / `make test-full`):
+The Fortran and Math ROM suites run as part of the full **301-test** repository regression suite (`make test` / `make test-full`):
 
 | Test File | Scope |
 |---|---|
@@ -102,5 +106,7 @@ The Fortran suites run as part of the full **281-test** repository regression su
 | `tests/test_fortran_step_b_format_internal_io.py` | `Ew.d`, `Lw`, `nH`, `Tn`/`TLn`/`TRn` & internal file I/O (host + native parity) |
 | `tests/test_fortran_step_c_compliance_bench.py` | ANSI F77 compliance (`F77CMP`) & 65C816 scientific benchmarks (`BENCH`) |
 | `tests/test_fortran_doc_examples.py` | All 6 `/EXAMPLES/*.FOR` documentation programs + `build/os_sd.img` staging |
-| `tests/test_fortran_rt_stripping.py` | Isolated `N32_*` & `RT_BASE_*` dead-code stripping, transitive dependencies, monotonic `.PGZ` size ordering |
-| `tests/test_fortran_transcendentals.py` | Semantic validation, 65C816 accuracy & edge cases for `SIN`/`COS`/`TAN`/`EXP`/`LOG`/`ALOG`/`LOG10`/`ALOG10`, host vs. native `FORT.PGZ` parity |
+| `tests/test_fortran_rt_stripping.py` | Isolated `N32_*` & `RT_BASE_*` dead-code stripping (incl. `--standalone`), transitive dependencies, monotonic `.PGZ` size ordering |
+| `tests/test_fortran_transcendentals.py` | Semantic validation, 65C816 accuracy & edge cases for `SIN`/`COS`/`TAN`/`EXP`/`LOG`/`ALOG`/`LOG10`/`ALOG10`/`ATAN`/`ATAN2`, host vs. native `FORT.PGZ` parity |
+| `tests/test_math_rom_phase3.py` | Default `Math_ROM.raw` `JSL $25xxxx` codegen vs. `--standalone` parity, `.PGZ` size reduction, and native `FORT.PGZ` equivalence |
+| `tests/test_math_rom_phase4_fp.py` & `phase5_trans.py` | `<= 1-2 ULP` IEEE-754 accuracy & `DPR`/`DBR` ABI stress suites across 2,500+ random & edge-case inputs |

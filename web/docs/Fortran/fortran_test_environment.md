@@ -17,15 +17,17 @@ runtime-stripping regressions, and 65C816 memory limits are caught early:
 2. **Embedded 65C816 Layer (`AIM65TestHarness` + `py65816` + `FORT.PGZ`)**:
    - `build/cmd/FORT.PGZ` is compiled from the same `src/cmd/fort/*.c`
      sources using the Calypsi 65816 toolchain (`cc65816` / `ln65816`).
-   - `AIM65TestHarness` boots the actual AIM-65-NEO Monitor and SD-DOS
-     ROMs inside `py65816`, attaches a temporary FAT16 virtual SD card
+   - `AIM65TestHarness` boots the actual AIM-65-NEO Monitor, SD-DOS, and
+     16 KB Shared Math (`Math_ROM.raw` at `$250000`) ROMs inside `py65816`,
+     attaches a temporary FAT16 virtual SD card
      image, and executes real 65C816 machine code.
 
 ## 2. Core Components
 
 - **Host cross-compiler (`build/fort_host`)**: Built via `make fort-host`
-  or `make -C src/cmd/fort host`. Uses `build/calypsi/rom_syms.h`
-  (auto-generated from the SD-DOS ROM symbol table) for ROM I/O addresses.
+  or `make -C src/cmd/fort host`. Consumes `build/calypsi/rom_syms.h`
+  (SD-DOS ROM vectors) and `build/calypsi/math_syms.h` (`Math_ROM.raw`
+  `$25:xxxx` vectors).
 - **Native 65C816 compiler (`build/cmd/FORT.PGZ`)**: Built via `make fort`
   or `make cmd` (`src/cmd/Makefile`) and linked against `libaim65neo.a`
   using `calypsi/linker/aim65-neo.scm` (`codegen65816.c` is compiled at
@@ -67,7 +69,7 @@ runtime-stripping regressions, and 65C816 memory limits are caught early:
 
 ## 4. What the Suite Validates
 
-The repository currently runs **281 total tests** across the full regression
+The repository currently runs **301 total tests** across the full regression
 suite, including the Fortran compiler and runtime suites:
 
 - **ANSI X3.9-1978 compliance & benchmarks (Phases 1–5, Steps A–C)**:
@@ -84,8 +86,12 @@ suite, including the Fortran compiler and runtime suites:
   helper immediately fails execution.
 - **Transcendentals, math & parity (`tests/test_fortran_transcendentals.py`)**:
   Checks semantic type/arity validation, 65C816 accuracy and edge cases for
-  `SIN`, `COS`, `TAN`, `EXP`, `LOG`/`ALOG`, and `LOG10`/`ALOG10`, and
-  byte-identical host vs. native `FORT.PGZ` codegen.
+  `SIN`, `COS`, `TAN`, `EXP`, `LOG`/`ALOG`, `LOG10`/`ALOG10`, `ATAN`, and
+  `ATAN2`, plus byte-identical host vs. native `FORT.PGZ` codegen.
+- **Shared Math ROM & ULP accuracy (`tests/test_math_rom_phase3.py`, `phase4_fp.py`, `phase5_trans.py`)**:
+  Validates default `JSL $25xxxx` codegen vs. `--standalone` parity, `.PGZ`
+  size reduction, `<= 1–2 ULP` IEEE-754 accuracy across 2,500+ edge-case and
+  random inputs, and `DPR`/`DBR` ABI preservation.
 - **65C816 bank & memory limits**:
   Linking `FORT.PGZ` with Calypsi validates that per-object `zfar` BSS
   fragments stay within 64 KB bank boundaries.

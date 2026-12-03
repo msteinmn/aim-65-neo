@@ -1,8 +1,12 @@
 # FOR-NEO User Guide
 
-FOR-NEO is a self-hosted **ANSI Fortran 77 (X3.9-1978) subset compiler** for the **AIM-65 NEO** (WDC 65C816). It runs natively under **SD-DOS** (`/BIN/FORT.PGZ`) and compiles `.FOR` source files directly into standalone, dead-code-stripped 65C816 `.PGZ` executables.
+FOR-NEO is a self-hosted **ANSI Fortran 77 (X3.9-1978) subset compiler** for the **AIM-65 NEO** (WDC 65C816) that we developed as part of this project. It runs natively under **SD-DOS** (`/BIN/FORT.PGZ`) and compiles `.FOR` source files directly into compact, dead-code-stripped 65C816 `.PGZ` executables linked against the 16 KB Flash-resident `Math_ROM.raw` (`$25:0000`) by default (or self-contained with `--standalone`).
 
 For the full standards audit and exact numeric/intrinsic precision tables, see [FOR-NEO-COMPLIANCE-MATH.md](FOR-NEO-COMPLIANCE-MATH.md).
+
+## Why Fortran?
+
+Created at IBM in 1957 by John Backus's team for *Formula Translation*, Fortran predates C (1972) by fifteen years yet remains one of the fastest and most enduring languages in scientific and high-performance computing—powering climate and weather models, fluid dynamics, astrophysics, and large-scale numerical simulations. Rather than competing with C, the two languages reflect complementary engineering goals: C became the language of systems programming and the machinery that makes computers work, while Fortran became the language of the mathematics that makes computers useful for science. Because Fortran's semantics were designed around mathematical formulas, column-major multidimensional arrays, and strict rules against overlapping array memory (aliasing), compilers have stronger guarantees to optimize numerical loops aggressively—allowing Fortran to match or outperform C in demanding numerical workloads. Although modern Fortran has evolved well beyond fixed-form source with dynamic allocation, modules, array operations, and parallelism, the underlying math has not changed; on the AIM-65 NEO, FOR-NEO brings that same clarity and native-compiled speed to scientific and numerical programming alongside the Calypsi C toolchain, though the 65C816 lacks a HW math co-processor. As a nice extension the Teensy 4.1 could serve as a significantly faster math processor.
 
 ## Quick Start on AIM-65 NEO
 
@@ -14,7 +18,9 @@ SD> CD /FORTRAN
 SD> LS
 SD> FORT SIEVE.FOR
 WROTE SIEVE.PGZ
-SD> RUN SIEVE
+SD> SIEVE
+PRIMES UP TO 100 = 25
+SD>
 ```
 
 Additional scientific, math, and SD-DOS file-I/O examples live in **`/EXAMPLES`**:
@@ -27,17 +33,35 @@ WROTE GAUSS.PGZ
 SD> RUN GAUSS
 ```
 
-If no output filename is supplied, `FORT` derives an 8.3 `.PGZ` name in the current directory (e.g., `GAUSS.FOR` -> `GAUSS.PGZ`). Unused 32-bit, floating-point, transcendental, character, and formatted-I/O runtime modules are automatically stripped so emitted `.PGZ` binaries stay compact.
+If no output filename is supplied, `FORT` derives an 8.3 `.PGZ` name in the current directory (e.g., `GAUSS.FOR` -> `GAUSS.PGZ`). By default, compiled `.PGZ` executables call into the shared 16 KB Flash-resident `Math_ROM.raw` (`$25:0000–$25:3FFF`) via `JSL $25xxxx` and dead-code-strip unused character and formatted-I/O runtime modules (`--standalone` embeds `cg_num32.c` math/transcendental bodies directly into the `.PGZ`).
+
+```text
+      PROGRAM MATADD
+      REAL A(50,50), B(50,50), C(50,50)
+      INTEGER I, J
+
+      DO 20 J = 1, 50
+        DO 10 I = 1, 50
+          A(I,J) = 2.0
+          B(I,J) = 3.0
+          C(I,J) = A(I,J) + B(I,J)
+   10   CONTINUE
+   20 CONTINUE
+
+      PRINT *, C(1,1)
+      END
+```
 
 ## Command-Line Usage
 
 ```text
-FORT [-c|--check] [-v] <input.for> [output.pgz]
+FORT [-c|--check] [--standalone] [-v] <input.for> [output.pgz]
 ```
 
 | Option | Behavior |
 |---|---|
 | `-c`, `--check` | Syntax and semantic validation only; emits no `.PGZ` file. |
+| `--standalone` | Embed self-contained `cg_num32.c` 32-bit/FP/transcendental routines instead of calling `Math_ROM.raw` (`$25:0000`). |
 | `-v` | Verbose summary (`OK: <file> (N units, M globals)`). |
 | `--help`, `-h` | Print usage banner and exit. |
 | `output.pgz` | Optional explicit output path (defaults to `<stem>.PGZ`). |
@@ -87,9 +111,9 @@ build/fort_host examples/fortran/SIEVE.FOR build/SIEVE.PGZ
 * **Logical:** `.NOT.`, `.AND.`, `.OR.`, `.EQV.`, `.NEQV.`.
 * **Character:** `//` concatenation and `S(lo:hi)` substrings.
 
-### Intrinsic Functions (32 Built-In)
+### Intrinsic Functions (34 Built-In)
 * **Math / Numeric:** `ABS`, `IABS`, `SQRT`, `MOD`, `AMOD`, `SIGN`, `ISIGN`, `DIM`, `IDIM`, `MIN`, `MAX`, `MIN0`, `MAX0`, `AMIN1`, `AMAX1`.
-* **Trigonometric, Exponential & Logarithmic:** `SIN`, `COS`, `TAN`, `EXP`, `LOG`, `ALOG`, `LOG10`, `ALOG10`.
+* **Trigonometric, Inverse Trig, Exponential & Logarithmic:** `SIN`, `COS`, `TAN`, `EXP`, `LOG`, `ALOG`, `LOG10`, `ALOG10`, `ATAN`, `ATAN2`.
 * **Conversion / Rounding:** `INT`, `IFIX`, `NINT`, `REAL`, `FLOAT`.
 * **Character:** `LEN`, `INDEX`, `CHAR`, `ICHAR`.
 
@@ -100,7 +124,7 @@ build/fort_host examples/fortran/SIEVE.FOR build/SIEVE.PGZ
 * **`FORMAT` edit descriptors:** `Iw`, `Iw.m`, `Fw.d`, `Ew.d`, `Lw`, `A`, `Aw`, `nX`, `nH`, `'...'`, `Tn`, `TLn`, `TRn`, `/`, repeat counts, up to 2 nested group levels, and ANSI F77 format reversion.
 
 ### Explicitly Unsupported Constructs
-`DOUBLE PRECISION`, `COMPLEX`, `LOGICAL*4`, `IMPLICIT`, `EQUIVALENCE`, assumed-size `(*)` arrays, >3 array dimensions, computed/assigned `GOTO`, arithmetic `IF`, Fortran 90 `ENDDO`, `ACCESS='DIRECT'`, `FORM='UNFORMATTED'`, `RECL=`, `REC=`, `STATUS='SCRATCH'`, inverse/hyperbolic trigonometric intrinsics (`ASIN`, `ACOS`, `ATAN`, `ATAN2`, `SINH`, `COSH`, `TANH`), `AINT`, `ANINT`, and recursive subprogram calls are rejected with `[UNSUPPORTED]` or `[SEMANTIC]` diagnostics.
+`DOUBLE PRECISION`, `COMPLEX`, `LOGICAL*4`, `IMPLICIT`, `EQUIVALENCE`, assumed-size `(*)` arrays, >3 array dimensions, computed/assigned `GOTO`, arithmetic `IF`, Fortran 90 `ENDDO`, `ACCESS='DIRECT'`, `FORM='UNFORMATTED'`, `RECL=`, `REC=`, `STATUS='SCRATCH'`, inverse/hyperbolic trigonometric intrinsics (`ASIN`, `ACOS`, `SINH`, `COSH`, `TANH`), `AINT`, `ANINT`, and recursive subprogram calls are rejected with `[UNSUPPORTED]` or `[SEMANTIC]` diagnostics.
 
 ## Bundled Sample Programs on the OS SD Card
 

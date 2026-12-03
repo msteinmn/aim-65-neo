@@ -4,7 +4,7 @@
 
 FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeting the WDC 65C816 (AIM-65 NEO). Both the host cross-compiler (`build/fort_host`) and the native SD-DOS executable (`/BIN/FORT.PGZ`) build from the same C99 source tree and emit byte-for-byte identical `.PGZ` binaries.
 
-* **Regression status:** 106/106 tests passing across Phases 1–5 and Steps A–C (plus documentation-example tests).
+* **Regression status:** 301/301 repository tests passing across Monitor, SD-DOS, Calypsi C, Shared Math ROM (Phases 1–5), and `FOR-NEO` (Phases 1–5, Steps A–C, dead-code stripping, transcendentals, and documentation examples).
 * **Strictness:** Where a Fortran 77 feature is implemented, FOR-NEO enforces ANSI X3.9-1978 rules strictly (columns 1–72, 6-character identifiers without underscores, zero-trip `DO` loops, column-major arrays, non-recursive `FUNCTION`s, specification-before-executable ordering).
 * **Scope:** Omitted standard features are explicitly rejected at compile time with `[UNSUPPORTED]` diagnostics rather than silently miscompiled.
 
@@ -18,7 +18,7 @@ FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeti
 ### Known Limitations & Blind Spots
 1. **Self-authored oracle:** Tests were written alongside the compiler rather than imported from an independent conformance suite such as the **NIST/NBS Fortran Compiler Validation System (FCVS)**.
 2. **`gfortran` oracle tests optional:** The 4 `gfortran` cross-validation tests in `test_fortran_phase1.py` skip automatically when `gfortran` is not installed on the host.
-3. **IEEE-754 edge cases:** Benchmarks exercise well-conditioned finite values; extreme edge cases (`-0.0`, denormals, overflow/underflow saturation, extreme `Ew.d` exponents, catastrophic cancellation) are not exhaustively fuzzed.
+3. **IEEE-754 edge cases:** Core FP primitives (`opt_fadd`/`fsub`/`fmul`/`fdiv`) and transcendentals in `Math_ROM.raw` are stress-tested across 2,500+ edge-case and random inputs (`<= 1–2 ULP`) in `test_math_rom_phase4_fp.py` and `test_math_rom_phase5_trans.py`; extreme `Ew.d` formatter exponents are not exhaustively fuzzed.
 4. **Subset vs. full standard:** Passing Step C confirms conformance of the *implemented subset*, not drop-in compatibility with arbitrary mainframe F77 codebases (e.g., Netlib/LAPACK).
 
 ### Step C Telemetry Baseline (65C816 Simulator)
@@ -48,14 +48,14 @@ FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeti
 | Type | Size | Representation | Range / Precision |
 |---|---:|---|---|
 | `INTEGER` / `INTEGER*2` | 2 bytes | Signed 16-bit two's complement | -32,768 to +32,767 |
-| `INTEGER*4` | 4 bytes | Signed 32-bit two's complement (`cg_num32.c`) | -2,147,483,648 to +2,147,483,647 |
-| `REAL` / `REAL*4` | 4 bytes | IEEE-754 single precision (1 sign, 8 exp, 23 mantissa; `cg_num32.c`) | ~1.2E-38 to ~3.4E+38, ~6–7 decimal digits |
+| `INTEGER*4` | 4 bytes | Signed 32-bit two's complement (`Math_ROM.raw` / `cg_num32.c`) | -2,147,483,648 to +2,147,483,647 |
+| `REAL` / `REAL*4` | 4 bytes | IEEE-754 single precision (1 sign, 8 exp, 23 mantissa; `Math_ROM.raw` / `cg_num32.c`) | ~1.2E-38 to ~3.4E+38, ~6–7 decimal digits |
 | `LOGICAL` | 2 bytes | 16-bit boolean | `.FALSE.` (`0`), `.TRUE.` (`1` / non-zero) |
 
 * **Promotion:** `INTEGER*2` -> `INTEGER*4` -> `REAL*4`.
 * **Exponentiation (`**`):** Supports `INTEGER**INTEGER` and `REAL*4**INTEGER` (positive or negative integer exponents via `rt_fpow_i`). `REAL**REAL` is not built in.
 
-## Supported Math & Intrinsic Functions (24 Total)
+## Supported Math & Intrinsic Functions (34 Total)
 
 ### Numeric & Math Intrinsics
 
@@ -63,13 +63,15 @@ FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeti
 |---|---|---|---|---|
 | `ABS(x)` | `REAL*4` or `INTEGER*2` | Matches arg | 32-bit float / 16-bit int | Generic absolute value `|x|` |
 | `IABS(i)` | `INTEGER*2` | `INTEGER*2` | 16-bit int | Integer absolute value `|i|` |
-| `SQRT(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Square root via 5-iteration Newton-Raphson (`rt_fsqrt`); returns `0.0` for `x <= 0` |
+| `SQRT(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit (`<= 1 ULP`) | Table-seeded Q0.15 + 8x8 QSQR interpolation + 1 Newton-Raphson step (`opt_fsqrt`); returns `0.0` for `x <= 0` |
 | `SIN(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Sine of `x` (radians) |
 | `COS(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Cosine of `x` (radians) |
 | `TAN(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Tangent of `x` (radians) |
 | `EXP(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Natural exponential `e**x` |
 | `LOG(x)` / `ALOG(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Natural logarithm `ln(x)` |
 | `LOG10(x)` / `ALOG10(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Common (base-10) logarithm `log10(x)` |
+| `ATAN(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Arctangent of `x` (radians in `[-pi/2, +pi/2]`) |
+| `ATAN2(y, x)` | 2 x `REAL*4` | `REAL*4` | IEEE-754 32-bit | Four-quadrant arctangent `atan2(y, x)` (radians in `[-pi, +pi]`) |
 | `MOD(a, b)` | 2 x `INTEGER*2` | `INTEGER*2` | 16-bit int | Remainder `a - int(a/b)*b` (sign of `a`) |
 | `AMOD(a, b)` | 2 x `REAL*4` | `REAL*4` | IEEE-754 32-bit | Floating-point remainder `a - int(a/b)*b` |
 | `SIGN(a, b)` | 2 x `REAL*4` or `INTEGER*2` | Matches args | 32-bit float / 16-bit int | Transfer sign of `b` to `|a|` (`-0.0` treated as non-negative) |
@@ -112,7 +114,9 @@ FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeti
 | `EXP(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Natural exponential $e^x$ |
 | `LOG(x)` / `ALOG(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Natural logarithm $\ln(x)$ |
 | `LOG10(x)` / `ALOG10(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Common (base-10) logarithm $\log_{10}(x)$ |
+| `ATAN(x)` | `REAL*4` | `REAL*4` | IEEE-754 32-bit | Arctangent $\operatorname{atan}(x)$ in $[-\pi/2, +\pi/2]$ |
+| `ATAN2(y, x)` | 2 x `REAL*4` | `REAL*4` | IEEE-754 32-bit | Four-quadrant $\operatorname{atan2}(y, x)$ in $[-\pi, +\pi]$ |
 
 ### Remaining Omitted Intrinsics
 
-Inverse and hyperbolic trigonometric functions (`ASIN`, `ACOS`, `ATAN`, `ATAN2`, `SINH`, `COSH`, `TANH`) as well as `AINT` and `ANINT` are not built into `cg_num32.c` and are rejected with `[UNSUPPORTED]`.
+Inverse and hyperbolic trigonometric functions (`ASIN`, `ACOS`, `SINH`, `COSH`, `TANH`) as well as `AINT` and `ANINT` are not built into `Math_ROM.raw` / `cg_num32.c` and are rejected with `[UNSUPPORTED]`.

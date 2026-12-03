@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="AIM-65 NEO technical reference — architecture, memory map, build pipeline, documentation, hardware datasheets and quick start.">
+<title>AIM-65 NEO — Technical Reference</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230969da'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='11' font-weight='bold' fill='white' text-anchor='middle'%3E816%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --alt:#f6f8fa; --alt2:#eef2f6; --border:#d0d7de; --border2:#b9c2cc;
+  --text:#1f2328; --muted:#5b6570; --faint:#8a949e;
+  --accent:#0969da; --accent-h:#0550ae; --active:#ddf4ff;
+  --green:#1a7f37; --amber:#bc4c00; --purple:#8250df; --teal:#1b7c83; --red:#cf222e;
+  --dark:#0d1117; --dark-b:#30363d; --dark-t:#e6edf3; --dark-d:#8b949e; --phos:#3fb950;
+  --nav-h:62px;
+  --exo:'Exo','Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:"SF Mono","Fira Code",Menlo,Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:#c9d1d9 var(--alt)}
+body{font-family:var(--exo);color:var(--text);background:var(--bg);line-height:1.65;-webkit-font-smoothing:antialiased}
+section{scroll-margin-top:calc(var(--nav-h) + 18px)}
+img{display:block;max-width:100%}
+::-webkit-scrollbar{width:11px;height:9px}
+::-webkit-scrollbar-track{background:var(--alt)}
+::-webkit-scrollbar-thumb{background:#c9d1d9;border-radius:9px;border:2px solid var(--alt)}
+::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 26px}
+code{font-family:var(--mono);font-size:.88em;background:var(--alt);border:1px solid var(--border);border-radius:5px;padding:1px 5px}
+
+/* nav */
+.nav{position:fixed;top:0;left:0;right:0;height:var(--nav-h);z-index:70;background:rgba(255,255,255,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.nav-in{max-width:1180px;margin:0 auto;padding:0 26px;height:100%;display:flex;align-items:center;gap:8px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px;text-decoration:none;color:var(--text);white-space:nowrap}
+.brand i{width:9px;height:9px;border-radius:2px;background:var(--accent);display:block}
+.brand em{font-style:normal;color:var(--accent)}
+.nav-links{display:flex;align-items:center;gap:2px;margin-left:auto}
+.nav-links a{font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);text-decoration:none;padding:8px 11px;border-radius:7px;transition:.15s}
+.nav-links a:hover{color:var(--accent);background:var(--alt)}
+.nav-links a.on{color:var(--accent);background:var(--active)}
+.nav-links a.cta{color:#fff;background:var(--accent);font-weight:700}
+.nav-links a.cta:hover{background:var(--accent-h);color:#fff}
+@media(max-width:980px){.nav-links a:not(.cta):not(.keep){display:none}}
+
+/* hero */
+.hero{position:relative;padding:calc(var(--nav-h) + 62px) 0 54px;overflow:hidden;
+  background:
+    radial-gradient(70% 90% at 88% 0%,rgba(9,105,218,.10),transparent 62%),
+    radial-gradient(60% 80% at 4% 100%,rgba(130,80,223,.09),transparent 60%),
+    radial-gradient(50% 70% at 50% 40%,rgba(26,127,55,.06),transparent 65%),
+    linear-gradient(180deg,#fbfcfd,#ffffff)}
+.hero::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:linear-gradient(var(--border) 1px,transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px);
+  background-size:52px 52px;mask-image:radial-gradient(70% 60% at 50% 30%,#000,transparent 78%);
+  -webkit-mask-image:radial-gradient(70% 60% at 50% 30%,#000,transparent 78%)}
+.hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
+.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
+.hero h1{font-size:clamp(32px,5.2vw,52px);font-weight:900;letter-spacing:-.032em;line-height:1.04}
+.hero h1 span{background:linear-gradient(96deg,var(--accent),var(--purple) 55%,var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{margin-top:18px;font-size:16.5px;color:var(--muted);max-width:58ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.chip{font-size:12px;font-weight:600;background:#fff;border:1px solid var(--border);border-radius:999px;padding:5px 13px;font-variant-numeric:tabular-nums;box-shadow:0 1px 2px rgba(31,35,40,.05)}
+.cta-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:9px;transition:.17s;border:1px solid transparent}
+.btn-p{background:var(--accent);color:#fff;box-shadow:0 6px 20px rgba(9,105,218,.22)}
+.btn-p:hover{background:var(--accent-h);transform:translateY(-2px)}
+.btn-s{background:#fff;border-color:var(--border);color:var(--text)}
+.btn-s:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-2px)}
+.term{background:var(--dark);border:1px solid var(--dark-b);border-radius:12px;overflow:hidden;box-shadow:0 18px 46px rgba(31,35,40,.20)}
+.term-bar{display:flex;align-items:center;gap:7px;padding:11px 15px;border-bottom:1px solid var(--dark-b)}
+.term-bar i{width:11px;height:11px;border-radius:50%;display:block}
+.term-bar i:nth-child(1){background:#ff5f57}.term-bar i:nth-child(2){background:#febc2e}.term-bar i:nth-child(3){background:#28c840}
+.term-bar span{margin-left:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dark-d)}
+.term pre{padding:16px 18px;font-family:var(--mono);font-size:12.8px;line-height:1.75;color:var(--dark-t);overflow-x:auto}
+.term .p{color:var(--phos);font-weight:600}.term .d{color:var(--dark-d)}.term .o{color:var(--phos)}
+.cur{display:inline-block;width:8px;height:14px;background:var(--dark-t);vertical-align:-2px;animation:bl 1.1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+@media(max-width:900px){.hero-grid{grid-template-columns:1fr;gap:32px}}
+
+/* stats */
+.stats{border-block:1px solid var(--border);background:linear-gradient(180deg,var(--alt),#fff)}
+.stats-in{max-width:1180px;margin:0 auto;padding:24px 26px;display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.stat{text-align:center}
+.stat b{display:block;font-size:23px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat span{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
+@media(max-width:900px){.stats-in{grid-template-columns:repeat(3,1fr);row-gap:22px}}
+@media(max-width:520px){.stats-in{grid-template-columns:repeat(2,1fr)}}
+
+/* sections */
+.sec{padding:76px 0}
+.sec.alt{background:linear-gradient(180deg,var(--alt),#fbfcfd);border-block:1px solid var(--border)}
+.head{margin-bottom:32px;max-width:76ch}
+.head h2{font-size:clamp(25px,3.6vw,34px);font-weight:800;letter-spacing:-.025em;line-height:1.12}
+.head p{margin-top:12px;color:var(--muted);font-size:15px}
+.head a{color:var(--accent);font-weight:600;text-decoration:none}
+.head a:hover{text-decoration:underline}
+
+/* features */
+.f-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(252px,1fr));gap:13px}
+.f{position:relative;background:#fff;border:1px solid var(--border);border-radius:11px;padding:18px 20px;transition:.18s;overflow:hidden}
+.f::after{content:'';position:absolute;right:-40px;top:-40px;width:130px;height:130px;border-radius:50%;background:var(--c,var(--accent));opacity:.07;filter:blur(26px);transition:.2s}
+.f:hover{border-color:var(--c,var(--accent));box-shadow:0 8px 26px rgba(31,35,40,.09);transform:translateY(-3px)}
+.f:hover::after{opacity:.16}
+.f h3{font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:9px;margin-bottom:8px}
+.f h3::before{content:'';width:9px;height:9px;border-radius:3px;background:var(--c,var(--accent));flex-shrink:0}
+.f p{font-size:13.2px;color:var(--muted);line-height:1.55}
+
+/* memory map */
+.mm{display:grid;grid-template-columns:1fr 1.25fr;gap:34px;align-items:start}
+.mm-side p{font-size:14.5px;color:var(--muted);margin-bottom:14px}
+.mm-legend{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
+.lg{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--border);background:#fff;border-radius:999px;padding:4px 11px}
+.lg i{width:9px;height:9px;border-radius:3px;display:block}
+.banks{display:grid;gap:9px}
+.bank{display:grid;grid-template-columns:74px 1fr;gap:14px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px;transition:.16s}
+.bank:hover{border-color:var(--accent);box-shadow:0 4px 16px rgba(9,105,218,.09)}
+.bank-id{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--accent);letter-spacing:.06em}
+.bank-id small{display:block;font-size:9.5px;color:var(--faint);letter-spacing:.1em;margin-top:2px}
+.segs{display:flex;gap:5px;flex-wrap:wrap}
+.seg{font-family:var(--mono);font-size:10.5px;font-weight:600;color:#fff;background:var(--c,var(--accent));border-radius:6px;padding:5px 9px;white-space:nowrap;letter-spacing:.02em}
+.seg small{opacity:.82;font-weight:500}
+.sram{background:linear-gradient(100deg,#1a7f37,#2da44e);color:#fff;border-radius:10px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.sram b{font-size:14px;font-weight:800;letter-spacing:.01em}
+.sram span{font-family:var(--mono);font-size:11.5px;opacity:.92}
+@media(max-width:900px){.mm{grid-template-columns:1fr;gap:26px}.bank{grid-template-columns:1fr;gap:8px}}
+
+/* pipeline */
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:11px;counter-reset:st}
+.step{position:relative;background:#fff;border:1px solid var(--border);border-radius:11px;padding:16px 16px 16px 18px;transition:.16s}
+.step:hover{border-color:var(--accent);transform:translateY(-3px);box-shadow:0 6px 20px rgba(31,35,40,.08)}
+.step::before{counter-increment:st;content:counter(st,decimal-leading-zero);position:absolute;top:12px;right:14px;font-family:var(--mono);font-size:10px;color:var(--border2);font-weight:700}
+.step b{display:block;font-family:var(--mono);font-size:12px;color:var(--accent);margin-bottom:6px;letter-spacing:.02em}
+.step span{font-size:12.4px;color:var(--muted);line-height:1.5}
+
+/* docs */
+.d-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(252px,1fr));gap:13px;margin-bottom:44px}
+.d{display:flex;flex-direction:column;gap:7px;background:#fff;border:1px solid var(--border);border-radius:11px;padding:18px 20px;text-decoration:none;color:var(--text);transition:.18s}
+.d:hover{border-color:var(--accent);box-shadow:0 8px 26px rgba(9,105,218,.13);transform:translateY(-3px)}
+.d h3{font-size:15.5px;font-weight:700}
+.d p{font-size:13.2px;color:var(--muted);line-height:1.5}
+.d em{margin-top:auto;padding-top:8px;font-style:normal;font-size:12.5px;font-weight:700;color:var(--accent)}
+.d:hover em{text-decoration:underline}
+
+/* hardware */
+.hw-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:5px}
+.hw-head h3{font-size:21px;font-weight:800;letter-spacing:-.015em}
+.hw-count{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--accent);background:var(--active);padding:3px 11px;border-radius:999px}
+.hw-sub{font-size:13.2px;color:var(--muted);margin-bottom:18px}
+.hw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
+.hw{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--border);border-radius:11px;padding:15px 17px;text-decoration:none;color:var(--text);transition:.17s}
+.hw:hover{border-color:var(--accent);box-shadow:0 8px 24px rgba(9,105,218,.13);transform:translateY(-3px)}
+.hw-cat{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.hw-part{font-size:15px;font-weight:700}
+.hw-desc{font-size:12.4px;color:var(--muted);line-height:1.45}
+.hw-mfr{font-size:11px;font-weight:600;color:var(--faint)}
+.hw-link{margin-top:auto;padding-top:5px;font-size:12.4px;font-weight:700;color:var(--accent)}
+.hw:hover .hw-link{text-decoration:underline}
+.hw[data-cat=CPU] .hw-cat{color:#0969da}
+.hw[data-cat=LOGIC] .hw-cat{color:#bc4c00}
+.hw[data-cat=MEMORY] .hw-cat{color:#1a7f37}
+.hw[data-cat=IO] .hw-cat{color:#8250df}
+.hw[data-cat=TIMING] .hw-cat{color:#1b7c83}
+.hw[data-cat=COPROC] .hw-cat{color:#cf222e}
+
+/* quick start */
+.qs{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;align-items:start}
+.qs-note p{font-size:14.5px;color:var(--muted);margin-bottom:15px}
+.qs-note a{color:var(--accent);font-weight:600;text-decoration:none}
+.qs-note a:hover{text-decoration:underline}
+.code-wrap{position:relative}
+.copy{position:absolute;top:11px;right:11px;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;background:#21262d;color:var(--dark-d);border:1px solid var(--dark-b);border-radius:7px;padding:6px 11px;cursor:pointer;transition:.15s;z-index:2}
+.copy:hover{color:var(--phos);border-color:var(--phos)}
+.copy.ok{color:var(--phos);border-color:var(--phos)}
+.qs-code{background:var(--dark);border:1px solid var(--dark-b);border-radius:12px;padding:20px;font-family:var(--mono);font-size:12.8px;line-height:1.85;color:var(--dark-t);overflow-x:auto}
+.qs-code .c{color:var(--dark-d)}.qs-code .k{color:var(--phos);font-weight:600}
+@media(max-width:900px){.qs{grid-template-columns:1fr;gap:24px}}
+
+/* footer */
+footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
+.f-in{display:flex;flex-direction:column;align-items:center;gap:15px;text-align:center}
+.f-links{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+.f-links a{font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
+.f-links a:hover{text-decoration:underline}
+.f-tag{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+
+.rv{opacity:0;transform:translateY(22px);transition:opacity .65s cubic-bezier(.22,.61,.36,1),transform .65s cubic-bezier(.22,.61,.36,1)}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}.cur{animation:none}}
+@media(max-width:640px){.sec{padding:56px 0}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="index.html"><i></i>AIM-65&nbsp;<em>NEO</em></a>
+    <nav class="nav-links">
+      <a href="index.html" class="keep">← Story</a>
+      <a href="#overview" data-sec="overview">Overview</a>
+      <a href="#architecture" data-sec="architecture">Architecture</a>
+      <a href="#docs" data-sec="docs">Docs</a>
+      <a href="#hardware" data-sec="hardware">Hardware</a>
+      <a href="#quickstart" data-sec="quickstart">Quick Start</a>
+      <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <a href="docs.html" class="cta">Documentation →</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero" id="top">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="kicker">Page two · Technical reference</div>
+        <h1>The machine, <span>in detail</span></h1>
+        <p>Architecture and memory map, the build and test pipeline, the software, the documentation,
+           every hardware datasheet, and an easy path from git clone to a running system in the simulator.</p>
+        <div class="chips">
+          <span class="chip">WDC 65C816 CPU</span><span class="chip">CPLD</span>
+          <span class="chip">DUART</span><span class="chip">2 MB SRAM</span>
+          <span class="chip">512 KB Flash</span><span class="chip">8/4 MHz → 1 Hz</span>
+          <span class="chip">SD-DOS, FAT16</span><span class="chip">Tests</span>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-p" href="docs.html">Open the docs</a>
+          <a class="btn btn-s" href="index.html">← Back to the story</a>
+        </div>
+      </div>
+      <div class="term">
+        <div class="term-bar"><i></i><i></i><i></i><span>Monitor / SD-DOS</span></div>
+<pre><span class="d">AIM-65 NEO  65C816 MONITOR</span>
+<span class="p">&lt;</span> &gt;
+<span class="p">SD&gt;</span> DIR
+HELLO    PGZ     4096
+TESTRTC  PGZ     3120
+FORT     PGZ    18224
+<span class="p">SD&gt;</span> RUN HELLO
+<span class="o">AIM-65 NEO Calypsi C Runtime Ready!</span>
+<span class="p">SD&gt;</span> <span class="cur"></span></pre>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="stats-in">
+      <div class="stat"><b>8/4 MHz</b><span>Max clock</span></div>
+      <div class="stat"><b>2 MB</b><span>SRAM</span></div>
+      <div class="stat"><b>512 KB</b><span>Flash ROM</span></div>
+      <div class="stat"><b>Hundreds</b><span>Regression tests</span></div>
+      <div class="stat"><b>12</b><span>Linux utilities</span></div>
+      <div class="stat"><b>5</b><span>Vintage languages</span></div>
+    </div>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section class="sec" id="overview">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Overview</div>
+        <h2>What's inside</h2>
+        <p>A complete retro-computing platform: rewritten system software, all original AIM-65 byte-exact vintage language ROMs, Calypsi C cross-compiler and assembler, modern toolchain, and a cycle-accurate HW simulator.</p>
+      </div>
+      <div class="f-grid">
+        <div class="f rv" style="--c:#0969da"><h3>Monitor/Kernel</h3><p>Rewritten AIM-65 monitor preserving the original behaviour and updated for 65C816 instructions, with single-step and slow-clock debugging down to 1&nbsp;Hz.</p></div>
+        <div class="f rv" style="--c:#1a7f37"><h3>SD-DOS</h3><p>FAT16 filesystem on SD card with directories, wildcard paths, and .PGZ program binaries generated by Calypsi and Fortran.</p></div>
+        <div class="f rv" style="--c:#8250df"><h3>Language ROMs</h3><p>AIM-65 original BASIC, Assembler, Forth&nbsp;+&nbsp;Math Pack, PL/65 and Pascal — disassembled and re-linked against the new monitor/kernel.</p></div>
+        <div class="f rv" style="--c:#bc4c00"><h3>C Development</h3><p>Calypsi 65816 toolchain support with the <code>libaim65neo.a</code> runtime: console I/O, heap, stdio files, math, and RTC.</p></div>
+        <div class="f rv" style="--c:#1b7c83"><h3>Linux-like Utilities</h3><p>MORE, HEAD, TAIL, WC, GREP, SED, FIND, CUT, DIFF, PATCH, RUN, and FLASHRAW as native .PGZ executables.</p></div>
+        <div class="f rv" style="--c:#cf222e"><h3>Fortran</h3><p>The FORT compiler — built both as a host cross-compiler and as a self-hosted .PGZ running on the NEO itself.</p></div>
+        <div class="f rv" style="--c:#0969da"><h3>Simulator</h3><p>Python 65C816 HW system emulator with full regression tests, parallel execution of tests, and real user experience.</p></div>
+        <div class="f rv" style="--c:#bc4c00"><h3>CPLD Glue Logic</h3><p>Altera MAX II EPM570 design with Verilog source, synthesized via Docker Quartus II 13.0sp1 — no local Quartus install needed.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section class="sec alt" id="architecture">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Architecture</div>
+        <h2>Memory map &amp; ROM banking</h2>
+        <p>2 MB of SRAM below, 512 KB of Flash above. The monitor is copied to RAM at <code>$00E000</code> on reset; language ROMs are copied into bank-0 on demand and run in 6502 emulation mode.</p>
+      </div>
+      <div class="mm">
+        <div class="mm-side rv">
+          <div class="sram"><b>SRAM · 2 MB</b><span>$000000 – $1FFFFF</span></div>
+          <p style="margin-top:18px">Flash occupies eight 64 KB banks from <code>$200000</code> to <code>$27FFFF</code>.
+             Bank&nbsp;$20 carries the resident system: Monitor, SD-DOS, the Editor, the Monitor API, the Disassembler.</p>
+          <p>Banks $21–$24 hold the original language ROMs.</p>
+          <p>In the simulator each image is loaded on start. For the actual HW the FLASH is either programmed in a FLASH
+          programmer, or in-system via the Teensy co-processor, or via the FLASHRAW.PGZ utility by the CPU.</p>
+          <div class="mm-legend">
+            <span class="lg"><i style="background:#0969da"></i>System</span>
+            <span class="lg"><i style="background:#8250df"></i>BASIC / ASM</span>
+            <span class="lg"><i style="background:#bc4c00"></i>Forth / Math</span>
+            <span class="lg"><i style="background:#1b7c83"></i>PL/65</span>
+            <span class="lg"><i style="background:#cf222e"></i>Pascal</span>
+            <span class="lg"><i style="background:#1a7f37"></i>SRAM</span>
+          </div>
+        </div>
+        <div class="banks">
+          <div class="bank rv"><div class="bank-id">$20<small>SYSTEM</small></div><div class="segs">
+            <span class="seg" style="--c:#0969da">SD-DOS <small>$200000</small></span>
+            <span class="seg" style="--c:#0969da">Editor <small>$205000</small></span>
+            <span class="seg" style="--c:#0969da">Mon API <small>$208000</small></span>
+            <span class="seg" style="--c:#0969da">Disasm <small>$209000</small></span>
+            <span class="seg" style="--c:#0550ae">Monitor <small>$20E000</small></span>
+          </div></div>
+          <div class="bank rv"><div class="bank-id">$21<small>LANG</small></div><div class="segs">
+            <span class="seg" style="--c:#8250df">BASIC 8K <small>$21B000</small></span>
+            <span class="seg" style="--c:#6639ba">Assembler 4K <small>$21D000</small></span>
+          </div></div>
+          <div class="bank rv"><div class="bank-id">$22<small>LANG</small></div><div class="segs">
+            <span class="seg" style="--c:#bc4c00">Forth 8K <small>$22B000</small></span>
+            <span class="seg" style="--c:#953800">Mathpack 4K <small>$22D000</small></span>
+          </div></div>
+          <div class="bank rv"><div class="bank-id">$23<small>LANG</small></div><div class="segs">
+            <span class="seg" style="--c:#1b7c83">PL/65 8K <small>$23B000</small></span>
+          </div></div>
+          <div class="bank rv"><div class="bank-id">$24<small>LANG</small></div><div class="segs">
+            <span class="seg" style="--c:#cf222e">Pascal 16K <small>$244000</small></span>
+            <span class="seg" style="--c:#a40e26">Pascal P6 4K <small>$24B000</small></span>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="head rv" style="margin-top:64px">
+        <div class="kicker">Build pipeline</div>
+        <h2>From Source to RAW binaries and an SD image</h2>
+        <p><code>make setup-deps</code> installs the dependencies and build pipeline.
+          <code>make</code> runs a full clean rebuild. Builds the monitor, all language ROMs
+          are disassembled, reassembled and linked against the monitor API, C-runtime,
+          all the utilities, the Fortran compiler, and <code>make cpld </code> builds the CPLD Verilog.
+        <code>make test</code> runs the test suite.</p>
+      </div>
+      <div class="pipe">
+        <div class="step rv"><b>check-tools</b><span>Verify the Calypsi 65816 toolchain is on PATH.</span></div>
+        <div class="step rv"><b>parity</b><span>Disassemble, reassemble, SHA-256 compare all six language images.</span></div>
+        <div class="step rv"><b>neo</b><span>Assemble monitor, SD-DOS, editor &amp; languages; link to <code>.raw</code>.</span></div>
+        <div class="step rv"><b>checksum</b><span>Print SHA-256 of every generated ROM image.</span></div>
+        <div class="step rv"><b>calypsi</b><span>Build <code>libaim65neo.a</code> and the example C applications.</span></div>
+        <div class="step rv"><b>cmd</b><span>Build the twelve Unix-like <code>.PGZ</code> utilities.</span></div>
+        <div class="step rv"><b>fort-host</b><span>Build the native Fortran cross-compiler.</span></div>
+        <div class="step rv"><b>os-sd</b><span>Generate the bootable <code>build/os_sd.img</code>.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DOCS + HARDWARE -->
+  <section class="sec" id="docs">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Reference</div>
+        <h2>Documentation &amp; Manuals</h2>
+        <p>Rendered directly from the repository — Markdown docs and reference PDFs. <a href="docs.html">Browse all documentation →</a></p>
+      </div>
+      <div class="d-grid">
+        <a class="d rv" href="docs.html?file=./docs/README.md"><h3>Build &amp; Test Guide</h3><p>Prerequisites, build targets, ROM parity verification and the 281-test regression suite.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/MONITOR.md"><h3>Monitor</h3><p>The rewritten AIM-65 monitor: commands, memory editing, single-step &amp; slow-clock debugging.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/SD-DOS.md"><h3>SD-DOS</h3><p>FAT16 filesystem: directories, paths, <code>.PGZ</code> loading and the <code>RUN</code> command.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/FORTRAN/FORTRAN77.md"><h3>Fortran 77</h3><p>The FORT compiler: language reference, host &amp; self-hosted builds, plus manual PDFs.</p><em>Open →</em></a>
+      </div>
+
+      <div id="hardware">
+        <div class="hw-head rv"><h3>Hardware Components</h3><span class="hw-count">11 components</span></div>
+        <p class="hw-sub rv">Manufacturer datasheets &amp; technical references for the AIM-65 NEO bill of materials.</p>
+        <div class="hw-grid">
+          <a class="hw rv" data-cat="CPU" href="http://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">CPU</span><span class="hw-part">WDC W65C816S</span><span class="hw-desc">8/16-bit CPU · 24-bit address bus · 16 MB address space</span><span class="hw-mfr">Western Design Center</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="LOGIC" href="https://www.alldatasheet.com/datasheetpdf/view/116401/ALTERA/EPM570.html" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Logic</span><span class="hw-part">EPM570T100C5N</span><span class="hw-desc">MAX II CPLD · 570 LEs · address decode, banking &amp; glue logic</span><span class="hw-mfr">Altera / Intel</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="MEMORY" href="https://www.alliancememory.com/wp-content/uploads/pdf/AS6C4008.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Memory</span><span class="hw-part">AS6C4008-55SINTR</span><span class="hw-desc">512 KB SRAM · 55 ns · 3.3 V — system RAM</span><span class="hw-mfr">Alliance Memory</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="MEMORY" href="http://ww1.microchip.com/downloads/en/DeviceDoc/25022B.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Memory</span><span class="hw-part">SST39VF040</span><span class="hw-desc">512 KB NOR Flash · 3.3 V — monitor &amp; language ROMs</span><span class="hw-mfr">Microchip / SST</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="IO" href="https://www.maxlinear.com/ds/xr16m752_111_062509.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">I/O</span><span class="hw-part">XR68M752IM48-F</span><span class="hw-desc">Dual UART (DUART) · 64-byte TX/RX FIFOs</span><span class="hw-mfr">MaxLinear</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="IO" href="http://www.westerndesigncenter.com/wdc/documentation/w65c22.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">I/O</span><span class="hw-part">W65C22S6TPG-14</span><span class="hw-desc">Versatile Interface Adapter · parallel I/O, timers &amp; interrupts</span><span class="hw-mfr">Western Design Center</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="IO" href="http://ww1.microchip.com/downloads/en/DeviceDoc/200022228D.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">I/O</span><span class="hw-part">MCP2200T-I/SO</span><span class="hw-desc">USB ↔ UART bridge · CDC / HID · laptop terminal link</span><span class="hw-mfr">Microchip</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="IO" href="https://www.nxp.com/docs/en/data-sheet/SC18IM704.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">I/O</span><span class="hw-part">SC18IM704PWJ</span><span class="hw-desc">UART ↔ I²C master bridge · ASCII command protocol</span><span class="hw-mfr">NXP</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="TIMING" href="http://datasheets.maximintegrated.com/en/ds/DS3231M.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Timing</span><span class="hw-part">DS3231MZ</span><span class="hw-desc">I²C RTC · ±5 ppm TCXO · battery backup</span><span class="hw-mfr">Maxim / Analog Devices</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="COPROC" href="https://docs.arduino.cc/resources/datasheets/ABX00053-datasheet.pdf" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Co-processor</span><span class="hw-part">Arduino Nano RP2040 Connect</span><span class="hw-desc">Dual Cortex-M0+ · Wi-Fi / BLE · USB &amp; display services</span><span class="hw-mfr">Arduino</span><span class="hw-link">Datasheet ↗</span></a>
+          <a class="hw rv" data-cat="COPROC" href="https://www.pjrc.com/store/teensy41.html" target="_blank" rel="noopener noreferrer"><span class="hw-cat">Co-processor</span><span class="hw-part">Teensy 4.1</span><span class="hw-desc">600 MHz Cortex-M7 · Ethernet · microSD · USB host</span><span class="hw-mfr">PJRC</span><span class="hw-link">Datasheet ↗</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUICK START -->
+  <section class="sec alt" id="quickstart">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Get running</div>
+        <h2>Quick start</h2>
+        <p>Clone the repository and boot the system in the simulator in four commands.</p>
+      </div>
+      <div class="qs">
+        <div class="qs-note rv">
+          <p>Requires the <a href="https://www.calypsi.cc/" target="_blank" rel="noopener noreferrer">Calypsi 65816 toolchain</a>
+             in your <code>PATH</code>, Python&nbsp;3.7+, and GNU&nbsp;Make. <code>make setup-deps</code> installs the Python
+             test dependencies and audits every required tool, printing <code>[OK]</code> or <code>[MISSING]</code> for each.</p>
+          <p>The full build produces the Monitor, SD-DOS, Editor and Language ROMs with byte-exact parity
+             verification, the C runtime, all utilities, the Fortran compiler and a OS SD-card image with all the utilities.
+             <code>make cpld</code> additionally synthesizes the MAX II design through Docker Quartus.</p>
+          <p>See the <a href="docs.html?file=./docs/README.md">Build &amp; Test Guide</a> for full prerequisites,
+             test filtering and macOS SD-image mounting.</p>
+        </div>
+        <div class="code-wrap rv">
+          <button class="copy" id="copyBtn" type="button">Copy</button>
+          <pre class="qs-code" id="qsCode"><span class="c"># Install test deps + audit required tools</span>
+<span class="k">make setup-deps</span>
+
+<span class="c"># Full build: ROMs, C runtime, utilities, Fortran, SD image, CPLD</span>
+<span class="k">make &amp;&amp; make cpld</span>
+
+<span class="c"># Boot the system in the Python simulator</span>
+<span class="k">./run_sim.sh -q</span>
+
+<span class="c"># Fast test suite (make test-full)</span>
+<span class="k">make test / make test-full</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap f-in">
+    <div class="f-links">
+      <a href="index.html">← The Story</a>
+      <a href="docs.html">Documentation</a>
+      <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+      <a href="https://www.calypsi.cc/" target="_blank" rel="noopener noreferrer">Calypsi Toolchain ↗</a>
+      <a href="http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/" target="_blank" rel="noopener noreferrer">AIM-65 Retro Archive ↗</a>
+    </div>
+    <div class="f-tag">AIM-65 NEO • Open-Source Hardware &amp; Software Educational Platform</div>
+  </div>
+</footer>
+
+<script>
+(function(){
+"use strict";
+var io=new IntersectionObserver(function(es){
+  es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target);}});
+},{threshold:.1,rootMargin:"0px 0px -6% 0px"});
+document.querySelectorAll(".rv").forEach(function(el,i){
+  el.style.transitionDelay=(Math.min(i%6,5)*55)+"ms";io.observe(el);
+});
+var links=[].slice.call(document.querySelectorAll(".nav-links a[data-sec]"));
+var secs=links.map(function(a){return document.getElementById(a.dataset.sec);}).filter(Boolean);
+var nio=new IntersectionObserver(function(es){
+  es.forEach(function(e){
+    if(e.isIntersecting) links.forEach(function(a){a.classList.toggle("on",a.dataset.sec===e.target.id);});
+  });
+},{rootMargin:"-45% 0px -50% 0px"});
+secs.forEach(function(s){nio.observe(s);});
+
+var btn=document.getElementById("copyBtn"),code=document.getElementById("qsCode");
+btn.addEventListener("click",function(){
+  var txt=code.innerText;
+  function done(){btn.textContent="Copied";btn.classList.add("ok");
+    setTimeout(function(){btn.textContent="Copy";btn.classList.remove("ok");},1800);}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done).catch(fallback);
+  } else fallback();
+  function fallback(){
+    var ta=document.createElement("textarea");
+    ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand("copy");done();}catch(e){btn.textContent="Select manually";}
+    document.body.removeChild(ta);
+  }
+});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+# AIM-65 NEO User Guide
+
+Welcome to the **AIM-65 NEO**, an open-source 65C816 educational single-board computer inspired by the 1978 Rockwell AIM-65. This guide covers the hardware architecture, running the desktop simulator, connecting to physical hardware over USB, and using the interactive Monitor kernel.
+
+---
+
+## 1. Hardware Overview
+
+The AIM-65 NEO pairs classic, transparent 6502/65C816 architecture with modern memory, programmable glue logic, and microcontroller I/O.
+
+* **Processor — WDC W65C816S:** At reset, the Monitor copies itself from Flash (`$20:E000`) into Bank `$00` shadow SRAM (`$00:E000–$00:FFFF`) and runs in **65C816 Native 8-bit mode (`E=0, M=1, X=1`)** with full 24-bit linear addressing. Classic Language ROMs (`BASIC`, `Assembler`, `Forth`, `PL/65`, `Pascal`) automatically switch into 100% 6502-compatible **Emulation mode (`E=1`)** when launched, while modern C, Fortran, and 65C816 assembly programs run in full 16-bit Native mode.
+* **I/O Controller — W65C22 (VIA):** Versatile Interface Adapter (`$00:A800–$00:A80F`) providing parallel I/O ports, timers, and interrupt/handshake lines (including `PA6`/`CA1` SD Card Detect hot-swap IRQ).
+* **Serial I/O — XR16M752 DUART:** Dual-channel hardware UART (`$00:A900–$00:A90F`) with hardware FIFO and Auto-RTS/CTS flow control (Channel A = console terminal, Channel B = auxiliary/I2C bridge).
+* **Memory — 2 MB SRAM & 512 KB Flash:**
+  * **2 MB Static RAM (`$000000–$1FFFFF`):** Zero-wait-state RAM for user programs, C applications, and native on-target compilation (`Bank $1F` is reserved for SD-DOS/Editor system BSS).
+  * **512 KB Flash (`$200000–$27FFFF`):** Non-volatile storage housing the Monitor kernel, SD-DOS, full-screen editor, 65C816 disassembler, classic Language ROMs (BASIC, NMOS 6502 Assembler, Forth + Mathpack, PL/65, and Instant Pascal), and the **16 KB Shared Math ROM (`Math_ROM.raw` at `$25:0000–$25:3FFF`)**.
+* **Bus Signal LEDs:** Dedicated LEDs across all address, data, and control bus signals provide immediate, real-time visual feedback during single-stepping, slow-clock tracing, and hardware debugging.
+* **Programmable Glue Logic (CPLD):** An onboard Altera MAX II (`EPM570T100C5`) CPLD handles address decoding, bank switching, shadow-RAM write protection, single-step/BRK-trap/slow-clock softswitches, and the hardware FIFO SD-Card SPI controller via open-source Verilog.
+* **Teensy 4.1 NE:** High-speed ARM-based co-processor (`$00:A840–$00:A87F`) offering real-time bus logging, bus mastering, Flash programming, and future DMA / hardware FPU co-processor acceleration.
+* **Adafruit RP2040:** Dual-core co-processor providing CPLD programming, SPI display output (via I2C), and expansion flexibility.
+* **Real-Time Clock (DS3231M RTC):** Battery-backed hardware RTC accessible from the Monitor (`T` / `0`), SD-DOS, and standard C `time()` APIs.
+
+---
+
+## 2. Running the Simulator (Terminal)
+
+You can run the full AIM-65 NEO Monitor, SD-DOS, Language ROMs, Shared Math ROM, and native compilers on macOS or Linux without physical hardware using the included simulator launcher.
+
+### Prerequisites
+* **Python 3.7+**
+* **Calypsi 65816 toolchain** (`as65816`, `ln65816`, `cc65816`, `nlib`) in `PATH` (if building ROMs from source)
+
+### Launching the Simulator
+From the repository root, run:
+
+```bash
+./run_sim.sh -q
+```
+
+* If `build/rom/*.raw` or `build/os_sd.img` are missing, `run_sim.sh` automatically runs `make` to build all ROMs and the OS SD card image before booting.
+* The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img`, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000`).
+* The simulator runs interactively inside your current terminal window. Once booted, you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
+
+Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 301-test regression suite.
+
+```bash
+./run_sim.sh --help
+```
+
+---
+
+## 3. Connecting to Hardware over USB (Terminal)
+
+Connect the AIM-65 NEO to your workstation via USB and open a serial terminal session.
+
+### Step 1: Find the Serial Port
+
+* **macOS:**
+  ```bash
+  ls /dev/cu.usb*
+  ```
+  Look for a device such as `/dev/cu.usbmodemXXXX` or `/dev/cu.usbserial-XXXX`.
+
+* **Linux:**
+  ```bash
+  ls /dev/ttyACM* /dev/ttyUSB*
+  ```
+  Look for `/dev/ttyACM0` or `/dev/ttyUSB0`.
+
+### Step 2: Open a Terminal Session
+
+Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow control) with your preferred terminal emulator:
+
+* **`screen` (macOS / Linux):**
+  ```bash
+  screen /dev/cu.usbmodemXXXX 115200
+  ```
+  *(To exit `screen`: press `Ctrl-A`, then `K`, then `Y`.)*
+
+* **`picocom` (macOS / Linux):**
+  ```bash
+  picocom -b 115200 /dev/ttyACM0
+  ```
+  *(To exit `picocom`: press `Ctrl-A`, then `Ctrl-X`.)*
+
+* **`minicom` (Linux / macOS):**
+  ```bash
+  minicom -D /dev/ttyACM0 -b 115200
+  ```
+
+### Step 3: Verify Connection
+Press **Reset** on the AIM-65 NEO board (or press **Enter** in the terminal). The `ROCKWELL AIM 65` banner and `<` prompt should appear.
+
+---
+
+## 4. Complete Monitor Command Reference
+
+At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prompt). Commands are single-character keys (case-insensitive). Addresses accept 16-bit (`AAAA`) or 24-bit (`BB:AAAA`, `BKBB:AAAA`, or 5–6 hex digits) formats.
+
+### Memory Inspection, Editing & Assembly
+
+| Command | Action |
+|---|---|
+| **`M`** | Display 16 bytes of memory in hex + ASCII starting at a 24-bit address (`BB:AAAA`) |
+| **`Space`** | Display the next 16 bytes of memory (wraps across 64 KB bank boundaries) |
+| **`/`** | Alter up to 16 consecutive memory locations in hex (`Space` skips a byte, `CR` ends early; verifies writes) |
+| **`I`** | Interactive mnemonic entry / mini-assembler (**extended to the full 65C816 instruction set**, 24-bit `PB:PC`) |
+| **`K`** | Live disassembler (**extended to the full 65C816 instruction set**, 24-bit `BB:AAAA` with optional instruction count) |
+
+### 65C816 CPU Registers & Execution Control
+
+| Command | Action |
+|---|---|
+| **`R`** | Display saved 65C816 registers: `PB:**** PS AAAA XXXX YYYY SSSS DB DPPP EE` |
+| **`*`** | Alter 24-bit Program Counter & Program Bank (`PB:PC`) |
+| **`A` / `X` / `Y`** | Alter Accumulator (`C`), `X`, or `Y` (4 hex digits in Native mode; 2 hex digits in Emulation mode) |
+| **`P`** | Alter 8-bit Processor Status Register (`PS`) |
+| **`S`** | Alter 16-bit Stack Pointer (`SH:SL`; `SH` is forced to `$01` in Emulation mode) |
+| **`J`** | Alter 8-bit Data Bank Register (`DBR`) |
+| **`W`** | Alter 16-bit Direct Page Register (`DPR`) |
+| **`C`** | Alter CPU Emulation Mode flag (`00` = Native 65C816, `01` = Emulation 6502) |
+| **`G`** | Go (execute) at `PB:PC` with optional step count (`Space` = run continuously, `CR` = 1 step) |
+
+### Breakpoints, Tracing & Hardware CPLD Softswitches
+
+| Command | Action |
+|---|---|
+| **`B`** | Set one of 4 software breakpoints (`0`–`3`) at a 24-bit address (`BB:AAAA`) |
+| **`?`** | Display all 4 configured 24-bit breakpoint addresses |
+| **`#`** | Clear all 4 breakpoints and disable `BKFLG` |
+| **`4`** | Toggle software breakpoint checking (`ON` / `OFF`) during single-step NMI |
+| **`H`** | Display the last 5 `PB:PC` addresses from the single-step trace history ring |
+| **`V`** | Toggle register display (`REGF`) before each single-step (`ON` / `OFF`) |
+| **`Z`** | Toggle disassembly trace (`DISFLG`) before each single-step (`ON` / `OFF`) |
+| **`Q`** | Toggle hardware **Single-Step NMI** (`SS ON` / `SS OFF`; mutually exclusive with `U`) |
+| **`U`** | Toggle hardware **BRK Trap** (`TRAP ON` / `TRAP OFF`; mutually exclusive with `Q`) |
+| **`O`** | Toggle **Slow Clock** mode (`SLOW ON` ~1 Hz user execution / `SLOW OFF` full speed) |
+| **`F`** | Toggle **Flash Write Enable** (`FLASH EN` / `FLASH DIS`; default OFF) |
+
+### Editors, Language ROMs & User Hook
+
+| Command | Action |
+|---|---|
+| **`E`** | Launch the original AIM-65 line text editor |
+| **`2`** | Launch the built-in `nano`-like full-screen text editor (**cold start**) |
+| **`3`** | Re-enter the full-screen text editor (**warm start**, preserving buffer) |
+| **`1`** | Select & copy a Language ROM from Flash into Bank `$00` (`LANG=` -> `B` BASIC, `A` Assembler, `F` Forth + Mathpack, `L` PL/65, `P` Pascal) |
+| **`5`** | Cold-start the loaded Language ROM (`$B000`, Emulation mode) |
+| **`6`** | Warm-start the loaded Language ROM (`$B003`, Emulation mode) |
+| **`N`** | Start the NMOS 6502 2-Pass Assembler (`$D000`, Emulation mode; or Forth Mathpack) |
+| **`9`** | Execute user-defined hook vector (`KEYF3` at `$00:A892`; defaults to safe `RTS`) |
+
+### SD-Card Storage & Real-Time Clock (RTC)
+
+| Command | Action |
+|---|---|
+| **`>`** | Enter the interactive **SD-DOS** shell (`SD>` prompt) for FAT16 file management and `.PGZ` execution |
+| **`7`** | View current SD-Card directory (`FILENAME EXT SIZE SECT`) |
+| **`8`** | Initialize / format SD-Card as MBR + FAT16 (`ERASE ALL?` confirmation) |
+| **`L`** | Load a binary file (`< 64 KB`) from SD-Card into 24-bit SRAM (`BB:AAAA`) |
+| **`D`** | Dump an inclusive 24-bit memory range (`FROM=`..`TO=`) to a new SD-Card file |
+| **`T`** | Display current DS3231M RTC date & time *(Note: takes precedence over legacy line-editor re-entry `REENTR`)* |
+| **`0`** | Set current DS3231M RTC date & time |
+
+### Quick Session Example (Monitor -> SD-DOS)
+
+SD-DOS accepts lowercase and uppercase input. Pressing **`TAB`** expands paths (in uppercase, matching FAT16) or lists matching candidates below the prompt:
+
+```text
+< >
+SD> LS
+SD> CD /FORTRAN
+SD> FORT SIEVE.FOR
+WROTE SIEVE.PGZ
+SD> SIEVE
+PRIMES UP TO 100 = 25
+SD>
+```
+
+```text
+SD> help
+LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT HELP
+```
