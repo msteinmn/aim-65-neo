@@ -301,7 +301,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
     </div>
     <div class="hud" aria-hidden="true">
       <div>CPU <b>WDC 65C816</b></div><div>CLK <b>8 MHz → 1 Hz</b></div>
-      <div>RAM <b>2 MB</b></div><div>ROM <b>512 KB</b></div><div>TESTS <b>281</b></div>
+      <div>RAM <b>2 MB</b></div><div>ROM <b>512 KB</b></div><div>TESTS <b>301</b></div>
     </div>
     <div class="wrap hero-in">
       <div class="eyebrow"><span class="led"></span>Est. 1978 · Reborn NEO</div>
@@ -415,7 +415,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 <path class="bus b4" d="M845 390 V410"/>
 
                 <!-- Top row: 4 RAM chips -->
-                <g class="chip" data-name="System SRAM — 2 MB" data-part="Alliance AS6C4008-55SINTR ×4" data-role="4 × 512 KB · 55 ns · 3.3 V · $000000–$1FFFFF" data-url="https://www.alliancememory.com/wp-content/uploads/pdf/AS6C4008.pdf" tabindex="0" role="button" aria-label="AS6C4008 SRAM">
+                <g class="chip" data-name="System SRAM — 2 MB" data-part="Alliance AS6C4008-55SINTR ×4" data-role="4 × 512 KB · 55 ns · 3.3 V · $000000–$1FFFFF" data-url="https://www.alliancememory.com/as6c4008/" tabindex="0" role="button" aria-label="AS6C4008 SRAM">
                   <g>
                     <rect class="body" x="100" y="90" width="90" height="110" rx="5" fill="url(#ic)" stroke="#6b7681" stroke-width="1.6"/>
                     <rect class="body" x="210" y="90" width="90" height="110" rx="5" fill="url(#ic)" stroke="#6b7681" stroke-width="1.6"/>
@@ -440,7 +440,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- FLASH -->
-                <g class="chip" data-name="Boot &amp; language ROM Flash" data-part="Microchip SST39VF040" data-role="512 KB NOR Flash · 3.3 V · monitor, SD-DOS and language ROMs" data-url="http://ww1.microchip.com/downloads/en/DeviceDoc/25022B.pdf" tabindex="0" role="button" aria-label="SST39VF040 Flash">
+                <g class="chip" data-name="Boot &amp; language ROM Flash" data-part="Microchip SST39VF040" data-role="512 KB NOR Flash · 3.3 V · monitor, SD-DOS, 16 KB Math &amp; language ROMs" data-url="https://www.microchip.com/en-us/product/sst39vf040" tabindex="0" role="button" aria-label="SST39VF040 Flash">
                   <rect class="body" x="660" y="90" width="150" height="100" rx="5" fill="url(#ic)" stroke="#6b7681" stroke-width="1.6"/>
                   <g fill="url(#gold)">
                     <rect x="670" y="85" width="8" height="6"/><rect x="690" y="85" width="8" height="6"/><rect x="710" y="85" width="8" height="6"/><rect x="730" y="85" width="8" height="6"/><rect x="750" y="85" width="8" height="6"/><rect x="770" y="85" width="8" height="6"/><rect x="790" y="85" width="8" height="6"/>
@@ -452,7 +452,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- USB-A port (realistic) -->
-                <g class="chip" data-name="USB terminal link" data-part="Microchip MCP2200T-I/SO" data-role="USB ↔ UART bridge · CDC / HID · laptop terminal" data-url="http://ww1.microchip.com/downloads/en/DeviceDoc/200022228D.pdf" tabindex="0" role="button" aria-label="USB-A port">
+                <g class="chip" data-name="USB terminal link" data-part="Microchip MCP2200T-I/SO" data-role="USB ↔ UART bridge · CDC / HID · laptop terminal" data-url="https://www.microchip.com/en-us/product/mcp2200" tabindex="0" role="button" aria-label="USB-A port">
                   <!-- Metal shell -->
                   <rect class="body" x="860" y="220" width="110" height="60" rx="3" fill="url(#metal)" stroke="#4a5560" stroke-width="1.8"/>
                   <!-- Opening -->
@@ -481,7 +481,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- RTC -->
-                <g class="chip" data-name="Real-time clock" data-part="Maxim DS3231MZ" data-role="I²C RTC · ±5 ppm TCXO · battery backup" data-url="http://datasheets.maximintegrated.com/en/ds/DS3231M.pdf" tabindex="0" role="button" aria-label="DS3231M RTC">
+                <g class="chip" data-name="Real-time clock" data-part="Maxim DS3231MZ" data-role="I²C RTC · ±5 ppm TCXO · battery backup" data-url="https://www.analog.com/media/en/technical-documentation/data-sheets/ds3231m.pdf" tabindex="0" role="button" aria-label="DS3231M RTC">
                   <rect class="body" x="800" y="410" width="90" height="60" rx="4" fill="url(#ic)" stroke="#6b7681" stroke-width="1.6"/>
                   <g fill="url(#gold)">
                     <rect x="808" y="405" width="6" height="6"/><rect x="822" y="405" width="6" height="6"/><rect x="836" y="405" width="6" height="6"/><rect x="850" y="405" width="6" height="6"/><rect x="864" y="405" width="6" height="6"/><rect x="878" y="405" width="6" height="6"/>
@@ -492,7 +492,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- VIA -->
-                <g class="chip" data-name="Versatile Interface Adapter" data-part="WDC W65C22S6TPG-14" data-role="Parallel I/O, timers and interrupts · keyboard and LCD interface" data-url="http://www.westerndesigncenter.com/wdc/documentation/w65c22.pdf" tabindex="0" role="button" aria-label="W65C22S VIA">
+                <g class="chip" data-name="Versatile Interface Adapter" data-part="WDC W65C22S6TPG-14" data-role="Parallel I/O, timers and interrupts · keyboard and LCD interface" data-url="https://www.westerndesigncenter.com/documentation/w65c22.pdf" tabindex="0" role="button" aria-label="W65C22S VIA">
                   <rect class="body" x="70" y="290" width="160" height="90" rx="6" fill="url(#ic)" stroke="#6b7681" stroke-width="1.8"/>
                   <path d="M70 322 a12 12 0 0 1 0 26" fill="#0a0e12"/>
                   <g fill="url(#gold)">
@@ -504,7 +504,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- CPU (center) -->
-                <g class="chip" data-name="Main processor" data-part="WDC W65C816S" data-role="8/16-bit CPU · 24-bit address bus · 16 MB space · fully 6502-compatible" data-url="http://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf" tabindex="0" role="button" aria-label="W65C816S CPU">
+                <g class="chip" data-name="Main processor" data-part="WDC W65C816S" data-role="8/16-bit CPU · 24-bit address bus · 16 MB space · fully 6502-compatible" data-url="https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf" tabindex="0" role="button" aria-label="W65C816S CPU">
                   <rect class="body" x="340" y="270" width="200" height="120" rx="6" fill="url(#ic)" stroke="#6b7681" stroke-width="1.8"/>
                   <path d="M340 302 a12 12 0 0 1 0 26" fill="#0a0e12"/>
                   <g fill="url(#gold)">
@@ -540,7 +540,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- CPLD (connected to CPU, SD, RP2040) -->
-                <g class="chip" data-name="Glue logic &amp; banking" data-part="Altera EPM570T100C5N" data-role="MAX II CPLD · 570 LEs · address decode, ROM banking, single-step NMI" data-url="https://www.alldatasheet.com/datasheetpdf/view/116401/ALTERA/EPM570.html" tabindex="0" role="button" aria-label="EPM570 CPLD">
+                <g class="chip" data-name="Glue logic &amp; banking" data-part="Altera EPM570T100C5N" data-role="MAX II CPLD · 570 LEs · address decode, ROM banking, single-step NMI" data-url="https://docs.altera.com/v/u/docs/655094/max-ii-device-handbook" tabindex="0" role="button" aria-label="EPM570 CPLD">
                   <rect class="body" x="250" y="440" width="140" height="110" rx="6" fill="url(#ic)" stroke="#6b7681" stroke-width="1.8"/>
                   <g fill="url(#gold)">
                     <rect x="260" y="435" width="7" height="7"/><rect x="278" y="435" width="7" height="7"/><rect x="296" y="435" width="7" height="7"/><rect x="314" y="435" width="7" height="7"/><rect x="332" y="435" width="7" height="7"/><rect x="350" y="435" width="7" height="7"/><rect x="368" y="435" width="7" height="7"/>
@@ -555,7 +555,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
                 </g>
 
                 <!-- SD card slot (realistic) -->
-                <g class="chip" data-name="SD card storage" data-part="SD socket · FAT16 via SD-DOS" data-role="Directories, paths and .PGZ program loading" data-url="docs.html?file=./docs/SD-DOS.md" tabindex="0" role="button" aria-label="SD card slot">
+                <g class="chip" data-name="SD card storage" data-part="SD socket · FAT16 via SD-DOS" data-role="Directories, paths and .PGZ program loading" data-url="docs.html?file=./docs/SD-DOS%20User%20and%20API%20Guide.md" tabindex="0" role="button" aria-label="SD card slot">
                   <!-- Slot body with chamfered corner -->
                   <path class="body" d="M430 450 H590 L610 470 V540 H430 Z" fill="#1a2026" stroke="#7c8791" stroke-width="1.8"/>
                   <!-- Opening -->
@@ -611,13 +611,13 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
           <div class="spec"><dt>CPU</dt><dd>WDC W65C816S<small>8/16-bit · 24-bit address bus · 16 MB space</small></dd></div>
           <div class="spec"><dt>Clock</dt><dd>8 MHz maximum<small>Scalable to 1 Hz · single-step via CPLD NMI</small></dd></div>
           <div class="spec"><dt>SRAM</dt><dd>2 MB · $000000–$1FFFFF<small>Alliance AS6C4008 · 55 ns · 3.3 V</small></dd></div>
-          <div class="spec"><dt>Flash</dt><dd>512 KB · $200000–$27FFFF<small>SST39VF040 · eight 64 KB banks</small></dd></div>
+          <div class="spec"><dt>Flash</dt><dd>512 KB · $200000–$27FFFF<small>SST39VF040 · system, 16 KB Math &amp; language ROMs</small></dd></div>
           <div class="spec"><dt>Storage</dt><dd>FAT16 on SD card<small>SD-DOS · directories · .PGZ loading</small></dd></div>
           <div class="spec"><dt>I/O</dt><dd>XR68M752 DUART · W65C22 VIA<small>MCP2200 USB bridge · SC18IM704 UART→I²C</small></dd></div>
           <div class="spec"><dt>Timing</dt><dd>DS3231M I²C RTC<small>±5 ppm TCXO · battery backup</small></dd></div>
           <div class="spec"><dt>Logic</dt><dd>Altera MAX II EPM570T100C5<small>570 LEs · decode, banking, single-step</small></dd></div>
           <div class="spec"><dt>ROMs</dt><dd>BASIC · Assembler · Forth + Math<small>PL/65 · Pascal — SHA-256 byte-exact</small></dd></div>
-          <div class="spec"><dt>Proof</dt><dd>281 regression tests<small>Python system simulator · parallel runs</small></dd></div>
+          <div class="spec"><dt>Proof</dt><dd>301 regression tests<small>Python system simulator · parallel runs</small></dd></div>
         </dl>
       </div>
     </div>
@@ -667,7 +667,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
              afterthought. Everything is documented, and the whole system is
              verified by hundreds of automated regression tests running against the actual simulated HW and software images in a simulator.</p>
           <p>It is an educational platform in the oldest sense: a complete, working computer that one
-             person can read, modify, and change, all the way down to the silocon and the operating system.</p>
+             person can read, modify, and change, all the way down to the silicon and the operating system.</p>
         </div>
         <aside class="mot-side">
           <div class="pill rv"><b>Legible by design</b><p>Every layer — monitor, SD-DOS, editor, CPLD — is source you can read in an afternoon, not a black box.</p></div>
@@ -687,7 +687,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       <div class="hl-grid">
         <a class="hl rv" href="technical.html#overview" style="--c:var(--phos)"><b>SYSTEM</b><h3>Monitor &amp; SD-DOS</h3><p>The original monitor behaviour, preserved — plus a FAT16 filesystem with directories and .PGZ program loading.</p><em>Technical page →</em></a>
         <a class="hl rv" href="technical.html#overview" style="--c:var(--violet)"><b>LANGUAGES</b><h3>All vintage Languages</h3><p>BASIC, Assembler, Forth + Math Pack, PL/65 and Pascal, parity-verified, and re-linked for the new monitor.</p><em>Technical page →</em></a>
-        <a class="hl rv" href="technical.html#overview" style="--c:var(--blue)"><b>TOOLCHAIN</b><h3>Calypsi C and Fortran</h3><p>Calypsi 65816 C with a full runtime, twelve Linux-like utilities, and a self-hosted Fortran compiler written in C and compiled.</p><em>Technical page →</em></a>
+        <a class="hl rv" href="technical.html#overview" style="--c:var(--blue)"><b>TOOLCHAIN</b><h3>Calypsi C and Fortran</h3><p>Calypsi 65816 C, a 16 KB Shared Math ROM, twelve Unix-like utilities, and a self-hosted Fortran 77 compiler.</p><em>Technical page →</em></a>
         <a class="hl rv" href="technical.html#hardware" style="--c:var(--amber)"><b>HARDWARE</b><h3>Co-processors</h3><p>Teensy 4.1 NE and Adafruit RP2040 are powerful co-processors that provide modern capabilities and applications.</p><em>Datasheets →</em></a>
       </div>
     </div>
@@ -853,7 +853,7 @@ resetCap();
 /* ── ticker ── */
 var TICK=[["CPU","WDC 65C816"],["CLOCK","8 MHz → 1 Hz"],["SRAM","2 MB"],["FLASH","512 KB"],
   ["FILESYSTEM","FAT16 SD-DOS"],["ORIGINAL LANGUAGES","BASIC · ASM · FORTH · PL/65 · PASCAL"],
-  ["UTILITIES","LINUX STYLE"],["TESTS","281 REGRESSION"],["CPLD","EPM570T100C5"],
+  ["UTILITIES","LINUX STYLE"],["MATH ROM","16 KB IEEE-754 FP &amp; TRIG"],["TESTS","301 REGRESSION"],["CPLD","EPM570T100C5"],
   ["RTC","DS3231M ±5 ppm"],["PROGRAMMING","ASSEMBLER · FORTRAN · C"], ["EDITOR","NANO-STYLE"]];
 (function(){var h="";for(var r=0;r<2;r++)for(var i=0;i<TICK.length;i++)h+="<span>"+TICK[i][0]+" <b>"+TICK[i][1]+"</b></span>";$("ticker").innerHTML=h;})();
 
