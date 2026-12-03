@@ -730,66 +730,8 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
 "use strict";
 var $=function(id){return document.getElementById(id);};
 
-/* ── image discovery: explicit paths, then directory listing ── */
-var EXPLICIT=[
-  "Gemini_Generated_Image_m44nmam44nmam44n%20(1).jpeg",
-  "Gemini_Generated_Image_m44nmam44nmam44n (1).jpeg",
-  "Gemini_Generated_Image_m44nmam44nmam44n.jpeg",
-  "assets/img/hero.jpeg","assets/hero.jpeg","assets/hero.jpg","assets/hero.png"
-];
-function probe(url){
-  return new Promise(function(res){
-    var im=new Image();
-    im.onload=function(){res(im.naturalWidth>1?url:null);};
-    im.onerror=function(){res(null);};
-    im.src=url;
-  });
-}
-function listing(dir){
-  return fetch(dir).then(function(r){
-    if(!r.ok) return [];
-    return r.text().then(function(html){
-      var d=new DOMParser().parseFromString(html,"text/html");
-      var out=[];
-      d.querySelectorAll("a[href]").forEach(function(a){
-        var h=a.getAttribute("href");
-        if(!h||h.charAt(0)==="/"||h.indexOf("../")===0||h.charAt(0)==="?") return;
-        if(/\.(jpe?g|png|webp|avif)$/i.test(h)) out.push(dir+h);
-      });
-      out.sort(function(a,b){
-        var s=function(u){return /hero|gemini|board|aim|neo|system/i.test(u)?0:1;};
-        return s(a)-s(b);
-      });
-      return out;
-    });
-  }).catch(function(){return [];});
-}
-function findPhoto(){
-  var i=0;
-  function nextExplicit(){
-    if(i>=EXPLICIT.length) return nextDirs();
-    return probe(EXPLICIT[i++]).then(function(u){return u||nextExplicit();});
-  }
-  function nextDirs(){
-    var dirs=["./","./assets/","./assets/img/"],k=0;
-    function nextDir(){
-      if(k>=dirs.length) return Promise.resolve(null);
-      return listing(dirs[k++]).then(function(list){
-        var j=0;
-        function nextFile(){
-          if(j>=list.length) return nextDir();
-          return probe(list[j++]).then(function(u){return u||nextFile();});
-        }
-        return nextFile();
-      });
-    }
-    return nextDir();
-  }
-  return nextExplicit();
-}
-
-var heroImg=$("heroImg"),heroFb=$("heroFb"),plateImg=$("plateImg"),
-    tabPhoto=$("tabPhoto"),tabBoard=$("tabBoard"),
+/* ── machine rendering photo (decoupled from hero background) ── */
+var plateImg=$("plateImg"),tabPhoto=$("tabPhoto"),tabBoard=$("tabBoard"),
     photoPane=$("photoPane"),boardPane=$("boardPane"),
     zoomBtn=$("zoomBtn"),lbImg=$("lbImg"),photoURL=null;
 
@@ -805,15 +747,19 @@ function showPane(which){
 tabPhoto.addEventListener("click",function(){showPane("photo");});
 tabBoard.addEventListener("click",function(){showPane("board");});
 
-findPhoto().then(function(url){
-  if(!url) return;
-  photoURL=url;
-  heroImg.src=url; heroImg.style.display="block"; heroFb.style.display="none";
-  plateImg.src=url; lbImg.src=url;
-  tabPhoto.hidden=false;
-  zoomBtn.disabled=false;
-  showPane("photo");
-});
+(function(){
+  var url="assets/img/hero-board.jpg";
+  var im=new Image();
+  im.onload=function(){
+    if(im.naturalWidth<=1) return;
+    photoURL=url;
+    plateImg.src=url;
+    lbImg.src=url;
+    tabPhoto.hidden=false;
+    zoomBtn.disabled=false;
+  };
+  im.src=url;
+})();
 
 /* ── board map inspection ── */
 var capTitle=$("capTitle"),capMeta=$("capMeta"),capLink=$("capLink");
