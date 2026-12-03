@@ -33,7 +33,17 @@ static void op_lda_imm(Num32Ctx *c, uint16_t v) { em8(c, 0xA9); em16(c, v); }
 static void op_lda_dp(Num32Ctx *c, uint8_t dp)  { em8(c, 0xA5); em8(c, dp); }
 static void op_sta_dp(Num32Ctx *c, uint8_t dp)  { em8(c, 0x85); em8(c, dp); }
 static void op_stz_dp(Num32Ctx *c, uint8_t dp)  { em8(c, 0x64); em8(c, dp); }
+static void em24(Num32Ctx *c, uint32_t v) {
+    em8(c, (uint8_t)(v & 0xFFu));
+    em8(c, (uint8_t)((v >> 8) & 0xFFu));
+    em8(c, (uint8_t)((v >> 16) & 0xFFu));
+}
 static void op_jsr(Num32Ctx *c, uint16_t addr)  { em8(c, 0x20); em16(c, addr); }
+static void op_jsl(Num32Ctx *c, uint32_t vec)   { em8(c, 0x22); em24(c, vec); }
+static void op_call_math(Num32Ctx *c, uint16_t local_addr, uint32_t rom_vec) {
+    if (c->rt->use_math_rom) op_jsl(c, rom_vec);
+    else op_jsr(c, local_addr);
+}
 static void op_jmp(Num32Ctx *c, uint16_t addr)  { em8(c, 0x4C); em16(c, addr); }
 static void op_rts(Num32Ctx *c)                 { em8(c, 0x60); }
 static uint16_t br_begin(Num32Ctx *c, uint8_t op) {
@@ -273,7 +283,7 @@ static void emit_int32_io(Num32Ctx *c) {
     op_lda_dp(c, DP_A32_HI);
     p1 = br_begin(c, 0x10);
     op_lda_imm(c, 1); op_sta_dp(c, DP_NEG);
-    op_jsr(c, c->rt->rt_neg32_a);
+    op_call_math(c, c->rt->rt_neg32_a, MATH_ROM_VEC_NEG32);
     br_end(c, p1);
 
     /* Extract decimal digits (reversed) into str_tmp_addr, count in DP_FBUF_LEN */
@@ -281,7 +291,7 @@ static void emit_int32_io(Num32Ctx *c) {
     p_loop = pc_now(c);
     op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO);
     op_stz_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_divmod32);
+    op_call_math(c, c->rt->rt_divmod32, MATH_ROM_VEC_DIVMOD);
     op_lda_dp(c, DP_R32_LO);
     em8(c, 0x18); em8(c, 0x69); em16(c, 0x0030); /* +'0' */
     em8(c, 0xA4); em8(c, DP_FBUF_LEN);      /* LDY len */
@@ -377,7 +387,7 @@ static void emit_int32_io(Num32Ctx *c) {
     op_sta_dp(c, DP_T1);
     op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO);
     op_stz_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_mul32);
+    op_call_math(c, c->rt->rt_mul32, MATH_ROM_VEC_MUL32);
     em8(c, 0x18);
     op_lda_dp(c, DP_A32_LO); em8(c, 0x65); em8(c, DP_T1); op_sta_dp(c, DP_A32_LO);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x69); em16(c, 0);    op_sta_dp(c, DP_A32_HI);
@@ -387,7 +397,7 @@ static void emit_int32_io(Num32Ctx *c) {
     br_end(c, p1); br_end(c, p4);
     op_lda_dp(c, DP_NEG);
     p1 = br_begin(c, 0xF0);
-    op_jsr(c, c->rt->rt_neg32_a);
+    op_call_math(c, c->rt->rt_neg32_a, MATH_ROM_VEC_NEG32);
     br_end(c, p1);
     op_rts(c);
 
@@ -414,7 +424,7 @@ static void emit_int32_io(Num32Ctx *c) {
     op_sta_dp(c, DP_T1);
     op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO);
     op_stz_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_mul32);
+    op_call_math(c, c->rt->rt_mul32, MATH_ROM_VEC_MUL32);
     em8(c, 0x18);
     op_lda_dp(c, DP_A32_LO); em8(c, 0x65); em8(c, DP_T1); op_sta_dp(c, DP_A32_LO);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x69); em16(c, 0);    op_sta_dp(c, DP_A32_HI);
@@ -422,7 +432,7 @@ static void emit_int32_io(Num32Ctx *c) {
     br_end(c, p1);
     op_lda_dp(c, DP_NEG);
     p1 = br_begin(c, 0xF0);
-    op_jsr(c, c->rt->rt_neg32_a);
+    op_call_math(c, c->rt->rt_neg32_a, MATH_ROM_VEC_NEG32);
     br_end(c, p1);
     op_rts(c);
 }
@@ -569,6 +579,18 @@ static void emit_f32_conv_cmp(Num32Ctx *c) {
  * ========================================================================= */
 static void emit_f32_addsub(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3, j_ret_a, j_sub, j_norm_done, j_pack;
+
+    if (c->rt->rt_fadd != 0 && c->rt->rt_fsub != 0) {
+        return;
+    }
+    if (c->rt->rt_fadd != 0 && c->rt->rt_fsub == 0) {
+        c->rt->rt_fsub = pc_now(c);
+        op_lda_dp(c, DP_B32_HI);
+        em8(c, 0x49); em16(c, 0x8000);
+        op_sta_dp(c, DP_B32_HI);
+        op_jmp(c, c->rt->rt_fadd);
+        return;
+    }
 
     c->rt->rt_fsub = pc_now(c);
     op_lda_dp(c, DP_B32_HI);
@@ -726,6 +748,7 @@ static void emit_f32_muldiv(Num32Ctx *c) {
     uint16_t p_loop, p1, p2;
 
     /* ---- rt_fmul: IEEE-754 A32 * B32 -> A32 (preserves C32, D32, DP_NEG) ---- */
+    if (c->rt->rt_fmul == 0) {
     c->rt->rt_fmul = pc_now(c);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x7FFF); em8(c, 0x05); em8(c, DP_A32_LO);
     p1 = br_begin(c, 0xD0);
@@ -822,7 +845,10 @@ static void emit_f32_muldiv(Num32Ctx *c) {
     op_stz_dp(c, DP_A32_LO); op_stz_dp(c, DP_A32_HI);
     op_rts(c);
 
+    }
+
     /* ---- rt_fdiv: IEEE-754 A32 / B32 -> A32 (preserves C32, D32, DP_NEG) ---- */
+    if (c->rt->rt_fdiv == 0) {
     c->rt->rt_fdiv = pc_now(c);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x45); em8(c, DP_B32_HI);
     em8(c, 0x29); em16(c, 0x8000); op_sta_dp(c, DP_FSGN);
@@ -923,6 +949,7 @@ static void emit_f32_muldiv(Num32Ctx *c) {
     br_end(c, p1); br_end(c, p2);
     op_stz_dp(c, DP_A32_LO); op_stz_dp(c, DP_A32_HI);
     op_rts(c);
+    }
 }
 
 /* =========================================================================
@@ -932,6 +959,7 @@ static void emit_f32_sqrt_pow(Num32Ctx *c) {
     uint16_t p_loop, p1, p2;
 
     /* ---- rt_fsqrt: SQRT(A32) -> A32 (5 Newton-Raphson iterations) ---- */
+    if (c->rt->rt_fsqrt == 0) {
     c->rt->rt_fsqrt = pc_now(c);
     op_lda_dp(c, DP_A32_HI);
     p1 = br_begin(c, 0x10);                 /* BPL non_neg */
@@ -967,6 +995,8 @@ static void emit_f32_sqrt_pow(Num32Ctx *c) {
     em8(c, 0xC6); em8(c, DP_NEG);
     br_back(c, 0xD0, p_loop);
     op_rts(c);
+
+    }
 
     /* ---- rt_fpow_i: IEEE-754 A32 ** (signed int32 B32) -> A32 ---- */
     c->rt->rt_fpow_i = pc_now(c);
@@ -1037,15 +1067,15 @@ static void emit_f32_print(Num32Ctx *c) {
     p1 = br_begin(c, 0xF0);
     p_loop = pc_now(c);
     op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI); /* 10.0f */
-    op_jsr(c, c->rt->rt_fmul);
+    op_call_math(c, c->rt->rt_fmul, MATH_ROM_VEC_FMUL);
     em8(c, 0xC6); em8(c, DP_C32_LO);
     br_back(c, 0xD0, p_loop);
     br_end(c, p1);
 
     /* Round (+0.5f) and convert to 32-bit int */
     op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x3F00); op_sta_dp(c, DP_B32_HI); /* 0.5f */
-    op_jsr(c, c->rt->rt_fadd);
-    op_jsr(c, c->rt->rt_f32_to_i32);
+    op_call_math(c, c->rt->rt_fadd, MATH_ROM_VEC_FADD);
+    op_call_math(c, c->rt->rt_f32_to_i32, MATH_ROM_VEC_F2I);
 
     /* If scaled value == 0, suppress '-' sign */
     op_lda_dp(c, DP_A32_LO); em8(c, 0x05); em8(c, DP_A32_HI);
@@ -1059,7 +1089,7 @@ static void emit_f32_print(Num32Ctx *c) {
     p1 = br_begin(c, 0xF0);
     p_loop = pc_now(c);
     op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO); op_stz_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_divmod32);
+    op_call_math(c, c->rt->rt_divmod32, MATH_ROM_VEC_DIVMOD);
     op_lda_dp(c, DP_R32_LO); em8(c, 0x18); em8(c, 0x69); em16(c, 0x0030);
     em8(c, 0xA4); em8(c, DP_FBUF_LEN);
     em8(c, 0xE2); em8(c, 0x20);
@@ -1081,7 +1111,7 @@ static void emit_f32_print(Num32Ctx *c) {
     /* Integer part digits (at least 1 digit) */
     p_loop = pc_now(c);
     op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO); op_stz_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_divmod32);
+    op_call_math(c, c->rt->rt_divmod32, MATH_ROM_VEC_DIVMOD);
     op_lda_dp(c, DP_R32_LO); em8(c, 0x18); em8(c, 0x69); em16(c, 0x0030);
     em8(c, 0xA4); em8(c, DP_FBUF_LEN);
     em8(c, 0xE2); em8(c, 0x20);
@@ -1153,14 +1183,14 @@ static void emit_f32_print(Num32Ctx *c) {
         op_lda_dp(c, DP_A32_LO); em8(c, 0x48);
         op_lda_dp(c, DP_A32_HI); em8(c, 0x48);
         op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x3F80); op_sta_dp(c, DP_B32_HI);
-        op_jsr(c, c->rt->rt_fcmp);
+        op_call_math(c, c->rt->rt_fcmp, MATH_ROM_VEC_FCMP);
         em8(c, 0xAA);                       /* TAX (preserve cmp result) */
         em8(c, 0x68); op_sta_dp(c, DP_A32_HI);
         em8(c, 0x68); op_sta_dp(c, DP_A32_LO);
         em8(c, 0x8A);                       /* TXA */
         b_done_hi = br_begin(c, 0x30);      /* BMI < 1.0f */
         op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI); /* 10.0f */
-        op_jsr(c, c->rt->rt_fdiv);
+        op_call_math(c, c->rt->rt_fdiv, MATH_ROM_VEC_FDIV);
         em8(c, 0xE6); em8(c, DP_FEXP_DEC);
         br_back(c, 0x80, p_norm_hi);
         br_end(c, b_done_hi);
@@ -1171,14 +1201,14 @@ static void emit_f32_print(Num32Ctx *c) {
         op_lda_dp(c, DP_A32_HI); em8(c, 0x48);
         op_lda_imm(c, 0xCCCD); op_sta_dp(c, DP_B32_LO);
         op_lda_imm(c, 0x3DCC); op_sta_dp(c, DP_B32_HI);
-        op_jsr(c, c->rt->rt_fcmp);
+        op_call_math(c, c->rt->rt_fcmp, MATH_ROM_VEC_FCMP);
         em8(c, 0xAA);
         em8(c, 0x68); op_sta_dp(c, DP_A32_HI);
         em8(c, 0x68); op_sta_dp(c, DP_A32_LO);
         em8(c, 0x8A);
         b_done_lo = br_begin(c, 0x10);      /* BPL >= 0.1f */
         op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI); /* 10.0f */
-        op_jsr(c, c->rt->rt_fmul);
+        op_call_math(c, c->rt->rt_fmul, MATH_ROM_VEC_FMUL);
         em8(c, 0xC6); em8(c, DP_FEXP_DEC);
         br_back(c, 0x80, p_norm_lo);
         br_end(c, b_done_lo);
@@ -1188,14 +1218,14 @@ static void emit_f32_print(Num32Ctx *c) {
         p1 = br_begin(c, 0xF0);
         p_loop = pc_now(c);
         op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI);
-        op_jsr(c, c->rt->rt_fmul);
+        op_call_math(c, c->rt->rt_fmul, MATH_ROM_VEC_FMUL);
         em8(c, 0xC6); em8(c, DP_C32_LO);
         br_back(c, 0xD0, p_loop);
         br_end(c, p1);
 
         op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x3F00); op_sta_dp(c, DP_B32_HI); /* 0.5f */
-        op_jsr(c, c->rt->rt_fadd);
-        op_jsr(c, c->rt->rt_f32_to_i32);
+        op_call_math(c, c->rt->rt_fadd, MATH_ROM_VEC_FADD);
+        op_call_math(c, c->rt->rt_f32_to_i32, MATH_ROM_VEC_F2I);
 
         p2 = jmp_begin(c);
         jmp_end(c, j_zero);
@@ -1210,7 +1240,7 @@ static void emit_f32_print(Num32Ctx *c) {
         p1 = br_begin(c, 0xF0);
         p_loop = pc_now(c);
         op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO); op_stz_dp(c, DP_B32_HI);
-        op_jsr(c, c->rt->rt_divmod32);
+        op_call_math(c, c->rt->rt_divmod32, MATH_ROM_VEC_DIVMOD);
         op_lda_dp(c, DP_R32_LO); em8(c, 0x18); em8(c, 0x69); em16(c, 0x0030);
         em8(c, 0xA4); em8(c, DP_FBUF_LEN);
         em8(c, 0xE2); em8(c, 0x20);
@@ -1399,7 +1429,7 @@ static void emit_f32_read(Num32Ctx *c) {
     {
         uint16_t b_cap = br_begin(c, 0xB0);
         op_lda_imm(c, 10); op_sta_dp(c, DP_B32_LO); op_stz_dp(c, DP_B32_HI);
-        op_jsr(c, c->rt->rt_mul32);
+        op_call_math(c, c->rt->rt_mul32, MATH_ROM_VEC_MUL32);
         em8(c, 0x18);
         op_lda_dp(c, DP_A32_LO); em8(c, 0x65); em8(c, DP_T1); op_sta_dp(c, DP_A32_LO);
         op_lda_dp(c, DP_A32_HI); em8(c, 0x69); em16(c, 0);    op_sta_dp(c, DP_A32_HI);
@@ -1423,7 +1453,7 @@ static void emit_f32_read(Num32Ctx *c) {
             br_end(c, b_sk);
         }
     }
-    br_back(c, 0x80, p_loop);
+    op_jmp(c, p_loop);
     br_end(c, p1); br_end(c, p3); br_end(c, p4);
     {
         uint16_t j_no_exp = jmp_begin(c);
@@ -1484,14 +1514,14 @@ static void emit_f32_read(Num32Ctx *c) {
     op_sta_dp(c, DP_T2);
 
     /* Convert mantissa int32 -> float32, scale by 10^T2 */
-    op_jsr(c, c->rt->rt_i32_to_f32);
+    op_call_math(c, c->rt->rt_i32_to_f32, MATH_ROM_VEC_I2F);
     op_lda_dp(c, DP_T2);
     p1 = br_begin(c, 0xF0);                 /* exp == 0 */
     p2 = br_begin(c, 0x30);                 /* exp < 0 */
     /* exp > 0: multiply by 10.0 */
     p_loop = pc_now(c);
     op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_fmul);
+    op_call_math(c, c->rt->rt_fmul, MATH_ROM_VEC_FMUL);
     em8(c, 0xC6); em8(c, DP_T2);
     br_back(c, 0xD0, p_loop);
     p3 = br_begin(c, 0x80);
@@ -1500,7 +1530,7 @@ static void emit_f32_read(Num32Ctx *c) {
     em8(c, 0x38); op_lda_imm(c, 0); em8(c, 0xE5); em8(c, DP_T2); op_sta_dp(c, DP_T2);
     p_loop = pc_now(c);
     op_stz_dp(c, DP_B32_LO); op_lda_imm(c, 0x4120); op_sta_dp(c, DP_B32_HI);
-    op_jsr(c, c->rt->rt_fdiv);
+    op_call_math(c, c->rt->rt_fdiv, MATH_ROM_VEC_FDIV);
     em8(c, 0xC6); em8(c, DP_T2);
     br_back(c, 0xD0, p_loop);
     br_end(c, p1); br_end(c, p3);
@@ -1692,7 +1722,8 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     rt_round_i32 = 0; rt_trig_reduce = 0; rt_sin_poly = 0; rt_cos_poly = 0;
     (void)rt_round_i32; (void)rt_trig_reduce; (void)rt_sin_poly; (void)rt_cos_poly;
 
-    if (mask & (N32_F32_TRIG | N32_F32_EXP)) {
+    if (((mask & N32_F32_TRIG) && (c->rt->rt_fsin == 0 || c->rt->rt_fcos == 0)) ||
+        ((mask & N32_F32_EXP)  && c->rt->rt_fexp == 0)) {
     /* ---- Helper: rt_round_i32: round float A32 to nearest signed int32 in A32 ---- */
     rt_round_i32 = pc_now(c);
     load_b32_bits(c, 0x3F000000UL); /* +0.5f */
@@ -1706,6 +1737,7 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     }
 
     if (mask & N32_F32_TRIG) {
+    if (c->rt->rt_fsin == 0 || c->rt->rt_fcos == 0) {
     /* ---- Helper: rt_sin_poly: A32 = r in [-pi/4, pi/4] -> sin(r) in A32 ---- */
     rt_sin_poly = pc_now(c);
     push_a32(c); /* save r */
@@ -1793,17 +1825,23 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     br_end(c, p1);
     op_rts(c);
 
+    if (c->rt->rt_fsin == 0) {
     /* ---- rt_fsin: SIN(A32) -> A32 ---- */
     c->rt->rt_fsin = pc_now(c);
     op_stz_dp(c, DP_T0);
     op_jmp(c, rt_trig_reduce);
 
+    }
+    if (c->rt->rt_fcos == 0) {
     /* ---- rt_fcos: COS(A32) -> A32 ---- */
     c->rt->rt_fcos = pc_now(c);
     op_lda_imm(c, 1u);
     op_sta_dp(c, DP_T0);
     op_jmp(c, rt_trig_reduce);
 
+    }
+    }
+    if (c->rt->rt_ftan == 0) {
     /* ---- rt_ftan: TAN(A32) -> A32 = SIN(x) / COS(x) ---- */
     c->rt->rt_ftan = pc_now(c);
     push_a32(c);                      /* [1,S] = x */
@@ -1816,10 +1854,11 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     pop_a32(c);                       /* A32 = sin(x) */
     op_pla16(c); op_pla16(c);         /* drop x */
     op_jmp(c, c->rt->rt_fdiv);
+    }
 
     }
 
-    if (mask & N32_F32_EXP) {
+    if ((mask & N32_F32_EXP) && c->rt->rt_fexp == 0) {
     /* ---- rt_fexp: EXP(A32) -> A32 ---- */
     c->rt->rt_fexp = pc_now(c);
     /* Clamp extreme inputs early so k = round(x * log2(e)) never overflows int16:
@@ -1914,6 +1953,7 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     }
 
     if (mask & N32_F32_LOG) {
+    if (c->rt->rt_flog == 0) {
     /* ---- rt_flog: LOG(A32) / ALOG(A32) -> A32 ---- */
     c->rt->rt_flog = pc_now(c);
     op_lda_dp(c, DP_A32_HI);
@@ -1999,6 +2039,7 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     op_stz_dp(c, DP_A32_HI);
     op_rts(c);
 
+    }
     /* ---- rt_flog10: LOG10(A32) / ALOG10(A32) -> A32 ---- */
     c->rt->rt_flog10 = pc_now(c);
     op_jsr(c, c->rt->rt_flog);
@@ -2008,6 +2049,7 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     }
 
     if (mask & N32_F32_ATAN) {
+    if (c->rt->rt_fatan == 0) {
     /* ---- rt_fatan: ATAN(A32) -> A32 ----
      * Flags word on stack: bit 15 = input negative, bit 0 = recip (|x| > 1), bit 1 = seg (z > tan(pi/12)) */
     c->rt->rt_fatan = pc_now(c);
@@ -2105,6 +2147,7 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     br_end(c, p1);
     op_rts(c);
 
+    }
     /* ---- rt_fatan2: ATAN2(Y=A32, X=B32) -> A32 ---- */
     c->rt->rt_fatan2 = pc_now(c);
     /* Check if X == 0.0 */
@@ -2156,7 +2199,20 @@ void cg_num32_emit_runtime(CompilerState *cs, CgNum32RT *rt) {
     uint16_t m = rt->used_mask;
     if (m == 0) return;
 
-    /* Expand transitive dependencies */
+    ctx.cs = cs;
+    ctx.rt = rt;
+
+    if (rt->use_math_rom) {
+        /* All 22 pure math/trig routines live in Bank $25 Math_ROM.raw */
+        m &= (uint16_t)(N32_INT_IO | N32_F32_PRINT | N32_F32_READ);
+        rt->used_mask = m;
+        if (m & N32_INT_IO)    emit_int32_io(&ctx);
+        if (m & N32_F32_PRINT) emit_f32_print(&ctx);
+        if (m & N32_F32_READ)  emit_f32_read(&ctx);
+        return;
+    }
+
+    /* Standalone / Math ROM build: expand transitive dependencies */
     if (m & (N32_F32_SQRT | N32_F32_TRIG | N32_F32_EXP | N32_F32_LOG |
              N32_F32_ATAN | N32_F32_PRINT | N32_F32_READ)) {
         m |= N32_F32_CORE;
@@ -2166,8 +2222,6 @@ void cg_num32_emit_runtime(CompilerState *cs, CgNum32RT *rt) {
     }
     rt->used_mask = m;
 
-    ctx.cs = cs;
-    ctx.rt = rt;
     if (m & N32_INT_MATH)  emit_int32_math(&ctx);
     if (m & N32_INT_IO)    emit_int32_io(&ctx);
     if (m & N32_F32_CORE) {

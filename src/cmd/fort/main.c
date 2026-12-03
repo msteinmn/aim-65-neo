@@ -9,7 +9,7 @@ static Lexer         g_lx;
 static char          g_default_out[FN_MAX_PATH];
 
 static void print_usage(void) {
-    printf("USAGE: FORT [-c|--check] [-v] <input.for> [output.pgz]\n");
+    printf("USAGE: FORT [-c|--check] [-v] [--standalone] <input.for> [output.pgz]\n");
     printf("AIM-65 NEO Fortran 77 Subset Compiler (FOR-NEO v1)\n");
 }
 
@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
     const char *out_path = NULL;
     int check_only = 0;
     int verbose = 0;
+    int standalone = 0;
     int i;
     FILE *fp;
 
@@ -52,6 +53,8 @@ int main(int argc, char **argv) {
             check_only = 1;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
             verbose = 1;
+        } else if (strcmp(argv[i], "--standalone") == 0) {
+            standalone = 1;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             print_usage();
             return 0;
@@ -85,6 +88,7 @@ int main(int argc, char **argv) {
     fn_init(&g_cs);
     g_cs.check_only = (uint8_t)check_only;
     g_cs.verbose = (uint8_t)verbose;
+    g_cs.standalone = (uint8_t)standalone;
     if (!check_only) cg_init(&g_cs);
     lex_init(&g_lx, fp, in_path);
 

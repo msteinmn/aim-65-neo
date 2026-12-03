@@ -14,6 +14,7 @@ OBJ_DIR := $(BLD_DIR)/obj
 LIB_DIR := $(BLD_DIR)/lib
 APP_DIR := $(BLD_DIR)/apps
 ROM_INC := $(BLD_DIR)/rom_syms.inc
+MATH_INC := $(BLD_DIR)/math_syms.inc
 
 LIB_OUT := $(LIB_DIR)/libaim65neo.a
 
@@ -25,7 +26,8 @@ ASM_SRCS := \
 	runtime/aim65-startup.s \
 	drivers/monitor_api.s \
 	drivers/sddos_api.s \
-	drivers/rtc_api.s
+	drivers/rtc_api.s \
+	drivers/math32_api.s
 
 C_SRCS := \
 	runtime/initial-stack.c \
@@ -51,6 +53,11 @@ $(ROM_INC): $(ROM_MAP) $(BSS_HDR)
 	python3 -c 'import sys; sys.path.insert(0, ".."); from aim65_neo_sim.listing_parser import load_sd_dos_symbols; syms = load_sd_dos_symbols(lst_path="../build/obj/AIM-65-SD-DOS.lst", map_path="../build/rom/aim65_neo.txt", bss_header_path="../include/SD-DOS-Variables.h"); open("../build/calypsi/rom_syms.h", "w").write("#ifndef FORT_ROM_SYMS_H\n#define FORT_ROM_SYMS_H\n#define FORT_SD_CMD_BUF    0x{:06X}UL\n#define FORT_SD_ACTIVE_FD  0x{:06X}UL\n#endif\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"])); open("../build/calypsi/rom_syms.inc", "w").write("SD_CMD_BUF: .equlab 0x{:06X}\nSD_ACTIVE_FD: .equlab 0x{:06X}\nSD_CUR_IN_SLOT: .equlab 0x{:06X}\nSD_IN_BUF: .equlab 0x{:06X}\nSD_IN2_BUF: .equlab 0x{:06X}\nSD_IN_IDX: .equlab 0x{:06X}\nFAT_IN_REM: .equlab 0x{:06X}\nSD_IN_LEN: .equlab 0x{:06X}\nSD_CUR_OUT_SLOT: .equlab 0x{:06X}\nSD_OUT_BUF: .equlab 0x{:06X}\nSD_OUT2_BUF: .equlab 0x{:06X}\nSD_OUT_IDX: .equlab 0x{:06X}\nSD_OUT_LEN: .equlab 0x{:06X}\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"], syms["SD_CUR_IN_SLOT"], syms["SD_IN_BUF"], syms["SD_IN2_BUF"], syms["SD_IN_IDX"], syms["FAT_IN_REM"], syms["SD_IN_LEN"], syms["SD_CUR_OUT_SLOT"], syms["SD_OUT_BUF"], syms["SD_OUT2_BUF"], syms["SD_OUT_IDX"], syms["SD_OUT_LEN"]))'
 
 $(OBJ_DIR)/drivers/sddos_api.o: $(ROM_INC)
+
+$(MATH_INC): ../tools/build_math_rom.c ../src/cmd/fort/cg_num32.c ../src/cmd/fort/cg_num32.h
+	$(MAKE) -C .. math-rom
+
+$(OBJ_DIR)/drivers/math32_api.o: $(MATH_INC)
 
 $(OBJ_DIR)/%.o: %.s
 	@mkdir -p $(dir $@)

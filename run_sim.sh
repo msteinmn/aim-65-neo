@@ -18,6 +18,7 @@ FORTH_MATH_ROM="${ROM_DIR}/Forth_ROM.raw"        # 12 KB: Forth ($B000-$CFFF) + 
 PL65_ROM="${ROM_DIR}/PL65_ROM.raw"               #  8 KB: PL/65 ($B000-$CFFF)
 PASCAL_16K_ROM="${ROM_DIR}/Pascal16K_ROM.raw"    # 16 KB: Pascal P2-P5 ($4000-$7FFF)
 PASCAL_P6_ROM="${ROM_DIR}/PascalP6_ROM.raw"      #  4 KB: Pascal P6 ($B000-$BFFF)
+PASCAL_P6_ROM="${ROM_DIR}/Math_ROM.raw"      #  4 KB: Pascal P6 ($B000-$BFFF)
 
 LISTING_FILE="${ROM_DIR}/aim65_neo.txt"
 SD_IMAGE="${SCRIPT_DIR}/build/os_sd.img"
@@ -62,6 +63,7 @@ MATHPACK_ROM="${ROM_DIR}/Mathpack_ROM.raw"       #  4 KB: Mathpack ($22D000-$22D
 PL65_ROM="${ROM_DIR}/PL65_ROM.raw"               #  8 KB: PL/65 ($23B000-$23CFFF)
 PASCAL_16K_ROM="${ROM_DIR}/Pascal16K_ROM.raw"    # 16 KB: Pascal P2-P5 ($244000-$247FFF)
 PASCAL_P6_ROM="${ROM_DIR}/PascalP6_ROM.raw"      #  4 KB: Pascal P6 ($24B000-$24BFFF)
+PASCAL_P6_ROM="${ROM_DIR}/Math_ROM.raw"      #  4 KB: Pascal P6 ($24B000-$24BFFF)
 
 POS_ARGS=(
     "${SDDOS_ROM}"   '$200000'

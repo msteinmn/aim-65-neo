@@ -194,7 +194,7 @@ def test_strip_binary_size_ordering(tmp_path: Path) -> None:
         f_src = tmp_path / f"{stem}.FOR"
         f_pgz = tmp_path / f"{stem}.PGZ"
         f_src.write_text(src, encoding="ascii")
-        res = subprocess.run([str(fort), str(f_src), str(f_pgz)], capture_output=True, text=True)
+        res = subprocess.run([str(fort), "--standalone", str(f_src), str(f_pgz)], capture_output=True, text=True)
         assert res.returncode == 0, res.stdout + res.stderr
         sizes[stem] = f_pgz.stat().st_size
 

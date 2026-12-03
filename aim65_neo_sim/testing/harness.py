@@ -15,7 +15,7 @@ from ..hal.neo import setup_neo
 from ..hal.neo.uart_xr68m752 import MemoryConsoleAdapter, XR68M752
 from ..memory import MemoryBus
 
-# Standard AIM-65 NEO Flash ROM layout ($200000 - $24FFFF)
+# Standard AIM-65 NEO Flash ROM layout ($200000 - $25FFFF)
 DEFAULT_NEO_ROMS: List[Tuple[str, int]] = [
     ("aim65_neo.raw", 0x200000),
     ("Bank20_Editor.raw", 0x205000),
@@ -29,6 +29,7 @@ DEFAULT_NEO_ROMS: List[Tuple[str, int]] = [
     ("PL65_ROM.raw", 0x23B000),
     ("Pascal16K_ROM.raw", 0x244000),
     ("PascalP6_ROM.raw", 0x24B000),
+    ("Math_ROM.raw", 0x250000),
 ]
 
 

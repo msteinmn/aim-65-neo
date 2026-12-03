@@ -164,7 +164,7 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos
+.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos
 
 PYTEST_XDIST := $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
 PYTEST_FLAGS := $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
@@ -175,7 +175,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo checksum calypsi cmd fort-host os-sd
+build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host os-sd
 
 # Verify Calypsi toolchain is available
 check-tools:
@@ -246,7 +246,41 @@ test-sddos: setup-deps build-all
 
 neo: dirs $(TARGET_STAMP)
 
-calypsi: neo check-tools
+MATH_ROM_BIN   := $(BLD_DIR)/build_math_rom
+MATH_ROM_RAW   := $(ROM_DIR)/Math_ROM.raw
+MATH_OPT_OBJ   := $(BLD_DIR)/obj/fp_opt.o
+MATH_TRANS_OBJ := $(BLD_DIR)/obj/fp_trans.o
+MATH_TRANS_TBL := $(SRC_DIR)/math_rom/trans_tbl.inc
+MATH_OPT_RAW   := $(ROM_DIR)/math_opt.raw
+MATH_SYM_INC   := $(BLD_DIR)/calypsi/math_syms.inc
+MATH_SYM_H     := $(BLD_DIR)/calypsi/math_syms.h
+
+$(MATH_ROM_BIN): tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c $(SRC_DIR)/cmd/fort/cg_num32.h $(SRC_DIR)/cmd/fort/forneo.h
+	@mkdir -p $(BLD_DIR)
+	$(CC) $(CFLAGS_HOST) -I$(SRC_DIR)/cmd/fort -o $@ tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c
+
+$(MATH_TRANS_TBL): tools/gen_trans_tables.py
+	python3 tools/gen_trans_tables.py $@
+
+$(MATH_OPT_OBJ): $(SRC_DIR)/math_rom/fp_opt.s $(SRC_DIR)/math_rom/qsqr_tbl.inc
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_LANG) -I$(SRC_DIR)/math_rom --list-file=$(@:.o=.lst) -o $@ $<
+
+$(MATH_TRANS_OBJ): $(SRC_DIR)/math_rom/fp_trans.s $(MATH_TRANS_TBL)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_LANG) -I$(SRC_DIR)/math_rom --list-file=$(@:.o=.lst) -o $@ $<
+
+$(MATH_OPT_RAW): $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) linker/math_opt.scm
+	@mkdir -p $(ROM_DIR)
+	$(LD) linker/math_opt.scm $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) -o $(ROM_DIR)/math_opt.bin --output-format=raw --no-tree-shaking --list-file=$(ROM_DIR)/math_opt.txt
+
+$(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H): $(MATH_ROM_BIN) $(MATH_OPT_RAW)
+	@mkdir -p $(ROM_DIR) $(BLD_DIR)/calypsi
+	$(MATH_ROM_BIN) --opt $(MATH_OPT_RAW) $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H)
+
+math-rom: dirs $(MATH_ROM_RAW)
+
+calypsi: neo math-rom check-tools
 	$(MAKE) -C calypsi
 
 cmd: calypsi
@@ -428,7 +462,7 @@ $(TARGET_STAMP): $(ALL_OBJS) $(LINKER_SCRIPT)
 	@touch $@
 	@ls -lh $(ROM_DIR)/*.raw
 
-checksum: $(TARGET_STAMP)
+checksum: $(TARGET_STAMP) $(MATH_ROM_RAW)
 	@cd $(ROM_DIR) && shasum -a 256 *.raw
 
 clean:

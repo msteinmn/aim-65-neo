@@ -5,7 +5,7 @@
 /* =========================================================================
  * FOR-NEO v1 65C816 Native 16-bit Code Generator (Bank $02 Standalone .PGZ)
  *
- * CPU Mode: Native 65C816 (E=0, M=0, X=0), DBR=$02, DP=$00:0200, SP=$00:0FFF
+ * CPU Mode: Native 65C816 (E=0, M=0, X=0), DBR=$02, DP=$00:1000, SP=$00:0FFF
  * Memory Map in Bank $02:
  *   $02:0000 .. $02:7FFF  Prologue + Runtime Stub + Compiled Code + Strings
  *   $02:8000 .. $02:FFFF  Static Unit Data (Dummy Ptr Tables + Locals + Arrays)
@@ -45,7 +45,7 @@ enum BaseRtId {
     RT_ID_OUT_BUF_END
 };
 
-/* Direct Page scratch offsets ($00:0200 + off) */
+/* Direct Page scratch offsets ($00:1000 + off) */
 #define DP_T0      0x00
 #define DP_T1      0x02
 #define DP_T2      0x04
@@ -376,7 +376,45 @@ static uint16_t n32_resolve_addr(uint8_t rt_id) {
     }
 }
 
+static void op_jmp(CompilerState *cs, uint16_t a)     { em8(cs, 0x4C); em16(cs, a); }
+static void op_jsl(CompilerState *cs, uint32_t a)     { em8(cs, 0x22); em24(cs, a); }
+
+static uint32_t n32_math_rom_vec(uint8_t rt_id) {
+    switch (rt_id) {
+        case N32_ID_NEG32_A:    return MATH_ROM_VEC_NEG32;
+        case N32_ID_MUL32:      return MATH_ROM_VEC_MUL32;
+        case N32_ID_DIVMOD32:   return MATH_ROM_VEC_DIVMOD;
+        case N32_ID_POW32:      return MATH_ROM_VEC_POW32;
+        case N32_ID_CMP32:      return MATH_ROM_VEC_CMP32;
+        case N32_ID_I32_TO_F32: return MATH_ROM_VEC_I2F;
+        case N32_ID_F32_TO_I32: return MATH_ROM_VEC_F2I;
+        case N32_ID_FADD:       return MATH_ROM_VEC_FADD;
+        case N32_ID_FSUB:       return MATH_ROM_VEC_FSUB;
+        case N32_ID_FMUL:       return MATH_ROM_VEC_FMUL;
+        case N32_ID_FDIV:       return MATH_ROM_VEC_FDIV;
+        case N32_ID_FCMP:       return MATH_ROM_VEC_FCMP;
+        case N32_ID_FSQRT:      return MATH_ROM_VEC_FSQRT;
+        case N32_ID_FPOW_I:     return MATH_ROM_VEC_FPOW_I;
+        case N32_ID_FSIN:       return MATH_ROM_VEC_FSIN;
+        case N32_ID_FCOS:       return MATH_ROM_VEC_FCOS;
+        case N32_ID_FTAN:       return MATH_ROM_VEC_FTAN;
+        case N32_ID_FEXP:       return MATH_ROM_VEC_FEXP;
+        case N32_ID_FLOG:       return MATH_ROM_VEC_FLOG;
+        case N32_ID_FLOG10:     return MATH_ROM_VEC_FLOG10;
+        case N32_ID_FATAN:      return MATH_ROM_VEC_FATAN;
+        case N32_ID_FATAN2:     return MATH_ROM_VEC_FATAN2;
+        default:                return 0UL;
+    }
+}
+
 static void op_jsr_n32(CompilerState *cs, uint8_t rt_id) {
+    if (!cs->standalone) {
+        uint32_t rom_vec = n32_math_rom_vec(rt_id);
+        if (rom_vec != 0UL) {
+            op_jsl(cs, rom_vec);
+            return;
+        }
+    }
     g_cg.num32.used_mask |= n32_need_bit(rt_id);
     if (g_cg.n32_fixup_count >= CG_MAX_N32_FIXUPS) {
         fn_error(cs, DIAG_LIMIT, 0, "Too many 32-bit runtime calls (> %u)", CG_MAX_N32_FIXUPS);
@@ -388,8 +426,6 @@ static void op_jsr_n32(CompilerState *cs, uint8_t rt_id) {
     g_cg.n32_fixup_count++;
     em16(cs, 0x0000);
 }
-static void op_jmp(CompilerState *cs, uint16_t a)     { em8(cs, 0x4C); em16(cs, a); }
-static void op_jsl(CompilerState *cs, uint32_t a)     { em8(cs, 0x22); em24(cs, a); }
 
 /* Call an SD-DOS ROM jump vector while preserving X, Y, A (low byte), and Carry,
  * and restoring the Fortran runtime's DBR (=PBR=$02), DPR (=$0200), and REP #$30. */
@@ -402,8 +438,8 @@ static void op_jsl_sddos(CompilerState *cs, uint32_t vec) {
     em8(cs, 0x48);                      /* PHA (save read byte in A) */
     em8(cs, 0x4B);                      /* PHK */
     em8(cs, 0xAB);                      /* PLB (restore DBR = PBR) */
-    op_lda_imm(cs, 0x0200);
-    em8(cs, 0x5B);                      /* TCD (restore DPR = $0200) */
+    op_lda_imm(cs, MATH_ROM_DP_BASE);
+    em8(cs, 0x5B);                      /* TCD (restore DPR = $1000) */
     em8(cs, 0x68);                      /* PLA (restore A) */
     em8(cs, 0x28);                      /* PLP (restore Carry) */
     em8(cs, 0xC2); em8(cs, 0x30);       /* REP #$30 (preserves Carry!) */
@@ -439,7 +475,7 @@ static void cg_init_prologue(CompilerState *cs) {
     em8(cs, 0xBA);                      /* TSX (X = caller SP) */
     em8(cs, 0x7B); em8(cs, 0xA8);       /* TDC ; TAY (Y = caller DP) */
     op_lda_imm(cs, 0x0FFF); em8(cs, 0x1B); /* LDA #$0FFF ; TCS */
-    op_lda_imm(cs, 0x0200); em8(cs, 0x5B); /* LDA #$0200 ; TCD */
+    op_lda_imm(cs, MATH_ROM_DP_BASE); em8(cs, 0x5B); /* LDA #$1000 ; TCD */
     em8(cs, 0xE2); em8(cs, 0x20);       /* SEP #$20 */
     em8(cs, 0x8B);                      /* PHB (caller DBR) */
     em8(cs, 0xA9); em8(cs, 0x02);       /* LDA #$02 */
@@ -1512,6 +1548,7 @@ void cg_init(CompilerState *cs) {
     g_cg.num32.str_tmp_addr    = CG_STR_TMP;
     g_cg.num32.rt_print_spaces = 0;
     g_cg.num32.rt_line_getc    = 0;
+    g_cg.num32.use_math_rom    = (uint8_t)(!cs->standalone);
     /* Deferred to cg_finalize_and_write() for dead-runtime stripping */
 }
 

@@ -3,7 +3,33 @@
 
 #include "forneo.h"
 
-/* Direct Page scratch offsets for 32-bit INTEGER*4 & IEEE-754 REAL*4 ($00:0200 + off) */
+/* Shared Flash Math ROM ($25:0000) fixed JSL jump-table vectors */
+#define MATH_ROM_BASE        0x250000UL
+#define MATH_ROM_DP_BASE     0x1000u
+#define MATH_ROM_VEC_NEG32   0x250000UL
+#define MATH_ROM_VEC_MUL32   0x250004UL
+#define MATH_ROM_VEC_DIVMOD  0x250008UL
+#define MATH_ROM_VEC_POW32   0x25000CUL
+#define MATH_ROM_VEC_CMP32   0x250010UL
+#define MATH_ROM_VEC_I2F     0x250014UL
+#define MATH_ROM_VEC_F2I     0x250018UL
+#define MATH_ROM_VEC_FADD    0x25001CUL
+#define MATH_ROM_VEC_FSUB    0x250020UL
+#define MATH_ROM_VEC_FMUL    0x250024UL
+#define MATH_ROM_VEC_FDIV    0x250028UL
+#define MATH_ROM_VEC_FCMP    0x25002CUL
+#define MATH_ROM_VEC_FSQRT   0x250030UL
+#define MATH_ROM_VEC_FPOW_I  0x250034UL
+#define MATH_ROM_VEC_FSIN    0x250038UL
+#define MATH_ROM_VEC_FCOS    0x25003CUL
+#define MATH_ROM_VEC_FTAN    0x250040UL
+#define MATH_ROM_VEC_FEXP    0x250044UL
+#define MATH_ROM_VEC_FLOG    0x250048UL
+#define MATH_ROM_VEC_FLOG10  0x25004CUL
+#define MATH_ROM_VEC_FATAN   0x250050UL
+#define MATH_ROM_VEC_FATAN2  0x250054UL
+
+/* Direct Page scratch offsets for 32-bit INTEGER*4 & IEEE-754 REAL*4 ($00:1000 + off) */
 #define DP_A32_LO   0x20
 #define DP_A32_HI   0x22
 #define DP_B32_LO   0x24
@@ -88,6 +114,7 @@ typedef struct {
     uint16_t  rt_print_spaces;
     uint16_t  rt_line_getc;
     uint16_t  used_mask;
+    uint8_t   use_math_rom;
 
     /* Emitted 32-bit runtime entry points (16-bit Bank $02 offsets) */
     uint16_t  rt_neg32_a;

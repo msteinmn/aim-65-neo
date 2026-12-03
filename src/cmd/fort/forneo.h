@@ -450,6 +450,7 @@ typedef struct {
     uint8_t    allow_real_v1;
     uint8_t    check_only;
     uint8_t    verbose;
+    uint8_t    standalone;
 
     /* Statement buffer & tokens */
     char       stmt_buf[FN_LINE_BUF_SZ];
