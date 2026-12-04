@@ -1,3 +1,5 @@
+![AIM-65 NEO Rev A Board](web/assets/img/AIM-65_NEO_Intro.jpg)
+
 # AIM-65 NEO
 
 **AIM-65 NEO** is a modern reimagining of the classic Rockwell AIM-65 single-board computer, built specifically for **educators, students, and curious builders** who want to understand how a computer works from high-level languages all the way down to bus signals, timers, and memory banks.

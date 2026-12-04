@@ -33,3 +33,5 @@ __pycache__/
 .idea/
 *.swp
 *~
+Python/micropython/
+Python/build/

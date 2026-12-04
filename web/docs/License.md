@@ -1,6 +1,7 @@
 # AIM-65 NEO Non-Commercial Source-Available License
 
 Copyright (c) 2026 Martin Steinmann (AIM-65 NEO Project)
+martin@caliviaconsult.com
 
 ## 1. Grant of Rights
 
