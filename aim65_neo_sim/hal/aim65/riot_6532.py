@@ -42,8 +42,8 @@ KEYBOARD_MATRIX_COLS = [
     ['\x03', None, ':', '9', '7', '5', '3', '1'],
     # Col 5 (PA5): Shift, None, 0, 8, 6, 4, 2, F3
     ['\x10', None, '0', '8', '6', '4', '2', '\x13'],
-    # Col 6 (PA6): Shift, Del, +, K, H, F, S, F2
-    ['\x11', '\x7F', '+', 'K', 'H', 'F', 'S', '\x14'],
+    # Col 6 (PA6): Shift, Del, ; (shifted: +), K, H, F, S, F2
+    ['\x11', '\x7F', ';', 'K', 'H', 'F', 'S', '\x14'],
     # Col 7 (PA7): None, None, /, ,, N, V, X, F1
     [None, None, '/', ',', 'N', 'V', 'X', '\x15']
 ]
@@ -195,7 +195,7 @@ class R6532(HALDevice):
                 self._key_pressed_cycles += 1
 
                 # Release after debounce period (simulate key lift)
-                if self._key_pressed_cycles > 10:
+                if self._key_pressed_cycles > 60:
                     self._active_key = None
                     self._virtual_shift = False
 

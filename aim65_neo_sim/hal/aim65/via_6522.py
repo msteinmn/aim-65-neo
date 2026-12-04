@@ -159,7 +159,7 @@ class VIA6522(HALDevice):
         elif offset == OFFSET_IFR:
             val = self._regs[OFFSET_IFR] & 0x7F
             if self.force_handshakes:
-                mask = FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_TIMER2 | FLAG_SHIFT
+                mask = FLAG_CA1 | FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_TIMER2 | FLAG_SHIFT
                 if not self._t1_running:
                     mask |= FLAG_TIMER1
                 val |= mask
