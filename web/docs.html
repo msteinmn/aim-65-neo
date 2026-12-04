@@ -47,10 +47,43 @@
     }
     header .home-link:hover { text-decoration: underline; }
     header .source-link {
-      margin-left: auto; font-size: 13px; font-weight: 500; letter-spacing: 0.02em;
-      color: var(--text-muted); text-decoration: none;
+      font-size: 13px; font-weight: 500; letter-spacing: 0.02em;
+      color: var(--text-muted); text-decoration: none; white-space: nowrap;
     }
     header .source-link:hover { color: var(--accent); text-decoration: underline; }
+    .search-box { position: relative; margin-left: auto; width: 280px; max-width: 36vw; }
+    #doc-search {
+      width: 100%; height: 32px; padding: 0 26px 0 10px;
+      font-family: var(--font-exo); font-size: 13px; color: var(--text);
+      background: var(--sidebar-bg); border: 1px solid var(--border);
+      border-radius: 6px; outline: none;
+    }
+    #doc-search:focus { background: #fff; border-color: var(--accent); }
+    #search-clear {
+      position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+      border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 15px;
+    }
+    #search-results {
+      position: absolute; top: calc(100% + 6px); right: 0; width: 420px; max-width: 90vw;
+      max-height: 65vh; overflow-y: auto; background: #fff; border: 1px solid var(--border);
+      border-radius: 8px; box-shadow: 0 10px 28px rgba(31,35,40,.16); z-index: 100;
+    }
+    #search-results[hidden] { display: none; }
+    .sr-item {
+      display: block; width: 100%; text-align: left; border: 0; background: none;
+      padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #eaeef2; font-family: var(--font-exo);
+    }
+    .sr-item:last-child { border-bottom: 0; }
+    .sr-item:hover { background: var(--active-bg); }
+    .sr-title { font-size: 13px; font-weight: 700; color: var(--accent); }
+    .sr-sec { font-size: 12px; font-weight: 600; color: var(--text); margin-left: 6px; }
+    .sr-snip { font-size: 12px; color: var(--text-muted); margin-top: 2px; line-height: 1.4; }
+    .sr-item mark { background: #fff8c5; color: var(--text); padding: 0 2px; border-radius: 2px; }
+    .sr-msg { padding: 14px; font-size: 13px; color: var(--text-muted); text-align: center; }
+    .sr-meta { padding: 6px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); background: var(--sidebar-bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; }
+    .md-body mark.doc-hl { background: #fff8c5; color: inherit; border-radius: 2px; padding: 0 1px; }
+    .md-body mark.doc-hl.doc-hl-cur { background: #ffab70; outline: 2px solid #bc4c00; }
+    .sr-flash { background: #fff8c5 !important; transition: background 1.5s ease-out; border-radius: 4px; }
 
     /* ── Layout ─────────────────────────────────────────── */
     .layout { display: flex; flex: 1; overflow: hidden; }
@@ -196,6 +229,11 @@
   <header>
     <a href="index.html" class="home-link">← AIM-65 NEO Home</a>
     <h1>Documentation — AIM-65 NEO</h1>
+    <div class="search-box" id="search-box">
+      <input type="search" id="doc-search" placeholder="Search this document…" autocomplete="off" aria-label="Search documentation">
+      <button type="button" id="search-clear" aria-label="Clear search" hidden>×</button>
+      <div id="search-results" hidden></div>
+    </div>
     <a href="#" class="source-link" id="source-link">View Raw Markdown</a>
   </header>
 
@@ -502,10 +540,187 @@
       }
     }
 
+    // ── Document Content Search (Current Document Only) ────
+    function initSearch() {
+      const box = document.getElementById('search-box');
+      const input = document.getElementById('doc-search');
+      const clearBtn = document.getElementById('search-clear');
+      const panel = document.getElementById('search-results');
+      const content = document.getElementById('content');
+      if (!box || !input || !panel || !content) return;
+
+      let marks = [];
+      let curIdx = -1;
+      let mutating = false;
+
+      const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+      function clearHighlights() {
+        mutating = true;
+        content.querySelectorAll('mark.doc-hl').forEach(m => {
+          const p = m.parentNode;
+          if (!p) return;
+          p.replaceChild(document.createTextNode(m.textContent), m);
+          p.normalize();
+        });
+        mutating = false;
+        marks = [];
+        curIdx = -1;
+      }
+
+      function nearestHeading(el, body) {
+        let cur = el;
+        while (cur && cur !== body) {
+          let prev = cur.previousElementSibling;
+          while (prev) {
+            if (/^H[1-6]$/.test(prev.tagName)) return prev.textContent.trim();
+            prev = prev.previousElementSibling;
+          }
+          cur = cur.parentElement;
+        }
+        return '';
+      }
+
+      function jumpTo(idx) {
+        if (!marks.length) return;
+        idx = ((idx % marks.length) + marks.length) % marks.length;
+        if (curIdx >= 0 && marks[curIdx]) marks[curIdx].classList.remove('doc-hl-cur');
+        curIdx = idx;
+        const el = marks[curIdx];
+        el.classList.add('doc-hl-cur');
+        const top = el.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop - content.clientHeight * 0.3;
+        content.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+
+      function runSearch(openPanel) {
+        const raw = input.value.trim();
+        clearBtn.hidden = !input.value;
+        clearHighlights();
+
+        if (!raw) {
+          panel.hidden = true;
+          return;
+        }
+
+        const body = content.querySelector('.md-body');
+        if (!body || content.classList.contains('pdf-mode')) {
+          if (openPanel) {
+            panel.innerHTML = '<div class="sr-msg">Search is available for Markdown documents</div>';
+            panel.hidden = false;
+          }
+          return;
+        }
+
+        const re = new RegExp(escRe(raw), 'gi');
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        let n;
+        while ((n = walker.nextNode())) {
+          if (n.nodeValue && re.test(n.nodeValue)) {
+            re.lastIndex = 0;
+            textNodes.push(n);
+          }
+        }
+
+        mutating = true;
+        for (const tn of textNodes) {
+          const val = tn.nodeValue;
+          const frag = document.createDocumentFragment();
+          let last = 0, m;
+          re.lastIndex = 0;
+          while ((m = re.exec(val)) !== null) {
+            if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
+            const mark = document.createElement('mark');
+            mark.className = 'doc-hl';
+            mark.textContent = m[0];
+            frag.appendChild(mark);
+            marks.push(mark);
+            last = m.index + m[0].length;
+          }
+          if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
+          tn.parentNode.replaceChild(frag, tn);
+        }
+        mutating = false;
+
+        if (!marks.length) {
+          if (openPanel) {
+            panel.innerHTML = '<div class="sr-msg">No matches in this document for "' + esc(raw) + '"</div>';
+            panel.hidden = false;
+          } else {
+            panel.hidden = true;
+          }
+          return;
+        }
+
+        const hlRe = new RegExp('(' + escRe(raw) + ')', 'gi');
+        const itemsHtml = marks.map((mark, i) => {
+          const blk = mark.closest('h1,h2,h3,h4,h5,h6,p,li,td,th,pre,blockquote') || mark.parentElement;
+          const sec = /^H[1-6]$/.test(blk.tagName) ? blk.textContent.trim() : nearestHeading(blk, body);
+          const rawTxt = blk.textContent.replace(/\s+/g, ' ');
+          const r = document.createRange();
+          r.setStart(blk, 0);
+          r.setEndBefore(mark);
+          const pos = r.toString().replace(/\s+/g, ' ').length;
+          const start = Math.max(0, pos - 40);
+          const end = Math.min(rawTxt.length, pos + raw.length + 100);
+          const snip = (start > 0 ? '…' : '') + rawTxt.slice(start, end).trim() + (end < rawTxt.length ? '…' : '');
+          return '<button type="button" class="sr-item" data-i="' + i + '">' +
+            (sec ? '<div class="sr-title">' + esc(sec) + '</div>' : '') +
+            '<div class="sr-snip">' + esc(snip).replace(hlRe, '<mark>$1</mark>') + '</div>' +
+          '</button>';
+        }).join('');
+
+        panel.innerHTML =
+          '<div class="sr-meta">' + marks.length + (marks.length === 1 ? ' match' : ' matches') + ' in this document</div>' +
+          itemsHtml;
+        if (openPanel) panel.hidden = false;
+
+        panel.querySelectorAll('.sr-item').forEach((btn, i) => {
+          btn.addEventListener('click', () => {
+            panel.hidden = true;
+            jumpTo(i);
+          });
+        });
+      }
+
+      input.addEventListener('input', () => runSearch(true));
+      input.addEventListener('focus', () => {
+        if (!input.value.trim()) return;
+        if (marks.length) panel.hidden = false;
+        else runSearch(true);
+      });
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        clearBtn.hidden = true;
+        panel.hidden = true;
+        clearHighlights();
+        input.focus();
+      });
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          panel.hidden = true;
+        } else if (e.key === 'Enter' && marks.length) {
+          e.preventDefault();
+          panel.hidden = true;
+          jumpTo(e.shiftKey ? curIdx - 1 : curIdx + 1);
+        }
+      });
+      document.addEventListener('click', e => { if (!box.contains(e.target)) panel.hidden = true; });
+
+      // Automatically re-highlight when switching to another document
+      new MutationObserver(() => {
+        if (mutating) return;
+        if (input.value.trim() && content.querySelector('.md-body')) runSearch(false);
+        else { marks = []; curIdx = -1; panel.hidden = true; }
+      }).observe(content, { childList: true });
+    }
+
     // ── Init ───────────────────────────────────────────────
     (async function init() {
       const structure = await discoverDocs();
       renderSidebar(structure);
+      initSearch(structure);
 
       const requested = getFileFromURL();
       if (requested) {

@@ -164,7 +164,7 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos
+.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos go-vm test-go-vm
 
 PYTEST_XDIST := $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
 PYTEST_FLAGS := $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
@@ -175,7 +175,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host os-sd
+build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host os-sd go-vm
 
 # Verify Calypsi toolchain is available
 check-tools:
@@ -244,6 +244,9 @@ test-calypsi: setup-deps build-all
 test-sddos: setup-deps build-all
 	$(PYTHON) -m pytest tests/test_sd_dos_*.py $(if $(M),,-m "not slow") $(PYTEST_FLAGS)
 
+test-go-vm: setup-deps build-all
+	$(PYTHON) -m pytest tests/test_go_vm.py $(PYTEST_FLAGS)
+
 neo: dirs $(TARGET_STAMP)
 
 MATH_ROM_BIN   := $(BLD_DIR)/build_math_rom
@@ -283,6 +286,11 @@ math-rom: dirs $(MATH_ROM_RAW)
 calypsi: neo math-rom check-tools
 	$(MAKE) -C calypsi
 
+go-vm: calypsi
+	@mkdir -p go_neo/build/phase2
+	cd go_neo/gozc && go build -o ../build/phase2/gozc .
+	$(MAKE) -C go_neo/vm all
+
 cmd: calypsi
 	$(MAKE) -C $(SRC_DIR)/cmd
 
@@ -292,7 +300,7 @@ fort-host: calypsi
 fort: calypsi fort-host
 	$(MAKE) -C $(SRC_DIR)/cmd ../../build/cmd/FORT.PGZ
 
-os-sd: neo cmd fort-host
+os-sd: neo cmd fort-host go-vm
 	$(PYTHON) tools/build_os_sd.py
 
 dirs:
@@ -469,6 +477,7 @@ clean:
 	$(MAKE) -C calypsi clean
 	$(MAKE) -C $(SRC_DIR)/cmd clean
 	$(MAKE) -C $(SRC_DIR)/cmd/fort clean
+	$(MAKE) -C go_neo/vm clean
 	rm -rf $(BLD_DIR)
 
 distclean: clean

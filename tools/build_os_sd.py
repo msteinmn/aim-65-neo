@@ -4,7 +4,9 @@
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +20,22 @@ ROM_DIR = REPO_ROOT / "build" / "rom"
 CMD_DIR = REPO_ROOT / "build" / "cmd"
 OUT_IMG = REPO_ROOT / "build" / "os_sd.img"
 FORT_EXAMPLES_DIR = REPO_ROOT / "examples" / "fortran"
+GOZC_BIN = REPO_ROOT / "go_neo" / "build" / "phase2" / "gozc"
+GO_EXAMPLES = [
+    ("FIB.GOZ",      REPO_ROOT / "go_neo/tests/phase1/01_fib.go"),
+    ("RECFIB.GOZ",   REPO_ROOT / "go_neo/tests/phase1/02_rec_fib.go"),
+    ("FLOAT32.GOZ",  REPO_ROOT / "go_neo/tests/phase1/04_float32.go"),
+    ("SORT.GOZ",     REPO_ROOT / "go_neo/tests/phase4/02_sort.go"),
+    ("STRREV.GOZ",   REPO_ROOT / "go_neo/tests/phase4/03_strrev.go"),
+    ("STRUCT.GOZ",   REPO_ROOT / "go_neo/tests/phase4/04_struct.go"),
+    ("GCSTRESS.GOZ", REPO_ROOT / "go_neo/tests/phase4/07_gc_stress.go"),
+    ("CHAN.GOZ",     REPO_ROOT / "go_neo/tests/phase5/05_chan.go"),
+    ("FANIN.GOZ",    REPO_ROOT / "go_neo/tests/phase5/08_fanin.go"),
+    ("MAPS.GOZ",     REPO_ROOT / "go_neo/tests/phase7/09_maps.go"),
+    ("CLOSURES.GOZ", REPO_ROOT / "go_neo/tests/phase7/10_closures.go"),
+    ("IFACE.GOZ",    REPO_ROOT / "go_neo/tests/phase7/11_interfaces.go"),
+    ("DEFER.GOZ",    REPO_ROOT / "go_neo/tests/phase7/12_defer_panic.go"),
+]
 MONITOR_SRC = (
     REPO_ROOT
     / "languages"
@@ -222,6 +240,8 @@ def main() -> None:
         aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("MKDIR EXAMPLES\r")
         aim65.expect("SD>", max_steps=20_000_000)
+        aim65.send("MKDIR GO\r")
+        aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("MKDIR BIN\r")
         aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("CD BIN\r")
@@ -256,6 +276,20 @@ def main() -> None:
             payload = sample.read_bytes()
             print(f"[OS-SD] Staging /EXAMPLES/{sample.name} ({len(payload)} bytes)")
             _write_fat16_file(OUT_IMG, _to_83(sample.name), payload, dir_name83=b"EXAMPLES   ")
+
+    if GOZC_BIN.is_file():
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for name83_str, src_path in GO_EXAMPLES:
+                if not src_path.is_file():
+                    continue
+                out_goz = Path(tmpdir) / name83_str
+                subprocess.run(
+                    [str(GOZC_BIN), "-o", str(out_goz), str(src_path)],
+                    check=True,
+                )
+                payload = out_goz.read_bytes()
+                print(f"[OS-SD] Staging /GO/{name83_str} ({len(payload)} bytes)")
+                _write_fat16_file(OUT_IMG, _to_83(name83_str), payload, dir_name83=b"GO         ")
 
     mon_bytes = MONITOR_SRC.read_bytes()
     print(f"[OS-SD] Staging /MONITOR.S ({len(mon_bytes)} bytes)")

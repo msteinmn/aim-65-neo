@@ -79,17 +79,7 @@ NAT_NMI_BOOT:
 
 NAT_IRQ_BOOT:
                 cld
-                sep #0x30
-                sta long:SAVA
-                phb
-                pla
-                sta long:SAVDBR
-                lda #0x00
-                sta long:SAVE_EMU
-                pha
-                plb
-                lda long:SAVA
-                jmp IRQV1               ; Stack = [P, PCL, PCH, PBR]
+                jmp IRQV1               ; Preserve M/X/XH/YH/DBR; IRQV3/IRQV4 use PHP/SEP #$20/long:
 
 NAT_BRK_BOOT:
                 cld

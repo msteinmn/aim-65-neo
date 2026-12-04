@@ -71,6 +71,11 @@ class VIA6522(HALDevice):
         # SD Card Detect on PA6 ($A80F bit 6, Schmitt-inverted: 1=present, 0=absent)
         self.sd_card_present: bool = True
 
+        # Timer 1 countdown state (active when T1CH written & IER bit 6 armed)
+        self._t1_latch: int = 0xFFFF
+        self._t1_counter: int = 0xFFFF
+        self._t1_running: bool = False
+
     # ------------------------------------------------------------------
     # ABSTRACT PROPERTY IMPLEMENTATIONS
     # These MUST be defined because the parent class requires them.
@@ -147,10 +152,17 @@ class VIA6522(HALDevice):
 
             return result
 
+        elif offset == OFFSET_T1CL:
+            self._regs[OFFSET_IFR] &= ~FLAG_TIMER1
+            return self._t1_counter & 0xFF
+
         elif offset == OFFSET_IFR:
             val = self._regs[OFFSET_IFR] & 0x7F
             if self.force_handshakes:
-                val |= FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_TIMER1 | FLAG_TIMER2 | FLAG_SHIFT
+                mask = FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_TIMER2 | FLAG_SHIFT
+                if not self._t1_running:
+                    mask |= FLAG_TIMER1
+                val |= mask
             if (self._regs[OFFSET_IFR] & self._regs[OFFSET_IER] & 0x7F) != 0:
                 val |= FLAG_IRQ
             return val
@@ -178,8 +190,14 @@ class VIA6522(HALDevice):
             self._regs[OFFSET_DDRA] = value
         elif offset == OFFSET_T1CL:
             self._regs[OFFSET_T1CL] = value
+            self._regs[OFFSET_T1LL] = value
         elif offset == OFFSET_T1CH:
             self._regs[OFFSET_T1CH] = value
+            self._regs[OFFSET_T1LH] = value
+            self._t1_latch = (value << 8) | self._regs[OFFSET_T1LL]
+            self._t1_counter = self._t1_latch
+            self._regs[OFFSET_IFR] &= ~FLAG_TIMER1
+            self._t1_running = True
         elif offset == OFFSET_T1LL:
             self._regs[OFFSET_T1LL] = value
         elif offset == OFFSET_T1LH:
@@ -211,6 +229,9 @@ class VIA6522(HALDevice):
         self._regs[OFFSET_DDRB] = 0x00
         self._regs[OFFSET_DDRA] = 0x00
         self.force_handshakes = True
+        self._t1_latch = 0xFFFF
+        self._t1_counter = 0xFFFF
+        self._t1_running = False
 
     def set_pb3_mode(self, display_mode: bool) -> None:
         self.pb3_switch_high = display_mode
@@ -227,3 +248,14 @@ class VIA6522(HALDevice):
             pcr_ca1_rising = bool(self._regs[OFFSET_PCR] & 0x01)
             if (new_state and pcr_ca1_rising) or ((not new_state) and (not pcr_ca1_rising)):
                 self._regs[OFFSET_IFR] |= FLAG_CA1
+
+    def tick(self, cycles: int = 4) -> None:
+        if not self._t1_running:
+            return
+        self._t1_counter -= cycles
+        if self._t1_counter <= 0:
+            self._regs[OFFSET_IFR] |= FLAG_TIMER1
+            if self._regs[OFFSET_ACR] & 0x40:
+                self._t1_counter += self._t1_latch + 2
+            else:
+                self._t1_running = False

@@ -10,7 +10,7 @@ import re
 from typing import Dict, List, Optional, Pattern, Sequence, Tuple, Union
 
 from ..cpu import CPU65C816, HaltReason
-from ..hal.aim65.via_6522 import VIA6522
+from ..hal.neo.via_6522 import VIA6522
 from ..hal.neo import setup_neo
 from ..hal.neo.uart_xr68m752 import MemoryConsoleAdapter, XR68M752
 from ..memory import MemoryBus
@@ -63,10 +63,7 @@ class AIM65TestHarness:
         self.hal: Dict[str, object] = setup_neo(
             self.mem, sd_image=sd_image, console=self.console
         )
-        self.via = VIA6522(base=0xA800, name="VIA_MON")
-        self.via.set_pb3_mode(False)  # Headless UART TTY mode
-        self.mem.register_device(self.via)
-        self.hal["via"] = self.via
+        self.via: VIA6522 = self.hal["via"]  # type: ignore[assignment]
         self.cpu.irq_check = lambda: self.via.irq_active
         self.uart: XR68M752 = self.hal["uart"]  # type: ignore[assignment]
         self.sd = self.hal["sd"]
@@ -128,6 +125,7 @@ class AIM65TestHarness:
         executed = 0
         while executed < instructions and not self.cpu.halted:
             self.cpu.step()
+            self.via.tick(4)
             executed += 1
         return executed
 

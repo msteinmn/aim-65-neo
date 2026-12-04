@@ -17,11 +17,12 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | **GNU Make** | Build driver |
 | **`shasum`** | ROM parity verification and the `checksum` target (bundled with macOS; on Linux ensure `shasum`/Perl is available) |
 
-### Required — Host Tools & Fortran Test Suite
+### Required — Host Tools, Fortran & Go Toolchains
 
 | Tool | Purpose |
 |---|---|
-| **Host C compiler** (`cc`, C99-compatible) | Native Fortran compiler host build (`make fort-host`) |
+| **Host C compiler** (`cc`, C99-compatible) | Native Fortran compiler (`make fort-host`) and host Go VM (`goz_vm_host`) |
+| **Go toolchain** (`go` 1.21+) | Build the `gozc` bytecode compiler (`make go-vm`) and run 3-way Go differential tests |
 | **`gfortran`** (GNU Fortran) | Fortran test-suite reference compilation (macOS: `brew install gcc`) |
 
 ### Optional — CPLD Synthesis (Verilog)
@@ -52,7 +53,8 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | `make cmd` | Build Unix-like command `.PGZ` utilities (`MORE`, `HEAD`, `TAIL`, `WC`, `FLASHRAW`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FORT`) |
 | `make fort` | Build the Fortran compiler as a `.PGZ` target executable (`FORT.PGZ`) |
 | `make fort-host` | Build the Fortran compiler as a **native host** binary (`build/fort_host`) |
-| `make os-sd` | Generate the OS SD-card image (`build/os_sd.img`) |
+| `make go-vm` | Build the `gozc` Go bytecode compiler, host VM (`goz_vm_host`), and 65C816 Go VM (`build/cmd/GO.PGZ`) |
+| `make os-sd` | Generate the OS SD-card image (`build/os_sd.img`, including `/BIN/*.PGZ`, `/FORTRAN/*.FOR`, and `/GO/*.GOZ`) |
 | `make parity` | Run byte-exact parity verification of disassembled Language ROMs against originals |
 | `make checksum` | Print SHA-256 checksums of all generated `.raw` ROM images |
 | `make cpld` | Synthesize & verify the CPLD design (Altera MAX II EPM570T100C5 via Docker Quartus) |
@@ -78,6 +80,7 @@ make build-all   →  incremental rebuild:
   calypsi        →  build Calypsi C runtime library and example apps
   cmd            →  build Unix-like command .PGZ utilities
   fort-host      →  build native Fortran compiler host binary
+  go-vm          →  build gozc compiler, host Go VM, and /BIN/GO.PGZ
   os-sd          →  generate OS SD-card image (build/os_sd.img)
 ```
 
@@ -105,7 +108,8 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 | `build/parity/` | Parity-verification reassembled `.raw` images |
 | `build/calypsi/` | Calypsi C runtime library, example `.hex` apps, `rom_syms.h`/`.inc` |
 | `build/calypsi/pgz/` | Example `.PGZ` executables (from `calypsi/examples/`) |
-| `build/cmd/` | Unix-like command `.PGZ` executables and Fortran `.PGZ` |
+| `build/cmd/` | Unix-like command `.PGZ` executables, `FORT.PGZ`, and `GO.PGZ` |
+| `go_neo/build/phase2/` | `gozc` Go bytecode compiler and `goz_vm_host` host reference VM |
 | `build/build_math_rom` | Host builder merging `cg_num32.c` + hand-tuned 65C816 assembly into `Math_ROM.raw` |
 | `build/fort_host` | Native (host) Fortran compiler binary |
 | `build/os_sd.img` | Pre-built OS SD-card image |
@@ -113,14 +117,16 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 
 ## Running Tests
 
-The project has **301 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, and Fortran (`FOR-NEO`).
+The project has **359 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Fortran (`FOR-NEO`), and Go (`GO.PGZ`).
 
 | Command | Description |
 |---|---|
 | `make test` | Fast suite (`-m "not slow"`, skips the stress/4GB/8GB tests) |
-| `make test-full` | Full 301-test regression suite |
+| `make test-full` | Full 359-test regression suite |
 | `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
 | `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
+| `make test-go-vm` | 3-way differential Go VM suite (`go run` vs. `goz_vm_host` vs. 65C816 simulator) |
+| `python3 go_neo/bench_neo.py` | 65C816 simulator benchmark suite for `/BIN/GO.PGZ` |
 | `python3 -m pytest tests/test_math_rom_*.py` | Shared Math ROM ABI, IEEE-754 ULP accuracy, Calypsi C, and Fortran integration suites |
 | `python3 tests/bench_math_rom.py --compare` | Deterministic A/B instruction-count benchmark (`cg_num32.c` baseline vs. hand-tuned 65C816 assembly) |
 
@@ -305,6 +311,23 @@ embed self-contained runtime routines directly into the `.PGZ` binary.
 `main.c`, `lexer.c`, `symtab.c`, `parser.c`, `sema.c`, `codegen65816.c`,
 `cg_num32.c`, `pgz_writer.c` — all under `src/cmd/fort/`.
 
+## Go Compiler & 65C816 Virtual Machine (`gozc` / `GO.PGZ`)
+
+AIM-65 NEO supports running Go programs compiled on macOS into `.GOZ` bytecode
+and executed natively on the 65C816 by `/BIN/GO.PGZ` (42.5 KB, with Bank `$01`
+streaming loader, Bank `$08` BiBOP GC heap, assembly hot-path dispatch, and lazy
+8.2 ms VIA Timer 1 goroutine preemption).
+
+```bash
+make go-vm                                         # builds gozc, goz_vm_host, and build/cmd/GO.PGZ
+./go_neo/build/phase2/gozc -o HELLO.GOZ hello.go   # compile .go -> .GOZ bytecode
+./go_neo/build/phase2/goz_vm_host HELLO.GOZ        # optional host verification
+```
+
+`make os-sd` automatically stages `/BIN/GO.PGZ` and 13 compiled example programs
+into `/GO/*.GOZ` on `build/os_sd.img`. See [Go User Guide](Go/Go-User-Guide.md)
+and [Go Technical Specification](Go/Go-Spec.md) for full details.
+
 ## Mounting the SD-Card Image on macOS (Finder)
 
 You can mount either a virtual FAT16 SD image (`sdcard.img`) or a physical SD
@@ -374,6 +397,8 @@ SD> RUN HELLO
 AIM-65 NEO Calypsi C Runtime Ready!
 ...
 SD> RUN FORT MYPROG.F
+...
+SD> GO /GO/FIB.GOZ
 ...
 SD>
 ```

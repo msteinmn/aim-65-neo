@@ -285,10 +285,8 @@ def main(argv: list[str] | None = None) -> int:
         print("[INFO] Loading AIM-65 Hardware (VIA 6522, RIOT 6532, Display PIA)...", file=sys.stderr)
         hal_devices = setup_aim65(mem)
     elif system_type == "neo":
-        print("[INFO] Loading AIM-65 NEO Hardware (VIA 6522, RIOT 6532, Display, Dual UART, SD SPI)...", file=sys.stderr)
-        hal_devices = setup_aim65(mem)
-        hal_devices["via"].set_sd_card_present(bool(args.sd_image))
-        hal_devices.update(setup_neo(mem, sd_image=args.sd_image))
+        print("[INFO] Loading AIM-65 NEO Hardware (VIA 65C22, Dual UART, SD SPI)...", file=sys.stderr)
+        hal_devices = setup_neo(mem, sd_image=args.sd_image)
         cpu.irq_check = lambda: hal_devices["via"].irq_active
 
     riot_kb = hal_devices.get("riot")
