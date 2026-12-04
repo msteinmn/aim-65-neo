@@ -1,67 +1,77 @@
 # AIM-65 NEO
 
-A modern reimagining of the classic Rockwell AIM-65 single-board computer, built
-around the WDC **65C816** processor — fully 6502-compatible, with modern
-peripherals: SD-card storage, a USB terminal or standalone LCD + keyboard,
-hardware RTC, and operation from 8 MHz down to 1 Hz or single-step.
+**AIM-65 NEO** is a modern reimagining of the classic Rockwell AIM-65 single-board computer, built specifically for **educators, students, and curious builders** who want to understand how a computer works from high-level languages all the way down to bus signals, timers, and memory banks.
 
-### 🌐 Project website & full documentation
-**https://msteinmn.github.io/aim-65-neo/**
+Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO bridges vintage computer architecture with modern conveniences: FAT16 SD-card storage, USB serial console and standalone LCD/keyboard I/O, hardware RTC, co-processor support, and clock control from **8 MHz down to 1 Hz or single-step** execution.
 
-## Highlights
+> **Project website & full documentation:** https://msteinmn.github.io/aim-65-neo/
 
-- **Monitor** — rewritten AIM-65 monitor preserving the original behaviour, with
-  single-step and slow-clock debugging support
-- **SD-DOS** — FAT16 filesystem on SD card with directories, paths, and `.PGZ`
-  program loading
-- **Language ROMs** — original BASIC, Assembler, Forth + Math Pack, PL/65, and
-  Pascal, disassembled and re-linked with **byte-exact parity verification**
-- **C development** — Calypsi 65816 toolchain support with the `libaim65neo.a`
-  runtime library
-- **Unix-like utilities** — MORE, HEAD, TAIL, WC, GREP, SED, FIND, CUT, DIFF,
-  PATCH, FLASHRAW as native `.PGZ` executables
-- **Fortran** — the FORT compiler, built both as a host cross-compiler and as a
-  self-hosted `.PGZ` running on the AIM-65 NEO itself
-- **Simulator** — Python 65C816 system emulator with **281 regression tests**
-- **Hardware** — 2 MB SRAM, 512 KB Flash, Altera MAX II EPM570 CPLD glue logic
-  (synthesized via Docker Quartus — no local Quartus install needed)
+---
 
-## Quick start
+## Built for Learning Computer Systems from the Metal Up
 
-```bash
-make setup-deps   # install Python test deps + audit required tools
-make              # full clean build: ROMs, C runtime, utilities, Fortran, SD image
-./run_sim.sh      # boot the system in the simulator
-make test         # fast test suite (make test-full runs all 281 tests)
-```
+Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes every layer inspectable, tangible, and hackable:
 
-Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH`.
-Full prerequisites, build targets, and test usage are in the
-[build & test guide](https://msteinmn.github.io/aim-65-neo/docs.html).
+* **Slow Clock & Single-Step Inspection:** Slow the clock down to 1 Hz or single-step instructions to watch buses, registers, and peripherals in action.
+* **End-to-End Stack Visibility:** Trace a program from high-level source code (**Go**, **C**, **Fortran**, **Pascal**, **BASIC**, **Forth**, or **PL/65**) down to 65C816 machine instructions, Flash ROMs, SRAM banks, and FAT16 clusters.
+* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 359-test Python system simulator and 3-way differential Go test harness on macOS.
 
-## Documentation
+---
 
-All documentation is published on the project website:
+## Hardware Capabilities & Specifications
 
-- **[Documentation home](https://msteinmn.github.io/aim-65-neo/docs.html)** —
-  build & test guide, Monitor, SD-DOS, and the Fortran 77 manual & reference PDFs
+| Subsystem | Specification & Capabilities |
+| :--- | :--- |
+| **CPU** | WDC **65C816** (6502-compatible 8/16-bit core with 24-bit addressing), running up to **8 MHz** and down to **1 Hz** / single-step |
+| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
+| **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including a **16 KB Shared Math ROM** (`$250000–$253FFF`) |
+| **Storage** | FAT16 **SD-card** storage with subdirectories, paths, and `.PGZ` / `.GOZ` program loading |
+| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O, and hardware **RTC** |
+| **Glue Logic** | **Altera MAX II EPM570** CPLD (synthesized in one command via Docker Quartus — no local Quartus install required) |
 
-## Repository layout
+---
+
+## The Software Stack: Monitor to Modern & Legacy Languages
+
+AIM-65 NEO layers a clean, inspectable software stack from low-level system control up to modern runtimes:
+
+1. **Monitor & Screen Editor:** Native 65C816 Monitor (preserving classic AIM-65 workflows plus single-step and slow-clock debugging) and full-screen text editor.
+2. **SD-DOS & `.PGZ` Utilities:** FAT16 filesystem, directory navigation, `.PGZ` loader, and Unix-style tools (`MORE`, `HEAD`, `TAIL`, `WC`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FLASHRAW`).
+3. **Legacy AIM-65 Languages (Byte-Exact ROM Parity):** Original **BASIC**, **Assembler**, **Forth + Math Pack**, **PL/65**, and **Pascal**, disassembled and re-linked with byte-exact SHA-256 parity verification.
+4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math ROM or standalone.
+5. **C (`Calypsi 65816`):** Hosted C toolchain (`cc65816` / `ln65816`) with `libaim65neo.a`, standard `libc` stubs, SD-DOS/RTC/VIA/Math ROM headers, and `.PGZ` / `.HEX` executables.
+6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover`.
+
+---
+
+## Quick Start
+
+    make setup-deps     # install Python test deps + audit required tools
+    make                # full clean build: ROMs, C runtime, utilities, Fortran, Go VM, SD image
+    ./run_sim.sh -q     # boot AIM-65 NEO in the system simulator
+    make test           # fast test suite (make test-full runs all 359 tests)
+
+Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus the Go toolchain for `make go-vm`). Full build, test, and language guides are available on the [project website](https://msteinmn.github.io/aim-65-neo/docs.html).
+
+---
+
+## Repository Layout
 
 | Path | Contents |
-|---|---|
-| `src/` | Monitor, SD-DOS, editor, utilities & Fortran compiler sources |
-| `languages/` | Original ROM images, disassembler & patch tools |
-| `calypsi/` | C runtime library, headers, linker scripts, examples |
-| `aim65_neo_sim/` | Python system simulator |
-| `tests/` | pytest regression suite (281 tests) |
-| `hdl/cpld/` | Verilog for the MAX II CPLD |
-| `tools/` | Build helpers (OS SD image, CPLD build) |
+| :--- | :--- |
+| `src/` | Monitor, SD-DOS, editor, `.PGZ` utilities & Fortran compiler sources |
+| `go_neo/` | `gozc` bytecode compiler, host VM, 65C816 VM (`GO.PGZ`), benchmarks & tests |
+| `languages/` | Original AIM-65 ROM images, disassembler & parity tools |
+| `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
+| `aim65_neo_sim/` | Python 65C816 system simulator |
+| `tests/` | `pytest` regression & differential test suite (359 tests) |
+| `hdl/cpld/` | Verilog & constraints for the Altera MAX II CPLD |
+| `tools/` | Build scripts (OS SD-card image builder, CPLD build helpers) |
 | `linker/`, `include/` | System linker scripts & shared headers |
-| `web/` | Project website (published via GitHub Pages) |
+| `web/` | Project website and technical documentation |
 
 ## Links
 
-- **Project website:** https://msteinmn.github.io/aim-65-neo/
-- **Calypsi toolchain:** https://www.calypsi.cc/
-- **Original AIM-65 archive:** http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/
+* **Project website:** https://msteinmn.github.io/aim-65-neo/
+* **Calypsi 65816 toolchain:** https://www.calypsi.cc/
+* **Original AIM-65 archive:** http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/
