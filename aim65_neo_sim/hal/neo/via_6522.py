@@ -71,10 +71,22 @@ class VIA6522(HALDevice):
         # SD Card Detect on PA6 ($A80F bit 6, Schmitt-inverted: 1=present, 0=absent)
         self.sd_card_present: bool = True
 
+        # Optional external GPIO input overrides & write observer for virtual peripherals
+        self.ext_in_a: int = 0xFF
+        self.ext_mask_a: int = 0x00
+        self.ext_in_b: int = 0x00
+        self.ext_mask_b: int = 0x00
+        self.on_gpio_write = None
+
         # Timer 1 countdown state (active when T1CH written & IER bit 6 armed)
         self._t1_latch: int = 0xFFFF
         self._t1_counter: int = 0xFFFF
         self._t1_running: bool = False
+
+        # Timer 2 countdown state (active when T2CH written in timed mode)
+        self._t2_latch_lo: int = 0xFF
+        self._t2_counter: int = 0xFFFF
+        self._t2_running: bool = False
 
     # ------------------------------------------------------------------
     # ABSTRACT PROPERTY IMPLEMENTATIONS
@@ -122,11 +134,13 @@ class VIA6522(HALDevice):
                 else:
                     # Input: Return Simulated Pin State
 
-                    # PB3: TTY/KB Switch
-                    if i == 3:
+                    if self.ext_mask_b & mask:
+                        if self.ext_in_b & mask:
+                            result |= mask
+                    elif i == 3:
+                        # PB3: TTY/KB Switch
                         if self.pb3_switch_high:
                             result |= mask
-
                     # Other inputs default to 0 (Low)
 
             return result
@@ -146,6 +160,9 @@ class VIA6522(HALDevice):
                         # PA6: Schmitt-inverted SD Card Detect (1 = present, 0 = absent)
                         if self.sd_card_present:
                             result |= mask
+                    elif self.ext_mask_a & mask:
+                        if self.ext_in_a & mask:
+                            result |= mask
                     else:
                         # Keyboard Matrix Inputs: Return 0xFF (No Key Pressed)
                         result |= mask
@@ -156,12 +173,21 @@ class VIA6522(HALDevice):
             self._regs[OFFSET_IFR] &= ~FLAG_TIMER1
             return self._t1_counter & 0xFF
 
+        elif offset == OFFSET_T2CL:
+            self._regs[OFFSET_IFR] &= ~FLAG_TIMER2
+            return self._t2_counter & 0xFF
+
+        elif offset == OFFSET_T2CH:
+            return (self._t2_counter >> 8) & 0xFF
+
         elif offset == OFFSET_IFR:
             val = self._regs[OFFSET_IFR] & 0x7F
             if self.force_handshakes:
-                mask = FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_TIMER2 | FLAG_SHIFT
+                mask = FLAG_CA2 | FLAG_CB1 | FLAG_CB2 | FLAG_SHIFT
                 if not self._t1_running:
                     mask |= FLAG_TIMER1
+                if not self._t2_running and not (self._regs[OFFSET_IER] & FLAG_TIMER2):
+                    mask |= FLAG_TIMER2
                 val |= mask
             if (self._regs[OFFSET_IFR] & self._regs[OFFSET_IER] & 0x7F) != 0:
                 val |= FLAG_IRQ
@@ -178,16 +204,26 @@ class VIA6522(HALDevice):
         # Standard register writes
         if offset == OFFSET_DRB:
             self._regs[OFFSET_DRB] = value
+            if self.on_gpio_write is not None:
+                self.on_gpio_write(self)
         elif offset == OFFSET_DRAH:
             self._regs[OFFSET_DRAH] = value
             self._regs[OFFSET_DRAF] = value
+            if self.on_gpio_write is not None:
+                self.on_gpio_write(self)
         elif offset == OFFSET_DRAF:
             self._regs[OFFSET_DRAF] = value
             self._regs[OFFSET_DRAH] = value
+            if self.on_gpio_write is not None:
+                self.on_gpio_write(self)
         elif offset == OFFSET_DDRB:
             self._regs[OFFSET_DDRB] = value
+            if self.on_gpio_write is not None:
+                self.on_gpio_write(self)
         elif offset == OFFSET_DDRA:
             self._regs[OFFSET_DDRA] = value
+            if self.on_gpio_write is not None:
+                self.on_gpio_write(self)
         elif offset == OFFSET_T1CL:
             self._regs[OFFSET_T1CL] = value
             self._regs[OFFSET_T1LL] = value
@@ -204,8 +240,12 @@ class VIA6522(HALDevice):
             self._regs[OFFSET_T1LH] = value
         elif offset == OFFSET_T2CL:
             self._regs[OFFSET_T2CL] = value
+            self._t2_latch_lo = value
         elif offset == OFFSET_T2CH:
             self._regs[OFFSET_T2CH] = value
+            self._t2_counter = (value << 8) | self._t2_latch_lo
+            self._regs[OFFSET_IFR] &= ~FLAG_TIMER2
+            self._t2_running = True
         elif offset == OFFSET_SR:
             self._regs[OFFSET_SR] = value
         elif offset == OFFSET_ACR:
@@ -232,6 +272,9 @@ class VIA6522(HALDevice):
         self._t1_latch = 0xFFFF
         self._t1_counter = 0xFFFF
         self._t1_running = False
+        self._t2_latch_lo = 0xFF
+        self._t2_counter = 0xFFFF
+        self._t2_running = False
 
     def set_pb3_mode(self, display_mode: bool) -> None:
         self.pb3_switch_high = display_mode
@@ -250,12 +293,17 @@ class VIA6522(HALDevice):
                 self._regs[OFFSET_IFR] |= FLAG_CA1
 
     def tick(self, cycles: int = 4) -> None:
-        if not self._t1_running:
-            return
-        self._t1_counter -= cycles
-        if self._t1_counter <= 0:
-            self._regs[OFFSET_IFR] |= FLAG_TIMER1
-            if self._regs[OFFSET_ACR] & 0x40:
-                self._t1_counter += self._t1_latch + 2
-            else:
-                self._t1_running = False
+        if self._t1_running:
+            self._t1_counter -= cycles
+            if self._t1_counter <= 0:
+                self._regs[OFFSET_IFR] |= FLAG_TIMER1
+                if self._regs[OFFSET_ACR] & 0x40:
+                    self._t1_counter += self._t1_latch + 2
+                else:
+                    self._t1_running = False
+
+        if self._t2_running and (self._regs[OFFSET_ACR] & 0x20) == 0:
+            self._t2_counter -= cycles
+            if self._t2_counter <= 0:
+                self._regs[OFFSET_IFR] |= FLAG_TIMER2
+                self._t2_running = False

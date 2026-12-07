@@ -219,22 +219,32 @@ class SC18IM704Bridge:
     Supports 'S' (Start/Repeated Start), 'P' (Stop), 'R' (Read reg), 'W' (Write reg).
     """
 
+    I2C_STAT_OK = 0xF0
+    I2C_STAT_NACK_ADDR = 0xF1
+
     def __init__(self) -> None:
         self.slaves: dict[int, I2CSlaveDevice] = {}
         self.internal_regs: bytearray = bytearray(0x0B)
+        self.internal_regs[0x0A] = self.I2C_STAT_OK
         self._state: str = "IDLE"
         self._addr: int = 0
         self._count: int = 0
         self._payload: list[int] = []
         self._queued_ops: list[tuple[int, int, list[int]]] = []
+        self._reg_reads: list[int] = []
 
     def attach_i2c_device(self, addr_7bit: int, device: I2CSlaveDevice) -> None:
         self.slaves[addr_7bit & 0x7F] = device
+
+    def detach_i2c_device(self, addr_7bit: int) -> None:
+        self.slaves.pop(addr_7bit & 0x7F, None)
 
     def reset(self) -> None:
         self._state = "IDLE"
         self._queued_ops.clear()
         self._payload.clear()
+        self._reg_reads.clear()
+        self.internal_regs[0x0A] = self.I2C_STAT_OK
 
     def on_tx_byte(self, byte: int) -> list[int]:
         b = byte & 0xFF
@@ -244,6 +254,7 @@ class SC18IM704Bridge:
                 self._queued_ops.clear()
                 self._state = "ADDR"
             elif b == ord("R"):
+                self._reg_reads.clear()
                 self._state = "REG_R"
             elif b == ord("W"):
                 self._state = "REG_W_ADDR"
@@ -278,15 +289,18 @@ class SC18IM704Bridge:
                 return []
             if b == ord("P"):
                 rx_bytes: list[int] = []
+                status = self.I2C_STAT_OK
                 for addr, count, data in self._queued_ops:
                     dev = self.slaves.get((addr >> 1) & 0x7F)
                     if dev is None:
+                        status = self.I2C_STAT_NACK_ADDR
                         if addr & 0x01:
                             rx_bytes.extend([0xFF] * count)
                     elif addr & 0x01:
                         rx_bytes.extend(dev.i2c_read(count))
                     else:
                         dev.i2c_write(data)
+                self.internal_regs[0x0A] = status
                 self._queued_ops.clear()
                 self._state = "IDLE"
                 return rx_bytes
@@ -296,10 +310,19 @@ class SC18IM704Bridge:
             return []
 
         if self._state == "REG_R":
-            self._state = "IDLE"
-            return [self.internal_regs[b] if b < len(self.internal_regs) else 0x00]
+            if b == ord("P"):
+                out = list(self._reg_reads)
+                self._reg_reads.clear()
+                self._state = "IDLE"
+                return out
+            val = self.internal_regs[b] if b < len(self.internal_regs) else 0x00
+            self._reg_reads.append(val)
+            return []
 
         if self._state == "REG_W_ADDR":
+            if b == ord("P"):
+                self._state = "IDLE"
+                return []
             self._addr = b
             self._state = "REG_W_VAL"
             return []
@@ -307,7 +330,7 @@ class SC18IM704Bridge:
         if self._state == "REG_W_VAL":
             if self._addr < len(self.internal_regs):
                 self.internal_regs[self._addr] = b
-            self._state = "IDLE"
+            self._state = "REG_W_ADDR"
             return []
 
         self._state = "IDLE"
