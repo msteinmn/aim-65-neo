@@ -1,0 +1,8 @@
+// Port-specific QSTRs (most QSTRs are collected automatically from SRC_QSTR)
+Q(FileIO)
+Q(r)
+Q(rb)
+Q(w)
+Q(wb)
+Q(a)
+Q(ab)
