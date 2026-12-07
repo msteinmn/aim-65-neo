@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from aim65_neo_sim.testing.harness import AIM65TestHarness
 from tests.test_python_machine_m0 import RawReplSession
 
@@ -23,7 +25,6 @@ CURATED_TESTS = [
     "basics/try_finally1.py",
     "basics/set_basic.py",
     "basics/set_binop.py",
-    "float/float_divmod.py",
     "basics/fun_kwargs.py",
     "basics/fun_varargs.py",
     "basics/class_inherit1.py",

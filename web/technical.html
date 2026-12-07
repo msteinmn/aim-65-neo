@@ -184,6 +184,27 @@ code{font-family:var(--mono);font-size:.88em;background:var(--alt);border:1px so
 .hw[data-cat=TIMING] .hw-cat{color:#1b7c83}
 .hw[data-cat=COPROC] .hw-cat{color:#cf222e}
 
+/* co-processors */
+.cp-hero{margin-bottom:26px}
+.cp-img{background:#05080d;overflow:hidden}
+.cp-img img{width:100%;max-height:460px;object-fit:cover;object-position:center}
+.cp-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.cp-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--border);border-radius:12px;padding:22px 24px;transition:.18s}
+.cp-card:hover{border-color:var(--accent);box-shadow:0 8px 26px rgba(9,105,218,.11);transform:translateY(-2px)}
+.cp-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.cp-top h3{font-size:19px;font-weight:800;letter-spacing:-.015em}
+.cp-badge{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--active);padding:3px 10px;border-radius:999px}
+.cp-role{font-size:13.5px;color:var(--muted);margin-bottom:16px}
+.cp-specs{width:100%;border-collapse:collapse;font-size:12.8px;margin-bottom:16px}
+.cp-specs tr{border-top:1px solid var(--border)}
+.cp-specs th{text-align:left;font-weight:700;color:var(--text);padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;width:118px}
+.cp-specs td{color:var(--muted);padding:7px 0;line-height:1.45}
+.cp-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:12.5px}
+.cp-foot span{color:var(--faint);font-weight:600}
+.cp-foot a{color:var(--accent);font-weight:700;text-decoration:none}
+.cp-foot a:hover{text-decoration:underline}
+@media(max-width:900px){.cp-grid{grid-template-columns:1fr}}
+
 /* quick start */
 .qs{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;align-items:start}
 .qs-note p{font-size:14.5px;color:var(--muted);margin-bottom:15px}
@@ -222,6 +243,7 @@ footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
       <a href="#architecture" data-sec="architecture">Architecture</a>
       <a href="#docs" data-sec="docs">Docs</a>
       <a href="#hardware" data-sec="hardware">Hardware</a>
+      <a href="#coprocessors" data-sec="coprocessors">Co-Processors</a>
       <a href="#quickstart" data-sec="quickstart">Quick Start</a>
       <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       <a href="docs.html" class="cta">Documentation →</a>
@@ -241,7 +263,7 @@ footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
           <span class="chip">WDC 65C816 CPU</span><span class="chip">CPLD</span>
           <span class="chip">DUART</span><span class="chip">2 MB SRAM</span>
           <span class="chip">512 KB Flash</span><span class="chip">8/4 MHz → 1 Hz</span>
-          <span class="chip">SD-DOS, FAT16</span><span class="chip">16 KB Math ROM</span><span class="chip">301 Tests</span>
+          <span class="chip">SD-DOS, FAT16</span><span class="chip">16 KB Math ROM</span><span class="chip">400+ Tests</span>
         </div>
         <div class="cta-row">
           <a class="btn btn-p" href="docs.html">Open the docs</a>
@@ -268,7 +290,7 @@ FORT     PGZ    18224
       <div class="stat"><b>8/4 MHz</b><span>Max clock</span></div>
       <div class="stat"><b>2 MB</b><span>SRAM</span></div>
       <div class="stat"><b>512 KB</b><span>Flash ROM</span></div>
-      <div class="stat"><b>301</b><span>Regression tests</span></div>
+      <div class="stat"><b>400+</b><span>Regression tests</span></div>
       <div class="stat"><b>12</b><span>Linux utilities</span></div>
       <div class="stat"><b>5</b><span>Vintage languages</span></div>
     </div>
@@ -293,7 +315,7 @@ FORT     PGZ    18224
         <div class="f rv" style="--c:#0969da"><h3>Simulator</h3><p>Python 65C816 HW system emulator with full regression tests, parallel execution of tests, and real user experience.</p></div>
         <div class="f rv" style="--c:#bc4c00"><h3>CPLD Glue Logic</h3><p>Altera MAX II EPM570 design with Verilog source, synthesized via Docker Quartus II 13.0sp1 — no local Quartus install needed.</p></div>
         <div class="f rv" style="--c:#1a7f37"><h3>Go Compiler / VM</h3><p>Running concurrent Go programs on NEO with an Assembler optimized VM bytecode interpreter.</p></div>
-        <div class="f rv" style="--c:#bc4c00"><h3>Python3 for NEO</h3><p>Original <a href="https://micropython.org/" target="_blank" rel="noopener noreferrer">MicroPython</a> compiled for the NEO runs native Python3 programs.</p></div>
+        <div class="f rv" style="--c:#bc4c00"><h3>Python3 for NEO</h3><p>Original <a href="https://micropython.org/" target="_blank" rel="noopener noreferrer">MicroPython</a> compiled for the NEO with HW integration, runs native Python3 programs.</p></div>
         <div class="f rv" style="--c:#cf222e"><h3>File Transfer</h3><p>Transfer files to and from the NEO's SD Card to your host computer.</p></div>
       </div>
     </div>
@@ -393,7 +415,7 @@ FORT     PGZ    18224
         <p>Rendered directly from the repository — Markdown docs and reference PDFs. <a href="docs.html">Browse all documentation →</a></p>
       </div>
       <div class="d-grid">
-        <a class="d rv" href="docs.html?file=./docs/README.md"><h3>Build &amp; Test Guide</h3><p>Prerequisites, build targets, ROM parity verification and the 301-test regression suite.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/README.md"><h3>Build &amp; Test Guide</h3><p>Prerequisites, build targets, ROM parity verification and the 400+-test regression suite.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/aim_65_neo_user_guide.md"><h3>User Guide &amp; Monitor</h3><p>Hardware overview, simulator &amp; USB terminal setup, and the complete Monitor command reference.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/aim_65_neo_monitor_api_guide.md"><h3>Monitor API Guide</h3><p>Fixed <code>$00FF00</code> vector table, Bank&nbsp;$00 subroutines, interrupt hooks, and I/O map.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/SD-DOS%20User%20and%20API%20Guide.md"><h3>SD-DOS User &amp; API</h3><p>FAT16 shell, TAB completion, <code>/BIN</code> utilities, <code>.PGZ</code> loader, and <code>SD_API_*</code> specs.</p><em>Open →</em></a>
@@ -447,8 +469,66 @@ FORT     PGZ    18224
     </div>
   </section>
 
+  <!-- CO-PROCESSORS -->
+  <section class="sec alt" id="coprocessors">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Co-Processors</div>
+        <h2>Dual Modern Co-Processors</h2>
+        <p>Two onboard 32-bit ARM microcontrollers handle bus mastering, in-system Flash &amp; CPLD programming, USB Host I/O, and display services—leaving the W65C816S free for authentic 8/16-bit computing.</p>
+      </div>
+
+      <div class="hw-card cp-hero rv">
+        <div class="hw-bar"><span>Onboard Co-Processors</span><b>Teensy 4.1 NE · Adafruit Feather RP2040 USB Host</b></div>
+        <div class="cp-img">
+          <img src="assets/img/coprocessors.jpg" alt="Teensy 4.1 NE and Adafruit Feather RP2040 with USB Type A Host co-processors">
+        </div>
+      </div>
+
+      <div class="cp-grid">
+        <div class="cp-card rv">
+          <div class="cp-top">
+            <h3>Teensy 4.1 NE</h3>
+            <span class="cp-badge">600 MHz Cortex-M7</span>
+          </div>
+          <p class="cp-role">Memory-mapped at <code>$00:A840–$00:A87F</code> for real-time bus logging, bus mastering, in-system Flash programming, and future DMA / hardware FPU acceleration.</p>
+          <table class="cp-specs">
+            <tr><th>Processor</th><td>NXP i.MX RT1062 (<code>MIMXRT1062DVJ6B</code>) · 32-bit ARM Cortex-M7 @ 600&nbsp;MHz, dual-issue superscalar with branch prediction</td></tr>
+            <tr><th>Math / FPU</th><td>Hardware 64-bit <code>double</code> &amp; 32-bit <code>float</code> FPU</td></tr>
+            <tr><th>Memory</th><td>1024&nbsp;KB RAM (512&nbsp;KB tightly coupled TCM), 8&nbsp;MB Flash, 2 bottom QSPI pads for up to 16&nbsp;MB PSRAM/Flash</td></tr>
+            <tr><th>I/O &amp; Storage</th><td>55 digital I/O (3.3&nbsp;V), 18 analog, 35 PWM, 8 UART, 3 SPI, 3 I&sup2;C, 3 CAN (1 CAN-FD), 32 DMA channels, FlexIO, 4-bit SDIO microSD</td></tr>
+            <tr><th>USB &amp; Variant</th><td>480&nbsp;Mbit/s USB Device + USB Host · NE ("No Ethernet") omits the DP83825 PHY (2.4&Prime;&nbsp;&times;&nbsp;0.7&Prime;)</td></tr>
+          </table>
+          <div class="cp-foot">
+            <span>PJRC · Teensy 4.1 without Ethernet</span>
+            <a href="https://www.pjrc.com/store/teensy41.html" target="_blank" rel="noopener noreferrer">Technical Specs ↗</a>
+          </div>
+        </div>
+
+        <div class="cp-card rv">
+          <div class="cp-top">
+            <h3>Adafruit Feather RP2040</h3>
+            <span class="cp-badge">USB Type-A Host</span>
+          </div>
+          <p class="cp-role">Dedicated auxiliary co-processor for Altera MAX&nbsp;II CPLD programming, SPI display output (via I&sup2;C), USB Host peripherals, and expansion.</p>
+          <table class="cp-specs">
+            <tr><th>Processor</th><td>Raspberry Pi RP2040 · Dual-core 32-bit ARM Cortex-M0+ @ 133&nbsp;MHz (3.3&nbsp;V logic)</td></tr>
+            <tr><th>Memory</th><td>264&nbsp;KB SRAM · 8&nbsp;MB external QSPI Flash</td></tr>
+            <tr><th>USB Host</th><td>Full-size USB Type-A Host port (PIO-driven on GPIO&nbsp;16/17) with 5&nbsp;V boost converter (1&nbsp;A peak / 500&nbsp;mA fuse on GPIO&nbsp;18)</td></tr>
+            <tr><th>I/O &amp; Peripherals</th><td>21 GPIO, 4&times; 12-bit ADC, 2&times; I&sup2;C, 2&times; SPI, 2&times; UART, 16 PWM channels, Programmable I/O (PIO)</td></tr>
+            <tr><th>Connectivity</th><td>USB-C (device/bootloader/debug), STEMMA QT / Qwiic I&sup2;C, RGB NeoPixel, 200&nbsp;mA+ LiPo charger (2.0&Prime;&nbsp;&times;&nbsp;0.9&Prime;)</td></tr>
+          </table>
+          <div class="cp-foot">
+            <span>Adafruit · Feather RP2040 USB Host</span>
+            <a href="https://cdn-learn.adafruit.com/downloads/pdf/adafruit-feather-rp2040-with-usb-type-a-host.pdf" target="_blank" rel="noopener noreferrer">Datasheet PDF ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- QUICK START -->
-  <section class="sec alt" id="quickstart">
+  <section class="sec" id="quickstart">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Get running</div>
