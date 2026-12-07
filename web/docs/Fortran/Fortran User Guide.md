@@ -2,7 +2,7 @@
 
 FOR-NEO is a self-hosted **ANSI Fortran 77 (X3.9-1978) subset compiler** for the **AIM-65 NEO** (WDC 65C816) that we developed as part of this project. It runs natively under **SD-DOS** (`/BIN/FORT.PGZ`) and compiles `.FOR` source files directly into compact, dead-code-stripped 65C816 `.PGZ` executables linked against the 16 KB Flash-resident `Math_ROM.raw` (`$25:0000`) by default (or self-contained with `--standalone`).
 
-For the full standards audit and exact numeric/intrinsic precision tables, see [FOR-NEO-COMPLIANCE-MATH.md](FOR-NEO-COMPLIANCE-MATH.md).
+For the full standards audit and exact numeric/intrinsic precision tables, see [Fortran 77 Compliance.md](Fortran%2077%20Compliance.md).
 
 ## Why Fortran?
 

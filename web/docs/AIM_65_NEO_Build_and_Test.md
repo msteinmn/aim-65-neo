@@ -35,6 +35,7 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 ### Installed Automatically
 
 - **Python test dependencies** — `pytest`, `pytest-xdist`, `pytest-sugar` (installed by `make setup-deps`)
+- **MicroPython source (`v1.29.0`)** — cloned into `Python/micropython/` and patched with `Python/patches/calypsi-518.patch` by `make setup-deps`
 
 > **Which target needs what:** `make` / `make build-all` need the Core Build + Host
 > tools. `make test-full` optionally needs `gfortran`. `make cpld` additionally
@@ -54,6 +55,7 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | `make fort` | Build the Fortran compiler as a `.PGZ` target executable (`FORT.PGZ`) |
 | `make fort-host` | Build the Fortran compiler as a **native host** binary (`build/fort_host`) |
 | `make go-vm` | Build the `gozc` Go bytecode compiler, host VM (`goz_vm_host`), and 65C816 Go VM (`build/cmd/GO.PGZ`) |
+| `make python-vm` | Build MicroPython for AIM-65 NEO (`build/cmd/PYTHON.PGZ`) |
 | `make os-sd` | Generate the OS SD-card image (`build/os_sd.img`, including `/BIN/*.PGZ`, `/FORTRAN/*.FOR`, and `/GO/*.GOZ`) |
 | `make parity` | Run byte-exact parity verification of disassembled Language ROMs against originals |
 | `make checksum` | Print SHA-256 checksums of all generated `.raw` ROM images |
@@ -80,8 +82,9 @@ make build-all   →  incremental rebuild:
   calypsi        →  build Calypsi C runtime library and example apps
   cmd            →  build Unix-like command .PGZ utilities
   fort-host      →  build native Fortran compiler host binary
-  go-vm          →  build gozc compiler, host Go VM, and /BIN/GO.PGZ
+  python-vm      →  build MicroPython (/BIN/PYTHON.PGZ)
   os-sd          →  generate OS SD-card image (build/os_sd.img)
+  go-vm          →  build gozc compiler, host Go VM, and /BIN/GO.PGZ
 ```
 
 ### Language ROM Parity Verification
@@ -108,7 +111,7 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 | `build/parity/` | Parity-verification reassembled `.raw` images |
 | `build/calypsi/` | Calypsi C runtime library, example `.hex` apps, `rom_syms.h`/`.inc` |
 | `build/calypsi/pgz/` | Example `.PGZ` executables (from `calypsi/examples/`) |
-| `build/cmd/` | Unix-like command `.PGZ` executables, `FORT.PGZ`, and `GO.PGZ` |
+| `build/cmd/` | Unix-like command `.PGZ` executables, `FORT.PGZ`, `GO.PGZ`, and `PYTHON.PGZ` |
 | `go_neo/build/phase2/` | `gozc` Go bytecode compiler and `goz_vm_host` host reference VM |
 | `build/build_math_rom` | Host builder merging `cg_num32.c` + hand-tuned 65C816 assembly into `Math_ROM.raw` |
 | `build/fort_host` | Native (host) Fortran compiler binary |
@@ -126,6 +129,7 @@ The project has **359 tests** total across Monitor, SD-DOS, Editor, Language ROM
 | `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
 | `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
 | `make test-go-vm` | 3-way differential Go VM suite (`go run` vs. `goz_vm_host` vs. 65C816 simulator) |
+| `make test-python-vm` | MicroPython VM, MathROM float, and `machine`/`time` M0 suites (`tests/test_python*.py`) |
 | `python3 go_neo/bench_neo.py` | 65C816 simulator benchmark suite for `/BIN/GO.PGZ` |
 | `python3 -m pytest tests/test_math_rom_*.py` | Shared Math ROM ABI, IEEE-754 ULP accuracy, Calypsi C, and Fortran integration suites |
 | `python3 tests/bench_math_rom.py --compare` | Deterministic A/B instruction-count benchmark (`cg_num32.c` baseline vs. hand-tuned 65C816 assembly) |
@@ -326,7 +330,7 @@ make go-vm                                         # builds gozc, goz_vm_host, a
 
 `make os-sd` automatically stages `/BIN/GO.PGZ` and 13 compiled example programs
 into `/GO/*.GOZ` on `build/os_sd.img`. See [Go User Guide](Go/Go-User-Guide.md)
-and [Go Technical Specification](Go/Go-Spec.md) for full details.
+and [Go Technical Specification](Go/Go-Specification.md) for full details.
 
 ## Mounting the SD-Card Image on macOS (Finder)
 

@@ -13,7 +13,7 @@ The **AIM-65 NEO Monitor** (Rev B) is stored in Flash Bank `$20` (`$20:E000–$2
 
 ## 2. Calypsi C / 65C816 Far API Jump Table (`$00FF00`)
 
-The Monitor exports a permanent **24-vector `JMP long` jump table** (`calypsi_api_table` in `monitor_vectors.s`) for Calypsi C (`libaim65neo.a`), `FOR-NEO` Fortran, and native 65C816 assembly applications.
+The Monitor exports a permanent **24-vector `JMP long` jump table** (`calypsi_api_table` in `monitor_vectors.s`) for Calypsi C (`libaim65neo.a`), `FOR-NEO` Fortran, `Go VM`, and `Python3`, and native 65C816 assembly applications.
 
 ### Calling Contract (All `$00FFxx` Vectors)
 
@@ -120,7 +120,8 @@ For firmware in Bank `$20` (such as SD-DOS and the full-screen Editor), the Moni
 
 | Symbol | Address | Default | Purpose |
 |---|---|---|---|
-| `IRQV4` | `$00:A400` | *(user)* | User hardware IRQ chain target (called by `IRQV3` when IRQ is not VIA `CA1` SD-Card Detect). |
+| `IRQV4` | `$00:A400` | *(legacy)* | Legacy 16-bit user IRQ vector (retired in native mode; use `IRQV4_FAR`). |
+| `IRQV4_FAR` | `$00:A4EA` | `IRQV4_FAR_DEFAULT` (`RTL`) | 24-bit `[lo, hi, bank]` native-mode user IRQ chain target; `IRQV3` saves/restores registers and executes `RTI` (handlers tail-chain via `JML`). |
 | `NMIV2` | `$00:A402` | `NMIV3` | Interceptable NMI RAM vector (also used as cold vs. warm reset signature). |
 | `IRQV2` | `$00:A404` | `IRQV3` | Interceptable IRQ/BRK RAM vector. |
 | `UIN` | `$00:A888` | *(user)* | User input driver hook when `INFLG == 'U'` (`C=0` init, `C=1` read char). |

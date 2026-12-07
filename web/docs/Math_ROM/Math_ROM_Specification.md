@@ -4,7 +4,7 @@
 
 Extracting the 32-bit `INTEGER*4`, IEEE-754 `REAL*4`, and transcendental math routines currently embedded by `FOR-NEO` into a **shared Flash-resident Math ROM (`Math_ROM.raw`)** with a fixed `JSL` jump table provides a single, reusable numerical library for the entire AIM-65 NEO platform:
 
-1. **Zero code duplication:** Fortran (`FOR-NEO`), an upcoming Go VM (assembly + Calypsi C), Calypsi C applications, and future ROM languages all share the same tested math implementation.
+1. **Zero code duplication:** Fortran (`FOR-NEO`), the Go VM (assembly + Calypsi C), MicroPython (`PYTHON.PGZ`), Calypsi C applications, and future ROM languages all share the same tested math implementation.
 2. **Smaller `.PGZ` binaries:** Compiled Fortran executables no longer embed copies of `cg_num32.c` routines, freeing Bank `$02` code space (`CG_CODE_MAX`) for larger user programs.
 3. **Drop-in Teensy 4.1 hardware acceleration:** Because every caller invokes routines through a fixed `JSL` jump table, the 65C816 software routines can later be replaced by a Teensy 4.1 NE hardware FPU backend **without recompiling** any existing Fortran `.PGZ`, Go VM, or C binaries.
 
@@ -192,7 +192,7 @@ Every optimized assembly primitive resides inside Bank `$25` and is invoked both
   * **Data Bank Register (`DBR`):** Must be preserved (`PHB` / `PHK` / `PLB` ... `PLB`) whenever a routine reads ROM lookup tables via 16-bit absolute indexed addressing in Bank `$25`. (`FOR-NEO` executes with `DBR = $02`; Calypsi C executes with `DBR = $01`.)
   * **Hardware Stack:** Net 0 bytes pushed/popped; exit via 16-bit `RTS`.
 * **IEEE-754 Numerical Semantics:**
-  * Exact sign handling, zero short-circuits (`±0.0`), and flush-to-zero on exponent underflow (`exp <= 0`).
+  * Exact sign handling with IEEE-754 signed-zero preservation (`±0.0`, including `-0.0 + -0.0 = -0.0`) and documented **Flush-To-Zero (FTZ)** for subnormal inputs and exponent underflow (`exp <= 0`).
   * Overflow saturation to signed infinity (`$7F800000` / `$FF800000`); division by zero produces signed infinity (`±Inf`).
   * Precision within `<= 1 ULP` of IEEE-754 single precision across normal ranges, passing all existing `gfortran` oracle tolerances.
 
@@ -363,7 +363,7 @@ Keeping `MATH_OPT_BASE` fixed at `$25:1000` and extending `MathOptROM` to `$25:3
 * **Callee-Preserved Temporaries Across Internal `JSR`:** Because Phase 4's `opt_fmul`, `opt_fadd`, `opt_fsub`, and `opt_fdiv` strictly preserve `DP_C32` (`$2C/$2E`), `DP_D32` (`$30/$32`), and `DP_NEG` (`$0A`), Phase 5 routines can hold live intermediate floats and flags in these slots across primitive calls (and spill additional intermediates to the hardware stack via `PHA`/`PLA`).
 * **Wrapper-Preservation Rule (`rt_fatan2` / `rt_flog10`):** Before hooking `opt_fatan` and `opt_flog`, audit `cg_num32.c`'s `rt_fatan2` and `rt_flog10` wrappers to ensure any DP slots they rely on across `JSR rt_fatan` or `JSR rt_flog` are preserved (or pushed/popped by `opt_fatan`/`opt_flog`).
 * **Zero-Overhead `DBR` Safety for Float Tables:** Use 24-bit absolute long indexed reads (`LDA long:TABLE,X`) for 4-byte float table fetches inside Bank `$25` so `DBR` is never modified; only switch `DBR` (`PHB; PHK; PLB ... PLB`) when calling `QSQR_SUM`/`QSQR_DIFF` directly (e.g., inside `opt_fsqrt` seed interpolation).
-* **Edge-Case Compatibility:** Preserve exact existing `cg_num32.c` edge-case semantics verified by `tests/test_fortran_transcendentals.py` (e.g., `sqrt(x <= 0) -> 0.0`, `log(x <= 0)` clamp/sentinel, `exp` overflow to `+Inf` and underflow to `0.0`, `tan` near poles).
+* **IEEE-754 Edge-Case Semantics:** Return quiet `NaN` (`$7FC00000`) on domain errors (`sqrt(x < 0)`, `log(x < 0)`, `sin`/`cos`/`tan(±Inf)`) and `NaN` inputs; return `-Inf` (`$FF800000`) for `log(±0.0)`; return `+Inf` (`$7F800000`) on `exp` overflow; preserve signed zero (`±0.0`) on `sqrt`, `sin`, `tan`, and `atan`; flush subnormals to signed zero (FTZ).
 
 ---
 
@@ -388,7 +388,7 @@ All tables are generated deterministically by `tools/gen_trans_tables.py` -> `sr
 * **Range Split:** For $x = 2^E \cdot m$ ($m \in [1, 2)$), write $E = 2k + p$ with $p = E \bmod 2 \in \{0, 1\}$. Result exponent is $k + 127 = \lfloor(\text{exp}_x + 127)/2\rfloor$, and $u = 2^p \cdot m \in [1, 4)$.
 * **16-Bit Interpolated Seed:** Index `SQRT_SEED_TBL` by `(p << 7) | m[22:16]`. Because $\Delta y = y_{i+1} - y_i < 256$ across both $[1, 2)$ and $[2, 4)$, a single 8×8 quarter-square multiply (`dy * m[15:8] >> 8`) yields $y_0$ accurate to $\epsilon_0 \le 1.5 \times 10^{-5}$ (~16 bits).
 * **Single Newton Refinement:** Compute $y_1 = \frac{1}{2}(y_0 + u / y_0)$ via one `opt_fdiv`, one `opt_fadd`, and an exponent decrement (`-1`). Relative error drops quadratically to $\epsilon_1 \approx \epsilon_0^2 / 2 \le 1.1 \times 10^{-10}$ (**>33 bits — `<= 1 ULP`**).
-* **Edge Cases:** $x \le 0 \to +0.0$.
+* **Edge Cases:** `±0.0` $\to$ `±0.0` (FTZ); $x < 0$ or `NaN` $\to$ `qNaN` (`$7FC00000`); `+Inf` $\to$ `+Inf`.
 
 #### 2. `opt_fsin`, `opt_fcos`, `opt_ftan` — 257-Entry Quadrant Table + 2nd-Order Horner
 * **Cody-Waite Range Reduction:** Compute $q = \lfloor |x| \cdot \frac{2}{\pi} \rfloor$ and $r = (|x| - q \cdot \text{PI2\_HI}) - q \cdot \text{PI2\_LO} \in [0, \pi/2]$ (`PI2_HI` has 12 trailing zero mantissa bits so `q * PI2_HI` is exact for $|q| < 4096$).

@@ -15,8 +15,9 @@ The design uses three cooperating parts:
 
 * **Hardware Link:** Single UART over a single USB-serial cable (`/dev/cu.usbserial-*` on macOS). No hardware flow control (`RTS`/`CTS`) is required because stop-and-wait block `ACK`/`NAK` paces both the UART FIFO and FAT16 sector writes.
 * **Memory Map:**
-  * SD-DOS and Monitor reside in Flash Bank `$20` (`$200000–$20FFFF`).
-  * Transfer block buffers (512-byte payload + framing metadata) live in SRAM (e.g., Bank `$05` staging area, matching existing dump/staging conventions), leaving Bank `$01` and Bank `$08–$0B` undisturbed for `.GOZ` loading and the Go GC heap.
+  * SD-DOS and Monitor loaded and reside in Flash Bank `$20` (`$200000–$20FFFF`), but the monitor runs in Bank `$0` after Reset.
+  * The UART Transfer code shall become part of SD-DOS, running in bank $20 in native, 16-bit mode.
+  * Transfer block buffers (512-byte payload + framing metadata) live in SRAM, leaving Bank `$01–$1E` undisturbed.
 * **Filesystem:** FAT16 volume on the SD card with 8.3 filenames and subdirectories (such as `/BIN`, `/GO`, `/FORTRAN`, `/EXAMPLES`).
 * **Build & Test Integration:** `make setup-deps` ensures `pyserial` is installed; `make` / `make neo` / `make test` verify ROM assembly, SD-DOS behavior, and end-to-end transfer tests.
 

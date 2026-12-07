@@ -80,4 +80,3 @@
 * Arithmetic `IF`, computed/assigned `GOTO`, `ASSIGN`, `PAUSE`, `ENTRY`, alternate `RETURN` (`*n`), statement functions, `EXTERNAL`/`INTRINSIC` procedure arguments, Fortran 90 free-form / `ENDDO`
 * Direct-access / unformatted / scratch file I/O (`ACCESS='DIRECT'`, `FORM='UNFORMATTED'`, `RECL=`, `REC=`, `STATUS='SCRATCH'`)
 * Inverse/hyperbolic trig (`ASIN`, `ACOS`, `SINH`, `COSH`, `TANH`), `AINT`, `ANINT`, and lexical character intrinsics (`LGE`, `LGT`, `LLE`, `LLT`)
-````[cite: 8, 9, 13, 14, 15, 16]

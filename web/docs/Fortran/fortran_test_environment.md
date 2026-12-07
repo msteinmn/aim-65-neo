@@ -69,7 +69,7 @@ runtime-stripping regressions, and 65C816 memory limits are caught early:
 
 ## 4. What the Suite Validates
 
-The repository currently runs **301 total tests** across the full regression
+The repository runs across the full regression
 suite, including the Fortran compiler and runtime suites:
 
 - **ANSI X3.9-1978 compliance & benchmarks (Phases 1–5, Steps A–C)**:
@@ -102,3 +102,4 @@ Build both `fort_host` and native `FORT.PGZ`, and refresh the OS SD image:
 
 ```bash
 make fort os-sd
+```

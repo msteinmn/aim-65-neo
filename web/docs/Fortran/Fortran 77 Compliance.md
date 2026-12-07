@@ -4,7 +4,7 @@
 
 FOR-NEO is a self-hosted **ANSI X3.9-1978 (Fortran 77) subset compiler** targeting the WDC 65C816 (AIM-65 NEO). Both the host cross-compiler (`build/fort_host`) and the native SD-DOS executable (`/BIN/FORT.PGZ`) build from the same C99 source tree and emit byte-for-byte identical `.PGZ` binaries.
 
-* **Regression status:** 301/301 repository tests passing across Monitor, SD-DOS, Calypsi C, Shared Math ROM (Phases 1–5), and `FOR-NEO` (Phases 1–5, Steps A–C, dead-code stripping, transcendentals, and documentation examples).
+* **Regression status:** Full repository regression suite passing across Monitor, SD-DOS, Calypsi C, Shared Math ROM (Phases 1–5), and `FOR-NEO` (Phases 1–5, Steps A–C, dead-code stripping, transcendentals, and documentation examples).
 * **Strictness:** Where a Fortran 77 feature is implemented, FOR-NEO enforces ANSI X3.9-1978 rules strictly (columns 1–72, 6-character identifiers without underscores, zero-trip `DO` loops, column-major arrays, non-recursive `FUNCTION`s, specification-before-executable ordering).
 * **Scope:** Omitted standard features are explicitly rejected at compile time with `[UNSUPPORTED]` diagnostics rather than silently miscompiled.
 

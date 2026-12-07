@@ -57,7 +57,7 @@ The following table reconciles the initial draft strategy with 65C816 hardware c
 | `$00:2000–$00:9FFF` | 32 KB | `Bank0RAM` (Frame Cache) | **Active Goroutine Frame Cache** (128 × 256-byte aligned Direct Page frames). |
 | `$00:A000–$00:AFFF` | 4 KB | *(Unmapped / I/O)* | Strictly untouched. |
 | `$00:B000–$00:DFFF` | 12 KB | `Bank0_LanguageRAM` | Optional hot assembly overlay / scratch; free for language ROM overlays when VM is not running. |
-| `$00:E000–$00:FFFF` | 8 KB | `MonitorROM` | Monitor ROM, `calypsi_api_table` (`$00FF84`), `monitor_trampolines` (`$00FF80`), vectors. |
+| `$00:E000–$00:FFFF` | 8 KB | `MonitorROM` | Monitor ROM, `calypsi_api_table` (`$00FF00`), `monitor_trampolines` (`$00FF80`), vectors. |
 
 #### Extended SRAM (`$01:0000–$1F:FFFF`, 2 MB) & Flash (`$20:0000–$27:FFFF`, 512 KB)
 | Address Range | Bank(s) | Size | Region | Go VM Usage |
@@ -232,7 +232,7 @@ Execute strictly in order. Do not advance past a phase until its **Gate** passes
 
 ### Phase 2 — Minimal C VM on 65C816
 1. Implement `.GOZ` loader (loading bytecode into `Bank1_RAM`) and C `switch`-based dispatch loop in Calypsi C, linked against `libaim65neo.a` (`neo_i32_*`, `neo_f*`).
-2. Implement Bank 0 frame allocation (`$00:2000–$00:9FFF`), integer/float ops, branches, calls, and `fmt.Println` via `calypsi_api_table` (`$00FF84`).
+2. Implement Bank 0 frame allocation (`$00:2000–$00:9FFF`), integer/float ops, branches, calls, and `fmt.Println` via `calypsi_api_table` (`$00FF00`).
 3. Build the bytecode-level stepper/tracer (`-trace` flag dumping `IP`, opcode, and active slots).
 * **Gate:** All Phase 1 test programs pass 3-way differential testing on the 65C816 simulator.
 
@@ -454,8 +454,8 @@ Benchmark            GOZ Bytes   65C816 Steps  Est ms @ 8MHz
 * **Eliminated 48 KB BSS Staging Buffer:** `main_neo.c` streams `.GOZ` files directly into Bank `$01` (`$01:0000-$01:FFFF`), removing the 16 KB/32 KB staging ceiling while keeping `/BIN/GO.PGZ` compact (**42,534 bytes**).
 * **256 KB Unzeroed Heap (`$08:0000-$0B:FFFF`):** The BiBOP GC heap is scaled to 64 x 4 KB pages (256 KB) across Banks `$08-$0B` without bulk memory zeroing on boot, with 32-bit page-offset arithmetic in `gc_mark_handle()` and 24-bit `[dp]` indirect-long addressing in `vm_asm.s`.
 
-### 8.2 Lazy VIA Timer 1 Preemption (`IRQV4` & `OP_YIELD`)
-* **Hardware Timer ISR (8.2 ms Quantum):** `goz_preempt_init()` / `goz_preempt_fini()` in `go_neo/vm/goz_vm.c` configure VIA Timer 1 in continuous free-run mode (`$FFFF` = ~65,536 cycles / ~8.2 ms @ 8 MHz) and install a 40-byte ISR stub at `$00:B002` (chaining `saved_v4` at `$00:B030`) that acknowledges `T1CL` and sets `$00:B000`.
+### 8.2 Lazy VIA Timer 1 Preemption (`IRQV4_FAR` & `OP_YIELD`)
+* **Hardware Timer ISR (8.2 ms Quantum):** `goz_preempt_init()` / `goz_preempt_fini()` in `go_neo/vm/goz_vm.c` configure VIA Timer 1 in continuous free-run mode (`$FFFF` = ~65,536 cycles / ~8.2 ms @ 8 MHz) and install a 24-byte `IRQV4_FAR` (`$00:A4EA`) ISR stub at `$00:B002` that acknowledges `T1CL`, sets `$00:B000`, and tail-chains via a patched `JML` (`$5C`) to the saved 24-bit `IRQV4_FAR` vector.
 * **Lazy Arming & Yield Short-Circuit:** Timer 1 stays masked until `OP_GO` spawns a second goroutine, and is masked again in `OP_GO_EXIT` when active goroutines drop back to `<= 1` (zero IRQ overhead for single-goroutine programs; `02_rec_fib.go` improved from 5.28M to 966.5k steps). `OP_YIELD` (`0x85`) also short-circuits if `sched_pick_next()` selects the same goroutine.
 * **Safepoint Dispatch:** `goz_asm_run` in `go_neo/vm/vm_asm.s` saves/restores `P` (`PHP`/`PLP`) and runs `CLI` on entry; non-zero `$00:B000` dispatches `OP_YIELD`, preempting CPU-bound spin loops (`p8_41_preempt_spin.go`).
 

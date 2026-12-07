@@ -687,7 +687,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       <div class="hl-grid">
         <a class="hl rv" href="technical.html#overview" style="--c:var(--phos)"><b>SYSTEM</b><h3>Monitor &amp; SD-DOS</h3><p>The original monitor behaviour, preserved — plus a FAT16 filesystem with directories and .PGZ program loading.</p><em>Technical page →</em></a>
         <a class="hl rv" href="technical.html#overview" style="--c:var(--violet)"><b>LANGUAGES</b><h3>All vintage Languages</h3><p>BASIC, Assembler, Forth + Math Pack, PL/65 and Pascal, parity-verified, and re-linked for the new monitor.</p><em>Technical page →</em></a>
-        <a class="hl rv" href="technical.html#overview" style="--c:var(--blue)"><b>TOOLCHAIN</b><h3>Calypsi C and Fortran</h3><p>Calypsi 65816 C, a 16 KB Shared Math ROM, twelve Unix-like utilities, and a self-hosted Fortran 77 compiler.</p><em>Technical page →</em></a>
+        <a class="hl rv" href="technical.html#overview" style="--c:var(--blue)"><b>PROGRAMMING</b><h3>C, Fortran, Go, Python</h3><p>Calypsi 65816 C, a 16 KB Shared Math ROM, twelve Unix-like utilities, and a native Fortran 77 compiler, a Go VM, and Python3.</p><em>Technical page →</em></a>
         <a class="hl rv" href="technical.html#hardware" style="--c:var(--amber)"><b>HARDWARE</b><h3>Co-processors</h3><p>Teensy 4.1 NE and Adafruit RP2040 are powerful co-processors that provide modern capabilities and applications.</p><em>Datasheets →</em></a>
       </div>
     </div>
@@ -799,8 +799,8 @@ resetCap();
 /* ── ticker ── */
 var TICK=[["CPU","WDC 65C816"],["CLOCK","8 MHz → 1 Hz"],["SRAM","2 MB"],["FLASH","512 KB"],
   ["FILESYSTEM","FAT16 SD-DOS"],["ORIGINAL LANGUAGES","BASIC · ASM · FORTH · PL/65 · PASCAL"],
-  ["UTILITIES","LINUX STYLE"],["MATH ROM","16 KB IEEE-754 FP &amp; TRIG"],["TESTS","301 REGRESSION"],["CPLD","EPM570T100C5"],
-  ["RTC","DS3231M ±5 ppm"],["PROGRAMMING","ASSEMBLER · FORTRAN · C"], ["EDITOR","NANO-STYLE"]];
+  ["UTILITIES","LINUX STYLE"],["MATH ROM","16 KB IEEE-754 FP &amp; TRIG"],["TESTS","356 REGRESSION"],["CPLD","EPM570T100C5"],
+  ["RTC","DS3231M ±5 ppm"],["PROGRAMMING","ASSEMBLER · FORTRAN · C· Go· Python"], ["EDITOR","NANO-STYLE"]];
 (function(){var h="";for(var r=0;r<2;r++)for(var i=0;i<TICK.length;i++)h+="<span>"+TICK[i][0]+" <b>"+TICK[i][1]+"</b></span>";$("ticker").innerHTML=h;})();
 
 /* ── parallax ── */

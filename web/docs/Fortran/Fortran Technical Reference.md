@@ -79,7 +79,7 @@ Compiled programs emit a single **PGZ (`'Z'`)** segment loaded at **`$02:0000`**
 * **Shared Math ROM by default (`$25:0000`):** All 22 32-bit `INTEGER*4` (`NEG`, `MUL`, `DIVMOD`, `POW`, `CMP`), IEEE-754 `REAL*4` (`I2F`, `F2I`, `ADD`, `SUB`, `MUL`, `DIV`, `CMP`, `SQRT`, `POW_I`), and transcendental operations (`SIN`, `COS`, `TAN`, `EXP`, `LOG`/`ALOG`, `LOG10`/`ALOG10`, `ATAN`, `ATAN2`) emit 4-byte `JSL $25xxxx` calls into the 16 KB `Math_ROM.raw`. Because `FOR-NEO` runs with `DPR = $1000`, operands in `DP_A32`/`DP_B32` require zero copying, and hand-tuned 65C816 assembly + ROM lookup tables deliver **1.4x-9x** faster core FP and **3.6x-25x** faster transcendentals while shrinking trig-heavy `.PGZ` binaries by >3 KB.
 * **`--standalone` CLI mode:** Passing `--standalone` disables `$25:xxxx` `JSL` calls and embeds dead-code-stripped `cg_num32.c` 65C816 math/transcendental bodies directly into the `.PGZ` executable.
 * **Embedded runtime & dead-code stripping:** 16-bit integer helpers (`rt_mul16`, `rt_divmod16`, `rt_pow16`), `CHARACTER` ops (`RT_BASE_CHAR_OPS`), `FORMAT` engine (`RT_BASE_FMT_IO`), and 32-bit `I`/`F`/`E` I/O formatters (`N32_I32_IO`, `N32_F32_IO`) are emitted into the `.PGZ` only when referenced.
-* **I/O & `FORMAT`:** Monitor UART (`JSL $00FF8C` / `$00FF90`), SD-DOS sequential file vectors (2 simultaneous slots with `OPEN`/`CLOSE`/`READ`/`WRITE`/`REWIND`/`ENDFILE`/`BACKSPACE`/`INQUIRE`), internal `CHARACTER` buffer I/O (`DP_IO_MODE=3`), and tab-buffered line flushing via `CG_IO_LINE_BUF`.
+* **I/O & `FORMAT`:** Monitor UART (`JSL $00FF08` / `$00FF0C`), SD-DOS sequential file vectors (2 simultaneous slots with `OPEN`/`CLOSE`/`READ`/`WRITE`/`REWIND`/`ENDFILE`/`BACKSPACE`/`INQUIRE`), internal `CHARACTER` buffer I/O (`DP_IO_MODE=3`), and tab-buffered line flushing via `CG_IO_LINE_BUF`.
 * **Pass-by-reference calls:** Call sites pass 16-bit Bank `$02` pointers in `g->param_base` (and string lengths in `g->char_len_base`). Rvalue expressions spill to 2-byte (16-bit) or 4-byte (`INTEGER*4`/`REAL*4`) temporaries. Return values arrive in `A` (16-bit), `DP_A32_LO/HI` (32-bit), or `DP_SPTR0/SLEN0` (`CHARACTER`).
 
 ## Native Toolchain, Host Cross-Compiler & OS SD Packaging
@@ -91,7 +91,7 @@ Compiled programs emit a single **PGZ (`'Z'`)** segment loaded at **`$02:0000`**
 
 ## Verification Suite
 
-The Fortran and Math ROM suites run as part of the full **301-test** repository regression suite (`make test` / `make test-full`):
+The Fortran and Math ROM suites run as part of the full repository regression suite (`make test` / `make test-full`):
 
 | Test File | Scope |
 |---|---|

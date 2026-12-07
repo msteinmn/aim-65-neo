@@ -1,4 +1,4 @@
-![AIM-65 NEO](../assets/img/AIM-65_NEO_Intro.jpg)
+![AIM-65 NEO](assets/img/AIM-65_NEO_Intro.jpg)
 
 # AIM-65 NEO
 
@@ -25,10 +25,11 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 | Subsystem | Specification & Capabilities |
 | :--- | :--- |
 | **CPU** | WDC **65C816** (6502-compatible 8/16-bit core with 24-bit addressing), running up to **8 MHz** and down to **1 Hz** / single-step |
-| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
 | **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including a **16 KB Shared Math ROM** (`$250000–$253FFF`) |
+| **VIA 65C22 and UART** | Allocated in (`$00A000–$00AFFF`), I2C Master, USB, RTC Clock |
+| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
 | **Storage** | FAT16 **SD-card** storage with subdirectories, paths, and `.PGZ` / `.GOZ` program loading |
-| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O, and hardware **RTC** |
+| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O |
 | **Glue Logic** | **Altera MAX II EPM570** CPLD (synthesized in one command via Docker Quartus — no local Quartus install required) |
 
 ---
@@ -37,13 +38,13 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 
 AIM-65 NEO layers a clean, inspectable software stack from low-level system control up to modern runtimes:
 
-1. **Monitor & Screen Editor:** Native 65C816 Monitor (preserving classic AIM-65 workflows plus single-step and slow-clock debugging) and full-screen text editor.
-2. **SD-DOS & `.PGZ` Utilities:** FAT16 filesystem, directory navigation, `.PGZ` loader, and Unix-style tools (`MORE`, `HEAD`, `TAIL`, `WC`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FLASHRAW`).
+1. **Monitor & Screen Editor:** Native 65C816 Monitor (preserving classic AIM-65 workflows plus single-step and slow-clock debugging), mnemonic entry, disassembler, breakpoints, register and memory view/change, and a new full-screen nano-style text editor.
+2. **SD-DOS & `.PGZ` Utilities:** FAT16 filesystem, directory navigation with wildcards, `.PGZ` loader, and Unix-style tools (`MORE`, `HEAD`, `TAIL`, `WC`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FLASHRAW`).
 3. **Legacy AIM-65 Languages (Byte-Exact ROM Parity):** Original **BASIC**, **Assembler**, **Forth + Math Pack**, **PL/65**, and **Pascal**, disassembled and re-linked with byte-exact SHA-256 parity verification.
-4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math ROM or standalone.
-5. **C (`Calypsi 65816`):** Hosted C toolchain (`cc65816` / `ln65816`) with `libaim65neo.a`, standard `libc` stubs, SD-DOS/RTC/VIA/Math ROM headers, and `.PGZ` / `.HEX` executables.
-6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover`.
-
+4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math library.
+5. **C (`Calypsi 65816`):** C-Runtime with `libaim65neo.a`, standard `libc` stubs and headers, SD-DOS/RTC/VIA/Math ROM headers and file system operations, and `.PGZ` / `.HEX` executables.
+6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler.
+7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime. We found a few Calypsi C-Compiler bugs in the process, which we filed. 
 ---
 
 ## Quick Start
@@ -63,6 +64,7 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 | :--- | :--- |
 | `src/` | Monitor, SD-DOS, editor, `.PGZ` utilities & Fortran compiler sources |
 | `go_neo/` | `gozc` bytecode compiler, host VM, 65C816 VM (`GO.PGZ`), benchmarks & tests |
+| `python/` | `python` MicroPython source, build, and test files |
 | `languages/` | Original AIM-65 ROM images, disassembler & parity tools |
 | `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
 | `aim65_neo_sim/` | Python 65C816 system simulator |

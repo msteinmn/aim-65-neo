@@ -8,7 +8,8 @@ This document provides a detailed description of the headers, macros, structs, m
 
 `aim65neo.h` is the top-level convenience header for AIM-65 NEO C applications. Including `<aim65neo.h>` pulls in all subsystem headers in order:
 
-* `<aim65neo/monitor.h>` — Direct UART Channel A I/O and system services
+* `<aim65neo/monitor.h>` — Direct UART Channel A I/O, `NEO_IRQV4_FAR` vector macro, and system services
+* `<aim65neo/irq.h>` — 24-bit `IRQV4_FAR` (`$00:A4EA`) C interrupt handler installation, chaining, and critical-section helpers
 * `<aim65neo/sddos.h>` — Non-interactive FAT16 SD-DOS file, directory, and path APIs
 * `<aim65neo/rtc.h>` — Real-time clock (`neo_rtc_t`) read/write functions
 * `<aim65neo/via.h>` — Bank `$00` system registers, 65C22 VIA registers, and XR16M752 DUART Channel A registers
@@ -33,12 +34,36 @@ Declares non-prompting UART Channel A console primitives and system-level helper
 * `void uart_puts(const char *s)`
   * **Behavior:** Transmits a NUL-terminated string `s` sequentially over UART Channel A.
 
+### Native User IRQ Vector
+
+* `NEO_IRQV4_FAR` (`(volatile uint8_t __far *)0x00A4EAUL`)
+  * **Purpose:** 3-byte 24-bit `[lo, hi, bank]` native-mode user IRQ chain vector at `$00:A4EA–$00:A4EC` (with 1 pad byte at `$00:A4ED`).
+
 ### System Services
 
 * `uint16_t neo_sys_info(void)`
   * **Behavior:** Queries system memory configuration and returns the total number of RAM banks available (for example, `32` for 2 MB of SRAM).
 * `_Noreturn void neo_warm_start(void)`
   * **Behavior:** Performs a warm start / return to the AIM-65 NEO Monitor without returning to the caller.
+
+---
+
+## 2a. Native-Mode IRQ API (`irq.h`)
+
+Provides safe C-level installation, chaining, and teardown on the Monitor's 24-bit `IRQV4_FAR` (`$00:A4EA`) vector (backed by `drivers/irq_api.s`). The assembly trampoline switches DirectPage to a dedicated ISR DirectPage (`$00:1100–$00:11FF`) and sets `DBR=$01` before calling the C handler, preventing corruption of main-thread C virtual registers (`$00:0200`) or Math ROM scratch (`$00:1000`).
+
+### Types & Functions
+
+* `typedef void (*neo_irq_handler_t)(void)`
+  * **Contract:** C interrupt callback invoked by the `IRQV4_FAR` trampoline. Must check and clear its own hardware interrupt source; must **not** call non-reentrant `libc` (`printf`, `malloc`), SD-DOS, or Math ROM routines.
+* `void neo_irq_install(neo_irq_handler_t handler)`
+  * **Behavior:** Under `SEI`, saves the current 3-byte `IRQV4_FAR` vector into a RAM `JML` tail-chain slot and installs the C trampoline. Calling it again replaces the active C callback without re-chaining.
+* `void neo_irq_uninstall(void)`
+  * **Behavior:** Under `SEI`, restores the saved 3-byte `IRQV4_FAR` vector. The caller **must** disable and clear its hardware interrupt source before calling `neo_irq_uninstall()`.
+* `uint8_t neo_irq_disable(void)`
+  * **Behavior:** Saves the processor status register `P` and sets the IRQ mask (`SEI`), returning the saved `P` byte.
+* `void neo_irq_restore(uint8_t saved_p)`
+  * **Behavior:** Restores the processor status register `P` previously returned by `neo_irq_disable()`.
 
 ---
 
@@ -166,7 +191,7 @@ Defines `volatile uint8_t __far *` dereference macros for memory-mapped hardware
 
 ## 6. Shared Flash Math ROM API (`math32.h`)
 
-Declares C bindings to the Shared Flash Math ROM (`$25:0000`, backed by `Math_ROM.raw` and the `$00:0220` register block) for 32-bit signed integer arithmetic and IEEE-754 single-precision (`float`) math.
+Declares C bindings to the Shared Flash Math ROM (`$25:0000`, backed by `Math_ROM.raw` and the `$00:1000–$00:105F` Math Direct Page / `$00:1020–$00:1033` register block) for 32-bit signed integer arithmetic and IEEE-754 single-precision (`float`) math.
 
 ### 32-Bit Signed Integer Functions
 

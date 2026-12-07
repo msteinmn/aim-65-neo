@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="AIM-65 NEO technical reference — architecture, memory map, build pipeline, documentation, hardware datasheets and quick start.">
 <title>AIM-65 NEO — Technical Reference</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230969da'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='11' font-weight='bold' fill='white' text-anchor='middle'%3E816%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap" rel="stylesheet">
@@ -292,6 +292,9 @@ FORT     PGZ    18224
         <div class="f rv" style="--c:#b08800"><h3>Shared Math ROM</h3><p>16 KB Bank&nbsp;$25 library (<code>Math_ROM.raw</code>) with hand-tuned 65C816 IEEE-754 FP and table-driven transcendentals shared by C, Fortran, and assembly.</p></div>
         <div class="f rv" style="--c:#0969da"><h3>Simulator</h3><p>Python 65C816 HW system emulator with full regression tests, parallel execution of tests, and real user experience.</p></div>
         <div class="f rv" style="--c:#bc4c00"><h3>CPLD Glue Logic</h3><p>Altera MAX II EPM570 design with Verilog source, synthesized via Docker Quartus II 13.0sp1 — no local Quartus install needed.</p></div>
+        <div class="f rv" style="--c:#1a7f37"><h3>Go Compiler / VM</h3><p>Running concurrent Go programs on NEO with an Assembler optimized VM bytecode interpreter.</p></div>
+        <div class="f rv" style="--c:#bc4c00"><h3>Python3 for NEO</h3><p>Original <a href="https://micropython.org/" target="_blank" rel="noopener noreferrer">MicroPython</a> compiled for the NEO runs native Python3 programs.</p></div>
+        <div class="f rv" style="--c:#cf222e"><h3>File Transfer</h3><p>Transfer files to and from the NEO's SD Card to your host computer.</p></div>
       </div>
     </div>
   </section>
@@ -361,15 +364,22 @@ FORT     PGZ    18224
         <code>make test</code> runs the test suite.</p>
       </div>
       <div class="pipe">
-        <div class="step rv"><b>check-tools</b><span>Verify the Calypsi 65816 toolchain is on PATH.</span></div>
-        <div class="step rv"><b>parity</b><span>Disassemble, reassemble, SHA-256 compare all six language images.</span></div>
-        <div class="step rv"><b>neo</b><span>Assemble monitor, SD-DOS, editor &amp; languages; link to <code>.raw</code>.</span></div>
-        <div class="step rv"><b>math-rom</b><span>Build 16 KB <code>Math_ROM.raw</code> (Bank&nbsp;$25) &amp; <code>math_syms</code>.</span></div>
-        <div class="step rv"><b>checksum</b><span>Print SHA-256 of every generated ROM image.</span></div>
-        <div class="step rv"><b>calypsi</b><span>Build <code>libaim65neo.a</code> and the example C applications.</span></div>
-        <div class="step rv"><b>cmd</b><span>Build the twelve Unix-like <code>.PGZ</code> utilities.</span></div>
-        <div class="step rv"><b>fort-host</b><span>Build the native Fortran cross-compiler.</span></div>
-        <div class="step rv"><b>os-sd</b><span>Generate the bootable <code>build/os_sd.img</code>.</span></div>
+        <div class="step rv"><b>build-all</b><span>Incremental build of all ROMs, libraries, target commands, host tools, and the OS SD image.</span></div>
+        <div class="step rv"><b>check-tools</b><span>Verify the Calypsi 65816 toolchain (<code>as65816</code>, <code>ln65816</code>, <code>cc65816</code>, <code>nlib</code>) is on PATH.</span></div>
+        <div class="step rv"><b>setup-deps</b><span>Install Python test dependencies and audit all required external build tools (Core, Host, Fortran, CPLD/Docker).</span></div>
+        <div class="step rv"><b>parity</b><span>Disassemble, reassemble, and SHA-256 compare all six language images for byte-exact parity verification.</span></div>
+        <div class="step rv"><b>neo</b><span>Assemble monitor, SD-DOS, editor &amp; languages; link to unified <code>.raw</code> ROM images.</span></div>
+        <div class="step rv"><b>math-rom</b><span>Build 16 KB <code>Math_ROM.raw</code> (Bank&nbsp;$25) and generate <code>math_syms</code> headers.</span></div>
+        <div class="step rv"><b>checksum</b><span>Print SHA-256 hashes of every generated ROM image.</span></div>
+        <div class="step rv"><b>calypsi</b><span>Build <code>libaim65neo.a</code> runtime library and example C applications.</span></div>
+        <div class="step rv"><b>cmd</b><span>Build the twelve Unix-like <code>.PGZ</code> utilities (MORE, HEAD, TAIL, WC, GREP, SED, FIND, CUT, DIFF, PATCH, FLASHRAW, FORT).</span></div>
+        <div class="step rv"><b>fort-host</b><span>Build the native host Fortran compiler (<code>build/fort_host</code>).</span></div>
+        <div class="step rv"><b>fort</b><span>Build the self-hosted target Fortran compiler for NEO (<code>FORT.PGZ</code>).</span></div>
+        <div class="step rv"><b>python-vm</b><span>Compile MicroPython for NEO to run native Python3 programs (<code>PYTHON.PGZ</code>).</span></div>
+        <div class="step rv"><b>go-vm</b><span>Build the Go compiler and VM bytecode interpreter for NEO.</span></div>
+        <div class="step rv"><b>os-sd</b><span>Generate the bootable <code>build/os_sd.img</code> (aggregates ROMs, commands, Fortran, Go, and Python).</span></div>
+        <div class="step rv"><b>cpld</b><span>Synthesize and verify the Altera MAX II CPLD design via Docker Quartus.</span></div>
+        <div class="step rv"><b>test</b><span>Run the fast or full <code>pytest</code> regression suite (use <code>test-full</code> to include slow tests).</span></div>
       </div>
     </div>
   </section>

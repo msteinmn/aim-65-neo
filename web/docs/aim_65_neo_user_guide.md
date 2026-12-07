@@ -9,16 +9,17 @@ Welcome to the **AIM-65 NEO**, an open-source 65C816 educational single-board co
 The AIM-65 NEO pairs classic, transparent 6502/65C816 architecture with modern memory, programmable glue logic, and microcontroller I/O.
 
 * **Processor — WDC W65C816S:** At reset, the Monitor copies itself from Flash (`$20:E000`) into Bank `$00` shadow SRAM (`$00:E000–$00:FFFF`) and runs in **65C816 Native 8-bit mode (`E=0, M=1, X=1`)** with full 24-bit linear addressing. Classic Language ROMs (`BASIC`, `Assembler`, `Forth`, `PL/65`, `Pascal`) automatically switch into 100% 6502-compatible **Emulation mode (`E=1`)** when launched, while modern C, Fortran, and 65C816 assembly programs run in full 16-bit Native mode.
-* **I/O Controller — W65C22 (VIA):** Versatile Interface Adapter (`$00:A800–$00:A80F`) providing parallel I/O ports, timers, and interrupt/handshake lines (including `PA6`/`CA1` SD Card Detect hot-swap IRQ).
+* **I/O Controller — W65C22 (VIA):** Versatile Interface Adapter (`$00:A800–$00:A80F`) providing parallel I/O ports, timers, and interrupt/handshake lines (including `PA6`/`CA1` SD Card Detect hot-swap IRQ). VIA Timer 1 is also used for Go VM preemptive scheduling interrupts and the MicroPython `time` module timebase.
 * **Serial I/O — XR16M752 DUART:** Dual-channel hardware UART (`$00:A900–$00:A90F`) with hardware FIFO and Auto-RTS/CTS flow control (Channel A = console terminal, Channel B = auxiliary/I2C bridge).
 * **Memory — 2 MB SRAM & 512 KB Flash:**
   * **2 MB Static RAM (`$000000–$1FFFFF`):** Zero-wait-state RAM for user programs, C applications, and native on-target compilation (`Bank $1F` is reserved for SD-DOS/Editor system BSS).
   * **512 KB Flash (`$200000–$27FFFF`):** Non-volatile storage housing the Monitor kernel, SD-DOS, full-screen editor, 65C816 disassembler, classic Language ROMs (BASIC, NMOS 6502 Assembler, Forth + Mathpack, PL/65, and Instant Pascal), and the **16 KB Shared Math ROM (`Math_ROM.raw` at `$25:0000–$25:3FFF`)**.
 * **Bus Signal LEDs:** Dedicated LEDs across all address, data, and control bus signals provide immediate, real-time visual feedback during single-stepping, slow-clock tracing, and hardware debugging.
 * **Programmable Glue Logic (CPLD):** An onboard Altera MAX II (`EPM570T100C5`) CPLD handles address decoding, bank switching, shadow-RAM write protection, single-step/BRK-trap/slow-clock softswitches, and the hardware FIFO SD-Card SPI controller via open-source Verilog.
-* **Teensy 4.1 NE:** High-speed ARM-based co-processor (`$00:A840–$00:A87F`) offering real-time bus logging, bus mastering, Flash programming, and future DMA / hardware FPU co-processor acceleration.
+* **Teensy 4.1 NE:** High-speed (600 MHz) ARM-based co-processor (`$00:A840–$00:A87F`) offering real-time bus logging, bus mastering, Flash programming, and future DMA / hardware FPU co-processor acceleration.
 * **Adafruit RP2040:** Dual-core co-processor providing CPLD programming, SPI display output (via I2C), and expansion flexibility.
 * **Real-Time Clock (DS3231M RTC):** Battery-backed hardware RTC accessible from the Monitor (`T` / `0`), SD-DOS, and standard C `time()` APIs.
+* **Expansion Connectors:** 80-pin expansion, SPI Display, PMOD Connector, CPLD Programming connector, VIA port connector, Reset button, clock selector switch, connector for CH9350 USB for e.g. keyboard
 
 ---
 
@@ -41,7 +42,7 @@ From the repository root, run:
 * The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img`, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000`).
 * The simulator runs interactively inside your current terminal window. Once booted, you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
 
-Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 301-test regression suite.
+Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 351-test regression suite.
 
 ```bash
 ./run_sim.sh --help
@@ -71,6 +72,12 @@ Connect the AIM-65 NEO to your workstation via USB and open a serial terminal se
 
 Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow control) with your preferred terminal emulator:
 
+* **`tools/neo.py term` (macOS / Linux — recommended for file transfers):**
+  ```bash
+  python3 tools/neo.py term --port /dev/cu.usbserial-XXXX
+  ```
+  *(Press `Ctrl-T` (or `Ctrl-]`) to open the `neo>` prompt for `put`/`get` file transfers without closing the serial connection; see Section 5.)*
+
 * **`screen` (macOS / Linux):**
   ```bash
   screen /dev/cu.usbmodemXXXX 115200
@@ -95,7 +102,7 @@ Press **Reset** on the AIM-65 NEO board (or press **Enter** in the terminal). Th
 
 ## 4. Complete Monitor Command Reference
 
-At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prompt). Commands are single-character keys (case-insensitive). Addresses accept 16-bit (`AAAA`) or 24-bit (`BB:AAAA`, `BKBB:AAAA`, or 5–6 hex digits) formats.
+At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prompt). Commands are single-character keys (case-insensitive). Addresses accept 16-bit (`AAAA`) or 24-bit (`BB:AAAA`, `BKBB:AAAA`, or 3–6 hex digits) formats.
 
 ### Memory Inspection, Editing & Assembly
 
@@ -164,7 +171,7 @@ At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prom
 
 ### Quick Session Example (Monitor -> SD-DOS)
 
-SD-DOS accepts lowercase and uppercase input. Pressing **`TAB`** expands paths (in uppercase, matching FAT16) or lists matching candidates below the prompt:
+SD-DOS accepts lowercase and uppercase input. Pressing **`TAB`** expands paths (in uppercase, matching FAT16) or lists matching candidates below the prompt, wildcard * and ? accepted:
 
 ```text
 < >
@@ -181,3 +188,58 @@ SD>
 SD> help
 LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT HELP
 ```
+
+---
+
+## 5. Transferring Files over USB UART (`tools/neo.py`)
+
+You can copy files directly between your workstation and the AIM-65 NEO FAT16 SD card over the console USB-serial cable—without removing the SD card. The Monitor automatically detects the transfer preamble while idle at the `<` prompt, hands off to SD-DOS, validates 512-byte blocks with CRC-16, and returns cleanly to `<`.
+
+### Prerequisites
+* **Python 3.7+** and **`pyserial`** (installed automatically via `make setup-deps`).
+* AIM-65 NEO sitting at the **Monitor `<` prompt**.
+
+### Port Selection
+`tools/neo.py` resolves the serial port in this order:
+1. `--port /dev/cu.usbserial-XXXX` (explicit CLI flag)
+2. `NEO_PORT` environment variable (`export NEO_PORT=/dev/cu.usbserial-XXXX`)
+3. Auto-detection of a single `/dev/cu.usbserial*` device on macOS
+
+### Option A: Single-Cable Interactive Terminal (`term`)
+Keep one terminal session open and switch to file transfers at any time with **`Ctrl-T`** (or **`Ctrl-]`**):
+
+```bash
+python3 tools/neo.py term
+```
+
+While at the AIM-65 NEO `<` prompt, press **`Ctrl-T`** (or **`Ctrl-]`**) to enter the local `neo>` menu:
+
+```text
+neo> put build/calypsi/pgz/HELLO.PGZ /BIN/HELLO.PGZ
+PUT complete: build/calypsi/pgz/HELLO.PGZ -> /BIN/HELLO.PGZ (4096 bytes)
+
+neo> get /MONITOR.S ./MONITOR.S
+GET complete: /MONITOR.S -> MONITOR.S (32768 bytes)
+
+neo> c
+```
+
+Available `neo>` commands:
+* `put <local_file> <neo_path>` — Send a local file to the NEO SD card (overwrites existing regular files).
+* `get <neo_path> <local_file>` — Download a file from the NEO SD card to your workstation.
+* `c` (or empty Enter) — Return to the live serial terminal.
+* `help` — Show command usage.
+* `exit` — Close the serial terminal and quit `neo.py`.
+
+### Option B: Direct CLI (`put` / `get`)
+When no other terminal emulator has the serial port open, run `put` or `get` directly from your shell:
+
+```bash
+# Push a .PGZ or .GOZ file from your Mac/Linux host to the NEO SD card
+python3 tools/neo.py put ./HELLO.GOZ /GO/HELLO.GOZ --port /dev/cu.usbserial-XXXX
+
+# Pull a file from the NEO SD card to your workstation
+python3 tools/neo.py get /FORTRAN/SIEVE.FOR ./SIEVE.FOR --port /dev/cu.usbserial-XXXX
+```
+
+During transfer, the NEO console displays `RECEIVING` (for `put`) or `SENDING` (for `get`), followed by `DONE` (or `ERR` on missing file / I/O error) before returning to `<`.

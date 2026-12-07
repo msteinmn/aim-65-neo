@@ -7,6 +7,7 @@
 * **65C816 Assembly** (including custom VMs such as the Go bytecode VM)
 * **Calypsi C** applications linked against `libaim65neo.a`
 * **FOR-NEO Fortran 77** compiled `.PGZ` executables
+* **MicroPython** (`PYTHON.PGZ`, via `<math.h>` overrides in `Python/port/mphalport.c` and `_Float32Add`/`Sub`/`Mul`/`Div` shims in `Python/port/float32_mathrom.s`)
 
 Because all callers invoke routines through a fixed **24-bit `JSL` jump table** at Bank `$25:0000`, the underlying 65C816 implementation can be upgraded in place (such as the Phase 4-5 pure-assembly FP primitives and table-driven transcendentals, or a future **Teensy 4.1 NE hardware FPU co-processor**) with zero recompilation of user binaries.
 
@@ -78,23 +79,30 @@ All 22 active vectors are permanent 24-bit `JSL` targets defined in `build/calyp
 | 7 | `$25001C` | `MATH_F32_ADD` | `A`, `B` | `A = A + B` | Hand-tuned 65C816 asm (`opt_fadd`); byte-granular align/normalize |
 | 8 | `$250020` | `MATH_F32_SUB` | `A`, `B` | `A = A - B` | Hand-tuned 65C816 asm (`opt_fsub`); flips sign of `B` into `opt_fadd` |
 | 9 | `$250024` | `MATH_F32_MUL` | `A`, `B` | `A = A * B` | Hand-tuned 65C816 asm (`opt_fmul`); 24$\times$24-bit quarter-square multiply |
-| 10 | `$250028` | `MATH_F32_DIV` | `A`, `B` | `A = A / B` | Hand-tuned 65C816 asm (`opt_fdiv`); pow2, 8-bit, and unrolled 24-bit paths; `0/0 -> 0`, `x/0 -> ±Inf` |
+| 10 | `$250028` | `MATH_F32_DIV` | `A`, `B` | `A = A / B` | Hand-tuned 65C816 asm (`opt_fdiv`); pow2, 8-bit, and unrolled 24-bit paths; `0/0 -> qNaN`, `x/0 -> ±Inf` |
 | 11 | `$25002C` | `MATH_F32_CMP` | `A`, `B` | `Acc = -1, 0, +1` | Normalizes `-0.0` to `+0.0`; returns 16-bit result in `A` |
 
 ### Roots, Powers & Transcendentals (Radians)
 
 | Slot | Vector | Symbol | Inputs | Outputs | Notes |
 |---|---|---|---|---|---|
-| 12 | `$250030` | `MATH_F32_SQRT` | `A` | `A = sqrt(A)` | Hand-tuned asm (`opt_fsqrt`): 258-word Q0.15 seed + 8x8 QSQR interp + 1 NR step; `0.0` for $A \le 0$ |
+| 12 | `$250030` | `MATH_F32_SQRT` | `A` | `A = sqrt(A)` | Hand-tuned asm (`opt_fsqrt`): 258-word Q0.15 seed + 8x8 QSQR interp + 1 NR step; `±0.0 -> ±0.0`, `qNaN` for $A < 0$ or `NaN`, `+Inf -> +Inf` |
 | 13 | `$250034` | `MATH_F32_POW_I` | `A` (`float`), `B` (`int32`) | `A = A ** B` | Binary exponentiation via `opt_fmul` / `opt_fdiv`; supports negative integer exponents |
-| 14 | `$250038` | `MATH_F32_SIN` | `A` (rad) | `A = sin(A)` | Hand-tuned asm (`opt_fsin`): 24x32 QSQR reduction + 257-entry quadrant table + 2nd-order Horner |
-| 15 | `$25003C` | `MATH_F32_COS` | `A` (rad) | `A = cos(A)` | Hand-tuned asm (`opt_fcos`): shared 24x32 QSQR reduction + `SIN_QUAD_TBL` quadrant shift |
-| 16 | `$250040` | `MATH_F32_TAN` | `A` (rad) | `A = tan(A)` | Hand-tuned asm (`opt_ftan`): single-lookup $(S + \delta C) / (C - \delta S)$ rational evaluation |
-| 17 | `$250044` | `MATH_F32_EXP` | `A` | `A = e^A` | Hand-tuned asm (`opt_fexp`): 64-entry $2^{j/64}$ table + sparse quadratic; clamps $<-88 \to 0$, $>88.72 \to \text{FLT\_MAX}$ |
-| 18 | `$250048` | `MATH_F32_LOG` | `A` | `A = ln(A)` | Hand-tuned asm (`opt_flog`): Sterbenz-exact $(m' - c_i)/c_i$ + 128-entry tables; `0.0` for $A \le 0$ |
+| 14 | `$250038` | `MATH_F32_SIN` | `A` (rad) | `A = sin(A)` | Hand-tuned asm (`opt_fsin`): 24x32 QSQR reduction + 257-entry quadrant table + 2nd-order Horner; preserves `-0.0`; `±Inf`/`NaN` $\to$ `qNaN` |
+| 15 | `$25003C` | `MATH_F32_COS` | `A` (rad) | `A = cos(A)` | Hand-tuned asm (`opt_fcos`): shared 24x32 QSQR reduction + `SIN_QUAD_TBL` quadrant shift; `±Inf`/`NaN` $\to$ `qNaN` |
+| 16 | `$250040` | `MATH_F32_TAN` | `A` (rad) | `A = tan(A)` | Hand-tuned asm (`opt_ftan`): single-lookup $(S + \delta C) / (C - \delta S)$ rational evaluation; preserves `-0.0`; `±Inf`/`NaN` $\to$ `qNaN` |
+| 17 | `$250044` | `MATH_F32_EXP` | `A` | `A = e^A` | Hand-tuned asm (`opt_fexp`): 64-entry $2^{j/64}$ table + sparse quadratic; $<-88 \to +0.0$, $>88.72 \to +\infty$, `NaN` $\to$ `qNaN` |
+| 18 | `$250048` | `MATH_F32_LOG` | `A` | `A = ln(A)` | Hand-tuned asm (`opt_flog`): Sterbenz-exact $(m' - c_i)/c_i$ + 128-entry tables; `±0.0 -> -Inf`, `qNaN` for $A < 0$ or `NaN`, `+Inf -> +Inf` |
 | 19 | `$25004C` | `MATH_F32_LOG10` | `A` | `A = log10(A)` | Wrapper calling `opt_flog` $\times \log_{10}(e)$ via `opt_fmul` |
-| 20 | `$250050` | `MATH_F32_ATAN` | `A` | `A = atan(A)` | Hand-tuned asm (`opt_fatan`): 241-entry breakpoint table + $(y - x_k)/(1 + y x_k)$ in $[-\pi/2, +\pi/2]$ |
+| 20 | `$250050` | `MATH_F32_ATAN` | `A` | `A = atan(A)` | Hand-tuned asm (`opt_fatan`): 241-entry breakpoint table + $(y - x_k)/(1 + y x_k)$ in $[-\pi/2, +\pi/2]$; preserves `-0.0`; `NaN` $\to$ `qNaN` |
 | 21 | `$250054` | `MATH_F32_ATAN2` | `A` (`y`), `B` (`x`) | `A = atan2(y, x)` | Four-quadrant wrapper calling `opt_fdiv` + `opt_fatan` in $[-\pi, +\pi]$ |
+
+### IEEE-754 Compliance & Semantics
+
+* **Signed Zero (`±0.0`):** Preserved across `opt_fmul`, `opt_fdiv`, `opt_fadd`/`opt_fsub` (`-0.0 + -0.0 = -0.0`), `opt_fsqrt`, `opt_fsin`, `opt_ftan`, and `opt_fatan`.
+* **Domain, Overflow & `Inf`/`NaN` Semantics:** `NaN` and `±Inf` propagate across `+`, `-`, `*`, `/` (`0/0`, `Inf - Inf`, `0 * Inf`, `Inf / Inf` $\to$ `qNaN`); domain errors (`sqrt(x < 0)`, `log(x < 0)`, `sin`/`cos`/`tan(±Inf)`) return quiet `NaN` (`$7FC00000`); `log(±0.0)` returns `-Inf` (`$FF800000`); `exp` overflow returns `+Inf` (`$7F800000`).
+* **Flush-To-Zero (FTZ):** Subnormal inputs (`exp == 0`, mantissa $\ne 0$) and underflowing results are flushed to signed zero rather than implementing gradual underflow.
+* **Rounding:** Round-to-nearest (no sticky bit), bounded within $\le 1$ ULP for core ops & `fsqrt` and $\le 2$ ULP for transcendentals.
 
 ## 4. 65C816 Assembly Developer Guide
 
@@ -288,7 +296,7 @@ Phase 4 replaced the four hottest IEEE-754 single-precision primitives in Bank `
 * **`opt_fadd` & `opt_fsub` (`$25:001C`, `$25:0020`) — Byte-Granular Alignment & Normalization:**
   Replaced bit-by-bit mantissa shifting with contiguous 48-bit scratch alignment (`16`-bit and `8`-bit byte-granular shifts plus an unrolled 1–7 bit PBR jump ladder), fast `diff >= 25` and `±0.0` short-circuits, and byte-granular 16-bit/8-bit left normalization on opposite-sign cancellation.
 * **`opt_fdiv` (`$25:0028`) — Multi-Tier Fast Paths & Unrolled Restoring Division:**
-  Added an exponent-only power-of-two divisor fast path (`B_LO == 0`, `B_HI & $7F == 0`), a streamlined 8-bit divisor loop (`B_LO == 0` for `3.0`, `7.0`, `10.0`, etc.) with early exact-quotient exit, and an unrolled 24-bit restoring division keeping `Rem_HI` hot in `A` (`0.0 / 0.0 -> 0.0`, `x / 0.0 -> ±Inf`).
+  Added an exponent-only power-of-two divisor fast path (`B_LO == 0`, `B_HI & $7F == 0`), a streamlined 8-bit divisor loop (`B_LO == 0` for `3.0`, `7.0`, `10.0`, etc.) with early exact-quotient exit, and an unrolled 24-bit restoring division keeping `Rem_HI` hot in `A` (`0.0 / 0.0 -> qNaN`, `x / 0.0 -> ±Inf`).
 * **Transcendentals & `fsqrt` (Zero Code Changes):**
   `rt_fsqrt`, `rt_fpow_i`, `rt_fsin`, `rt_fcos`, `rt_ftan`, `rt_fexp`, `rt_flog`, `rt_flog10`, `rt_fatan`, and `rt_fatan2` automatically inherited a **1.65x – 1.72x** speedup solely by calling the optimized primitives.
 
