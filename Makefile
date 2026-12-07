@@ -203,9 +203,9 @@ setup-deps:
 	echo "======================================================================"; \
 	echo "Dependency setup & audit"; \
 	echo "======================================================================"; \
-	$(PYTHON) -c "import pytest, xdist, pytest_sugar, serial" >/dev/null 2>&1 || { \
-		echo "[INFO] Installing Python dependencies (pytest, pytest-xdist, pytest-sugar, pyserial)..."; \
-		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar pyserial; \
+	$(PYTHON) -c "import pytest, xdist, pytest_sugar, serial, markdown" >/dev/null 2>&1 || { \
+		echo "[INFO] Installing Python dependencies (pytest, pytest-xdist, pytest-sugar, pyserial, markdown)..."; \
+		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar pyserial markdown; \
 	}; \
 	if [ ! -d "Python/micropython/py" ]; then \
 		echo "[INFO] Cloning MicroPython $(MICROPYTHON_TAG) into Python/micropython..."; \

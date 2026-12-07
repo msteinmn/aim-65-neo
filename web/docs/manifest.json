@@ -1,0 +1,70 @@
+{
+  "md": [
+    "README.md",
+    "AIM_65_NEO_Build_and_Test.md",
+    "AIM_65_NEO_monitor_API_guide.md",
+    "AIM_65_NEO_user_guide.md",
+    "License.md",
+    "Original_AIM-65_ROM_languages.md"
+  ],
+  "pdf": [
+    "Calypsi65816Guide.pdf"
+  ],
+  "sections": [
+    {
+      "name": "C",
+      "md": [
+        "C_headers_API_reference.md",
+        "C_runtime_and_drivers.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Fortran",
+      "md": [
+        "Fortran 77 Compliance.md",
+        "Fortran Technical Reference.md",
+        "Fortran User Guide.md",
+        "Fortran-Specification.md",
+        "fortran_test_environment.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Go",
+      "md": [
+        "Go-Specification.md",
+        "Go-User-Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Math_ROM",
+      "md": [
+        "Math-ROM Dev Guide.md",
+        "Math_ROM_Specification.md",
+        "MathROM_Improvements.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Python",
+      "md": [
+        "MachineModule.md",
+        "NEO_Module.md",
+        "Python_Developer_and_API_Guide.md",
+        "Python_Student_Programmers_Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "SD_DOS",
+      "md": [
+        "IRQ_Handler.md",
+        "SD-DOS User and API Guide.md",
+        "UART_file_transfer_specification.md"
+      ],
+      "pdf": []
+    }
+  ]
+}

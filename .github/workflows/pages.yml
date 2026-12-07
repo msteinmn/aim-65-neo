@@ -25,7 +25,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Generate docs manifest
+      - name: Install Python Markdown
+        run: python3 -m pip install --quiet markdown
+
+      - name: Generate docs manifest & static SEO pages
         run: python3 tools/gen_docs_manifest.py
 
       - name: Configure Pages

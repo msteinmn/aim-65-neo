@@ -35,3 +35,10 @@ __pycache__/
 *~
 Python/micropython/
 Python/build/
+
+# ==============================================
+# Generated Web files
+# =============================================
+web/docs/**/*.html
+web/sitemap.xml
+web/robots.txt

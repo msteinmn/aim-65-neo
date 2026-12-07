@@ -3,8 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="AIM-65 NEO technical reference — architecture, memory map, build pipeline, documentation, hardware datasheets and quick start.">
-<title>AIM-65 NEO — Technical Reference</title>
+<meta name="description" content="AIM-65 NEO technical reference: WDC 65C816 architecture, 24-bit memory map, Altera MAX II CPLD, Teensy 4.1 NE &amp; Adafruit RP2040 co-processors, Calypsi C/Fortran build pipeline, and hardware datasheets.">
+<title>AIM-65 NEO Technical Reference — 65C816 Architecture, Memory Map &amp; Hardware</title>
+<link rel="canonical" href="[https://msteinmn.github.io/aim-65-neo](https://msteinmn.github.io/aim-65-neo)/technical.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AIM-65 NEO Technical Reference — 65C816 Architecture &amp; Hardware">
+<meta property="og:description" content="Architecture, 24-bit memory map, build pipeline, Teensy 4.1 NE &amp; RP2040 co-processors, documentation, and hardware datasheets for the AIM-65 NEO.">
+<meta property="og:url" content="[https://msteinmn.github.io/aim-65-neo](https://msteinmn.github.io/aim-65-neo)/technical.html">
+<meta property="og:image" content="[https://msteinmn.github.io/aim-65-neo](https://msteinmn.github.io/aim-65-neo)/assets/img/AIM-65_NEO.jpeg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"[https://schema.org](https://schema.org)","@type":"TechArticle","headline":"AIM-65 NEO Technical Reference","description":"65C816 architecture, memory map, CPLD, co-processors, and build pipeline.","url":"[https://msteinmn.github.io/aim-65-neo](https://msteinmn.github.io/aim-65-neo)/technical.html","image":"[https://msteinmn.github.io/aim-65-neo](https://msteinmn.github.io/aim-65-neo)/assets/img/AIM-65_NEO.jpeg"}</script>
+<noscript><style>.rv{opacity:1!important;transform:none!important}</style></noscript>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -433,8 +442,8 @@ FORT     PGZ    18224
           <div class="hw-card">
             <div class="hw-bar"><span>PCB Inspection</span><b>3D ↔ KiCad</b></div>
             <div class="cmp" id="pcbCmp">
-              <img src="assets/img/board-kicad.png" alt="AIM-65 NEO KiCad PCB copper layout">
-              <img src="assets/img/board-3d.png" alt="AIM-65 NEO 3D PCB render" class="cmp-top" id="pcbTop">
+              <img src="assets/img/board-kicad.png" loading="lazy" decoding="async" alt="AIM-65 NEO KiCad PCB copper layout">
+              <img src="assets/img/board-3d.png" loading="lazy" decoding="async" alt="AIM-65 NEO 3D PCB render" class="cmp-top" id="pcbTop">
               <div class="cmp-line" id="pcbLine"></div>
               <div class="cmp-knob" id="pcbKnob" aria-hidden="true">↔</div>
               <span class="cmp-tag l">3D Render</span>
@@ -445,7 +454,7 @@ FORT     PGZ    18224
           <div class="hw-card">
             <div class="hw-bar"><span>AIM-65 NEO Hardware</span><b>3.3 V CMOS</b></div>
             <div class="hw-hero-img">
-              <img src="assets/img/AIM-65_NEO.jpeg" alt="AIM-65 NEO Rev A board perspective">
+              <img src="assets/img/AIM-65_NEO.jpeg" loading="lazy" decoding="async" alt="AIM-65 NEO Rev A board perspective">
             </div>
           </div>
         </div>
@@ -481,7 +490,7 @@ FORT     PGZ    18224
       <div class="hw-card cp-hero rv">
         <div class="hw-bar"><span>Onboard Co-Processors</span><b>Teensy 4.1 NE · Adafruit Feather RP2040 USB Host</b></div>
         <div class="cp-img">
-          <img src="assets/img/coprocessors.jpg" alt="Teensy 4.1 NE and Adafruit Feather RP2040 with USB Type A Host co-processors">
+          <img src="assets/img/coprocessors.jpg" loading="lazy" decoding="async" alt="Teensy 4.1 NE and Adafruit Feather RP2040 with USB Type A Host co-processors">
         </div>
       </div>
 
