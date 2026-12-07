@@ -18,7 +18,8 @@ PGZ_TARGETS := \
 	$(OUT_DIR)/DIRS.PGZ \
 	$(OUT_DIR)/ARGS.PGZ \
 	$(OUT_DIR)/COPY.PGZ \
-	$(OUT_DIR)/LS.PGZ
+	$(OUT_DIR)/LS.PGZ \
+	$(OUT_DIR)/TESTIRQ.PGZ
 
 .PHONY: all clean
 
@@ -61,3 +62,7 @@ clean:
 $(OUT_DIR)/LS.PGZ: $(OBJ_DIR)/ls_sddos.o $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(OUT_DIR)
 	$(LD) $(LDFLAGS) --list-file=$(OUT_DIR)/LS.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)
+
+$(OUT_DIR)/TESTIRQ.PGZ: $(OBJ_DIR)/test_irq_sddos.o $(LIB_OUT) $(LNK_SCM)
+	@mkdir -p $(OUT_DIR)
+	$(LD) $(LDFLAGS) --list-file=$(OUT_DIR)/TESTIRQ.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)

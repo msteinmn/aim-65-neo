@@ -15,6 +15,9 @@ bool    uart_kbhit(void);
 int     uart_poll(void);        /* Returns 0..255 if char ready, or -1 if empty */
 void    uart_puts(const char *s);
 
+/* 24-bit Native User IRQ Chain Vector ($00:A4EA..$00:A4EC, + pad at $00:A4ED) */
+#define NEO_IRQV4_FAR     ((volatile uint8_t __far *)0x00A4EAUL)
+
 /* System services */
 uint16_t neo_sys_info(void);    /* Returns total RAM bank count (32 = 2 MB) */
 _Noreturn void neo_warm_start(void);

@@ -5,7 +5,7 @@
 
 /*
  * Shared Flash Math ROM ($25:0000) C API for AIM-65 NEO (Calypsi 65816).
- * Backed by Math_ROM.raw via Bank $25 JSL jump table and $00:0220 register block.
+ * Backed by Math_ROM.raw via Bank $25 JSL jump table and $00:1000 register block.
  */
 
 /* 32-bit signed integer math */

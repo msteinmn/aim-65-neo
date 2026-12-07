@@ -27,7 +27,8 @@ ASM_SRCS := \
 	drivers/monitor_api.s \
 	drivers/sddos_api.s \
 	drivers/rtc_api.s \
-	drivers/math32_api.s
+	drivers/math32_api.s \
+	drivers/irq_api.s
 
 C_SRCS := \
 	runtime/initial-stack.c \
