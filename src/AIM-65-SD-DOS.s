@@ -10,7 +10,7 @@
                      .extern ADDRS1_ENTRY, TO_ENTRY, READ_ENTRY
 
                      .public LOAD_ENTRY, DUMP_ENTRY
-                     .public VIEW_DIR_ENTRY, INIT_DISK_ENTRY, SD_CMD_ENTRY
+                     .public VIEW_DIR_ENTRY, INIT_DISK_ENTRY, SD_CMD_ENTRY, UART_XFER_ENTRY
 
                      .public SD_OPEN_OUT_ENTRY, SD_PUTC_ENTRY, SD_CLOSE_OUT_ENTRY
                      .public SD_OPEN_IN_ENTRY,  SD_GETC_ENTRY, SD_CLOSE_IN_ENTRY
@@ -4441,6 +4441,9 @@ FCRUN_P1$:      LDA .word0 SD_PATH_FLAGS
 
 FCRUN_FIND$:    JSR .kbank FAT_FIND_IN_PATH
                 BCS FCRUN_TRY_EXT$
+                LDA .word0 FAT_ENT_ATTR
+                AND #0x10                       ; Skip directories; continue searching (.PGZ / /BIN)
+                BNE FCRUN_TRY_EXT$
                 JMP .kbank FCRUN_FND$
 FCRUN_TRY_EXT$:
 
@@ -4455,7 +4458,11 @@ FCRUN_TRY_EXT$:
                 LDA #'Z'
                 STA .word0 (FAT_NAME_BUF+10)
                 JSR .kbank FAT_FIND_IN_PATH
-                BCC FCRUN_FND$
+                BCS FCRUN_TRY_BIN$
+                LDA .word0 FAT_ENT_ATTR
+                AND #0x10                       ; Skip directories; continue to /BIN fallback
+                BNE FCRUN_TRY_BIN$
+                JMP .kbank FCRUN_FND$
 
 FCRUN_TRY_BIN$: ; /BIN fallback only for bare filenames (no '/' or '\' in argv[0])
                 LDX .word0 SD_RUN_ARGOFF
@@ -4518,7 +4525,10 @@ FCRUN_POP_N$:   PLA
                 STA .word0 SD_PATH_CLUS
                 SEP #0x20
                 JSR .kbank FAT_FIND_IN_PATH
-                BCC FCRUN_FND$
+                BCS FCRUN_INS_OS_J$
+                LDA .word0 FAT_ENT_ATTR
+                AND #0x10                       ; Skip directories in /BIN
+                BEQ FCRUN_FND$
 FCRUN_INS_OS_J$:JMP .kbank FCRUN_INS_OS$
 FCRUN_NOTFND_J$:JMP .kbank FCRUN_NOTFND$
 
@@ -8320,7 +8330,7 @@ SAPI_OI_ERR$:   JSR .kbank SD_DESELECT
                 JSR .kbank SD_RESTORE_DP
                 PLY
                 PLX
-                SEC
+                CLC
                 SYS_EXIT
 
 ; SD_API_OPEN_OUT: Creates/truncates file named by NUL-terminated path in SD_CMD_BUF
@@ -9763,4 +9773,564 @@ SSOS_SWAP$:
                 SEP #0x20
 SSOS_DONE$:     PLA
                 PLP
+                RTS
+
+; ============================================================================
+; BI-DIRECTIONAL UART FILE TRANSFER (PUT / GET) — BANK $21 SD-DOS
+; Triggered by Monitor STA1 hook on 0x10 0x02 (DLE STX).
+; Buffers reside in Bank $1F (sd_dos_bss); DBR = $1F via SYS_ENTER/SYS_EXIT.
+; ============================================================================
+UX_ACK          .equ 0x06
+UX_NAK          .equ 0x15
+UX_CAN          .equ 0x18
+
+UART_XFER_ENTRY:
+                SYS_ENTER
+                PHX
+                PHY
+                JSR .kbank SD_SAVE_DP
+                STZ .word0 SD_ACTIVE_FD
+                JSR .kbank SD_SYNC_IN_SLOT
+                JSR .kbank SD_SYNC_OUT_SLOT
+
+                ; Verify second magic byte is STX ($02); if not, return C=1 with byte in A
+                JSR .kbank UX_GET_BYTE
+                BCC UX_CHK_STX$
+                JSR .kbank SD_RESTORE_DP
+                PLY
+                PLX
+                CLC                     ; Timeout after stray DLE -> return to START
+                SYS_EXIT
+UX_CHK_STX$:    CMP #0x02
+                BEQ UX_STX_OK$
+                PHA
+                JSR .kbank SD_RESTORE_DP
+                PLA
+                PLY
+                PLX
+                SEC                     ; Not STX -> let Monitor process byte in A
+                SYS_EXIT
+UX_STX_OK$:
+                ; Read command byte: 'P' (PUT) or 'G' (GET)
+                JSR .kbank UX_GET_BYTE
+                BCC UX_CMD_OK$
+                JMP .kbank UX_FAIL_EXIT$
+UX_CMD_OK$:     CMP #'P'
+                BEQ UX_DO_PUT$
+                CMP #'G'
+                BEQ UX_GO_GET$
+                JMP .kbank UX_FAIL_EXIT$
+UX_GO_GET$:     JMP .kbank UX_DO_GET$
+
+; ----------------------------------------------------------------------------
+; PUT: Host -> NEO SD Card
+; Wire: [path_len][path][file_size_u32_le] -> RECEIVING\r\n + ACK
+;       Loop: [chunk_len_u16_le][payload][crc16_u16_le] -> ACK / NAK
+;       End:  DONE\r\n
+; ----------------------------------------------------------------------------
+UX_DO_PUT$:
+                JSR .kbank UX_READ_PATH
+                BCC UXP_PATH_OK$
+                JMP .kbank UX_PUT_FAIL$
+UXP_PATH_OK$:
+                ; Read 32-bit file_size (LE) into UART_FILE_SIZE & UART_REM
+                LDX #0
+UXP_SZ_L$:      JSR .kbank UX_GET_BYTE
+                BCC UXP_SZ_OK$
+                JMP .kbank UX_PUT_FAIL$
+UXP_SZ_OK$:     STA .word0 UART_FILE_SIZE,X
+                STA .word0 UART_REM,X
+                INX
+                CPX #4
+                BNE UXP_SZ_L$
+
+                ; Announce RECEIVING\r\n on console
+                JSR .kbank CRLF
+                LDY #M_UX_RECV-M_UX_BASE
+                JSR .kbank UX_PRINT
+                JSR .kbank CRLF
+
+                ; Mount FAT16 & resolve target file path
+                JSR .kbank SD_ENSURE_MOUNTED
+                BCC UXP_MNT_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_MNT_OK$:    JSR .kbank SD_RESOLVE_FILE_PATH
+                BCC UXP_RES_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_RES_OK$:
+                REP #0x20
+                LDA .word0 SD_PATH_CLUS
+                STA .word0 SD_OUT_DIR_CLUS
+                SEP #0x20
+                LDX #0
+UXP_CPY_N$:     LDA .word0 FAT_NAME_BUF,X
+                STA .word0 SD_OUT_NAME,X
+                INX
+                CPX #11
+                BNE UXP_CPY_N$
+
+                ; Overwrite existing regular file (reclaim its cluster chain)
+                JSR .kbank FAT_FIND_IN_PATH
+                BCS UXP_ALLOC$
+                LDA .word0 FAT_ENT_ATTR
+                AND #0x10
+                BEQ UXP_NOT_DIR$
+                JMP .kbank UX_PUT_CAN$      ; Refuse to overwrite directory
+UXP_NOT_DIR$:   REP #0x20
+                LDA .word0 FAT_ENT_CLUS
+                CMP ##2
+                BCC UXP_ALC16$
+                STA .word0 FAT_CLUS_ARG
+                SEP #0x20
+                JSR .kbank FAT_FREE_CHAIN
+                BCC UXP_FREE_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_FREE_OK$:   JSR .kbank FAT_FLUSH_WIN
+                BCC UXP_ALLOC$
+                JMP .kbank UX_PUT_CAN$
+UXP_ALC16$:     SEP #0x20
+
+UXP_ALLOC$:     REP #0x20
+                STZ .word0 FAT_PREV_CLUS
+                SEP #0x20
+                JSR .kbank FAT_ALLOC_CLUSTER
+                BCC UXP_ALC_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_ALC_OK$:    REP #0x20
+                LDA .word0 FAT_CLUS_ARG
+                STA .word0 FAT_OUT_START_CLUS
+                STA .word0 FAT_OUT_CUR_CLUS
+                SEP #0x20
+                STZ .word0 FAT_OUT_SEC_IN_CLUS
+
+                ; Signal host: header accepted, ready for blocks
+                LDA #UX_ACK
+                JSR .kbank UX_PUT_BYTE
+
+UXP_BLK_LOOP$:  REP #0x20
+                LDA .word0 UART_REM
+                ORA .word0 (UART_REM+2)
+                SEP #0x20
+                BNE UXP_HAS_REM$
+                JMP .kbank UXP_FINISH$
+UXP_HAS_REM$:
+                ; Read chunk_len (u16 LE)
+                JSR .kbank UX_GET_BYTE
+                BCC UXP_CL0_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_CL0_OK$:    STA .word0 UART_CHUNK_LEN
+                JSR .kbank UX_GET_BYTE
+                BCC UXP_CL1_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_CL1_OK$:    STA .word0 (UART_CHUNK_LEN+1)
+
+                ; Validate 1 <= chunk_len <= 512
+                REP #0x20
+                LDA .word0 UART_CHUNK_LEN
+                BNE UXP_CL_NZ$
+                JMP .kbank UXP_BAD_BLK16$
+UXP_CL_NZ$:     CMP ##513
+                BCC UXP_CL_OK16$
+                JMP .kbank UXP_BAD_BLK16$
+UXP_CL_OK16$:   SEP #0x20
+
+                ; Receive chunk_len bytes into UART_XFER_BUF
+                REP #0x10
+                LDX ##0
+UXP_RX_L$:      JSR .kbank UX_GET_BYTE
+                BCC UXP_RX_OK$
+                JMP .kbank UXP_RX_ERR16$
+UXP_RX_OK$:     STA .word0 UART_XFER_BUF,X
+                INX
+                CPX .word0 UART_CHUNK_LEN
+                BNE UXP_RX_L$
+                SEP #0x10
+
+                ; Read wire CRC-16 (u16 LE)
+                JSR .kbank UX_GET_BYTE
+                BCC UXP_CR0_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_CR0_OK$:    STA .word0 UART_WIRE_CRC
+                JSR .kbank UX_GET_BYTE
+                BCC UXP_CR1_OK$
+                JMP .kbank UX_PUT_CAN$
+UXP_CR1_OK$:    STA .word0 (UART_WIRE_CRC+1)
+
+                ; Compute CRC-16/CCITT-FALSE over UART_XFER_BUF[0..chunk_len-1]
+                JSR .kbank UX_CRC16_XFERBUF
+                REP #0x20
+                LDA .word0 UART_CALC_CRC
+                CMP .word0 UART_WIRE_CRC
+                SEP #0x20
+                BNE UXP_SEND_NAK$
+
+                ; Copy UART_XFER_BUF -> SD_OUT_BUF (zero-pad to 512) & write sector
+                REP #0x30
+                LDX ##0
+                SEP #0x20
+UXP_CPY_B$:     LDA .word0 UART_XFER_BUF,X
+                STA .word0 SD_OUT_BUF,X
+                INX
+                CPX .word0 UART_CHUNK_LEN
+                BNE UXP_CPY_B$
+UXP_PAD_B$:     CPX ##512
+                BEQ UXP_WR_SEC$
+                STZ .word0 SD_OUT_BUF,X
+                INX
+                BRA UXP_PAD_B$
+
+UXP_WR_SEC$:    SEP #0x30
+                JSR .kbank FAT_WRITE_OUT_CUR_SEC
+                BCS UX_PUT_CAN$
+
+                ; Subtract chunk_len from 32-bit UART_REM
+                REP #0x20
+                LDA .word0 UART_REM
+                SEC
+                SBC .word0 UART_CHUNK_LEN
+                STA .word0 UART_REM
+                LDA .word0 (UART_REM+2)
+                SBC ##0
+                STA .word0 (UART_REM+2)
+                ORA .word0 UART_REM
+                SEP #0x20
+                BEQ UXP_BLK_ACK$
+
+                ; Advance sector/cluster for next block
+                INC .word0 FAT_OUT_SEC_IN_CLUS
+                LDA .word0 FAT_OUT_SEC_IN_CLUS
+                CMP .word0 FAT_SEC_PER_CLUS
+                BNE UXP_BLK_ACK$
+                STZ .word0 FAT_OUT_SEC_IN_CLUS
+                REP #0x20
+                LDA .word0 FAT_OUT_CUR_CLUS
+                STA .word0 FAT_PREV_CLUS
+                SEP #0x20
+                JSR .kbank FAT_ALLOC_CLUSTER
+                BCS UX_PUT_CAN$
+                REP #0x20
+                LDA .word0 FAT_CLUS_ARG
+                STA .word0 FAT_OUT_CUR_CLUS
+                SEP #0x20
+
+UXP_BLK_ACK$:   LDA #UX_ACK
+                JSR .kbank UX_PUT_BYTE
+                JMP .kbank UXP_BLK_LOOP$
+
+UXP_BAD_BLK16$: SEP #0x20
+UXP_SEND_NAK$:  LDA #UX_NAK
+                JSR .kbank UX_PUT_BYTE
+                JMP .kbank UXP_BLK_LOOP$
+
+UXP_RX_ERR16$:  SEP #0x10
+UX_PUT_CAN$:    LDA #UX_CAN
+                JSR .kbank UX_PUT_BYTE
+UX_PUT_FAIL$:   JMP .kbank UX_FAIL_EXIT$
+
+UXP_FINISH$:    ; Create/update FAT16 directory entry with full 32-bit size
+                LDA #0x20
+                STA .word0 FAT_ENT_ATTR
+                REP #0x20
+                LDA .word0 FAT_OUT_START_CLUS
+                STA .word0 FAT_ENT_CLUS
+                LDA .word0 UART_FILE_SIZE
+                STA .word0 FAT_ENT_SIZE
+                LDA .word0 (UART_FILE_SIZE+2)
+                STA .word0 (FAT_ENT_SIZE+2)
+                SEP #0x20
+                LDX #0
+UXP_REST_N$:    LDA .word0 SD_OUT_NAME,X
+                STA .word0 FAT_NAME_BUF,X
+                INX
+                CPX #11
+                BNE UXP_REST_N$
+                REP #0x20
+                LDA .word0 SD_OUT_DIR_CLUS
+                JSR .kbank FAT_CREATE_IN_A
+                BCS UX_PUT_FAIL$
+                JMP .kbank UX_OK_EXIT$
+
+; ----------------------------------------------------------------------------
+; GET: NEO SD Card -> Host
+; Wire: [path_len][path] -> SENDING\r\n + [0x00][file_size_u32_le] (or [0xFF])
+;       Loop: [chunk_len_u16_le][payload][crc16_u16_le] <- ACK / NAK / CAN
+;       End:  DONE\r\n
+; ----------------------------------------------------------------------------
+UX_DO_GET$:
+                JSR .kbank UX_READ_PATH
+                BCC UXG_PATH_OK$
+                JMP .kbank UX_GET_ERR$
+UXG_PATH_OK$:
+                JSR .kbank CRLF
+                LDY #M_UX_SEND-M_UX_BASE
+                JSR .kbank UX_PRINT
+                JSR .kbank CRLF
+
+                JSR .kbank SD_ENSURE_MOUNTED
+                BCC UXG_MNT_OK$
+                JMP .kbank UX_GET_ERR$
+UXG_MNT_OK$:    JSR .kbank SD_RESOLVE_FILE_PATH
+                BCC UXG_RES_OK$
+                JMP .kbank UX_GET_ERR$
+UXG_RES_OK$:    JSR .kbank FAT_FIND_IN_PATH
+                BCC UXG_FND_OK$
+                JMP .kbank UX_GET_ERR$
+UXG_FND_OK$:    LDA .word0 FAT_ENT_ATTR
+                AND #0x10
+                BEQ UXG_NOT_DIR$
+                JMP .kbank UX_GET_ERR$      ; Reject directories
+UXG_NOT_DIR$:
+                ; Send status 0x00 (OK) + 4-byte file size (LE)
+                LDA #0x00
+                JSR .kbank UX_PUT_BYTE
+                LDX #0
+UXG_SZ_L$:      LDA .word0 FAT_ENT_SIZE,X
+                STA .word0 UART_REM,X
+                JSR .kbank UX_PUT_BYTE
+                INX
+                CPX #4
+                BNE UXG_SZ_L$
+
+                REP #0x20
+                LDA .word0 FAT_ENT_CLUS
+                STA .word0 FAT_IN_CUR_CLUS
+                SEP #0x20
+                STZ .word0 FAT_IN_SEC_IN_CLUS
+
+UXG_BLK_LOOP$:  REP #0x20
+                LDA .word0 UART_REM
+                ORA .word0 (UART_REM+2)
+                SEP #0x20
+                BNE UXG_HAS_REM$
+                JMP .kbank UX_OK_EXIT$
+UXG_HAS_REM$:
+                ; chunk_len = min(512, UART_REM)
+                REP #0x20
+                LDA .word0 (UART_REM+2)
+                BNE UXG_FULL512$
+                LDA .word0 UART_REM
+                CMP ##512
+                BCC UXG_SET_LEN$
+UXG_FULL512$:   LDA ##512
+UXG_SET_LEN$:   STA .word0 UART_CHUNK_LEN
+                SEP #0x20
+
+                ; Read current sector into SD_IN_BUF & copy to UART_XFER_BUF
+                JSR .kbank FAT_READ_IN_CUR_SEC
+                BCC UXG_RD_OK$
+                JMP .kbank UX_FAIL_EXIT$
+UXG_RD_OK$:     REP #0x10
+                LDX ##0
+UXG_CPY_L$:     LDA .word0 SD_IN_BUF,X
+                STA .word0 UART_XFER_BUF,X
+                INX
+                CPX .word0 UART_CHUNK_LEN
+                BNE UXG_CPY_L$
+                SEP #0x10
+
+                JSR .kbank UX_CRC16_XFERBUF
+
+UXG_TX_RETRY$:  ; Transmit [chunk_len_u16_le][payload][crc16_u16_le]
+                LDA .word0 UART_CHUNK_LEN
+                JSR .kbank UX_PUT_BYTE
+                LDA .word0 (UART_CHUNK_LEN+1)
+                JSR .kbank UX_PUT_BYTE
+
+                REP #0x10
+                LDX ##0
+UXG_TX_L$:      LDA .word0 UART_XFER_BUF,X
+                PHX
+                SEP #0x10
+                JSR .kbank UX_PUT_BYTE
+                REP #0x10
+                PLX
+                INX
+                CPX .word0 UART_CHUNK_LEN
+                BNE UXG_TX_L$
+                SEP #0x10
+
+                LDA .word0 UART_CALC_CRC
+                JSR .kbank UX_PUT_BYTE
+                LDA .word0 (UART_CALC_CRC+1)
+                JSR .kbank UX_PUT_BYTE
+
+                ; Wait for host ACK / NAK / CAN
+                JSR .kbank UX_GET_BYTE
+                BCS UX_FAIL_EXIT$
+                CMP #UX_ACK
+                BEQ UXG_ADVANCE$
+                CMP #UX_NAK
+                BEQ UXG_TX_RETRY$
+                BRA UX_FAIL_EXIT$
+
+UXG_ADVANCE$:   REP #0x20
+                LDA .word0 UART_REM
+                SEC
+                SBC .word0 UART_CHUNK_LEN
+                STA .word0 UART_REM
+                LDA .word0 (UART_REM+2)
+                SBC ##0
+                STA .word0 (UART_REM+2)
+                ORA .word0 UART_REM
+                SEP #0x20
+                BEQ UX_OK_EXIT$
+
+                INC .word0 FAT_IN_SEC_IN_CLUS
+                LDA .word0 FAT_IN_SEC_IN_CLUS
+                CMP .word0 FAT_SEC_PER_CLUS
+                BNE UXG_NEXT_J$
+                STZ .word0 FAT_IN_SEC_IN_CLUS
+                REP #0x20
+                LDA .word0 FAT_IN_CUR_CLUS
+                STA .word0 FAT_CLUS_ARG
+                SEP #0x20
+                JSR .kbank FAT_GET_ENTRY
+                BCS UX_FAIL_EXIT$
+                REP #0x20
+                LDA .word0 FAT_CLUS_VAL
+                STA .word0 FAT_IN_CUR_CLUS
+                SEP #0x20
+UXG_NEXT_J$:    JMP .kbank UXG_BLK_LOOP$
+
+UX_GET_ERR$:    LDA #0xFF
+                JSR .kbank UX_PUT_BYTE
+
+UX_FAIL_EXIT$:  JSR .kbank SD_DESELECT
+                LDY #M_UX_ERR-M_UX_BASE
+                JSR .kbank UX_PRINT
+                JSR .kbank CRLF
+                JSR .kbank SD_RESTORE_DP
+                PLY
+                PLX
+                SEC
+                SYS_EXIT
+
+UX_OK_EXIT$:    JSR .kbank SD_DESELECT
+                LDY #M_DONE-M_SDFILE
+                JSR .kbank KEP
+                JSR .kbank CRLF
+                JSR .kbank SD_RESTORE_DP
+                PLY
+                PLX
+                CLC
+                SYS_EXIT
+
+; ----------------------------------------------------------------------------
+; UX_PRINT: Print MSB-terminated string at M_UX_BASE + Y
+; ----------------------------------------------------------------------------
+UX_PRINT:       PHX
+                TYX
+UXP_PR_L$:      LDA long:M_UX_BASE,X
+                PHA
+                AND #0x7F
+                JSL OUTPUT_ENTRY
+                INX
+                PLA
+                BPL UXP_PR_L$
+                PLX
+                RTS
+
+M_UX_BASE:
+M_UX_RECV:      .ascii "RECEIVIN"
+                .byte 0xC7                  ; "RECEIVING" ('G' | 0x80)
+M_UX_SEND:      .ascii "SENDIN"
+                .byte 0xC7                  ; "SENDING" ('G' | 0x80)
+M_UX_ERR:       .ascii "ER"
+                .byte 0xD2                  ; "ERR" ('R' | 0x80)
+
+; ----------------------------------------------------------------------------
+; UX_READ_PATH: Read [path_len (1..79)][path_bytes] into SD_CMD_BUF (NUL-term)
+; ----------------------------------------------------------------------------
+UX_READ_PATH:   JSR .kbank UX_GET_BYTE
+                BCS UXRP_ERR$
+                BEQ UXRP_ERR$
+                CMP #80
+                BCS UXRP_ERR$
+                STA .word0 UART_PATH_LEN
+                LDX #0
+UXRP_L$:        JSR .kbank UX_GET_BYTE
+                BCS UXRP_ERR$
+                STA .word0 SD_CMD_BUF,X
+                INX
+                CPX .word0 UART_PATH_LEN
+                BNE UXRP_L$
+                STZ .word0 SD_CMD_BUF,X
+                CLC
+                RTS
+UXRP_ERR$:      SEC
+                RTS
+
+; ----------------------------------------------------------------------------
+; UX_GET_BYTE: Poll UART_A (Bank $00 long addressing) with timeout
+; OUTPUT: Carry Clear + A = raw 8-bit byte; Carry Set = timeout
+; PRESERVES: X, Y (works in 8-bit or 16-bit X/Y)
+; ----------------------------------------------------------------------------
+UX_GET_BYTE:    PHP
+                SEP #0x20
+                LDA #0x10                   ; ~1M poll loops (~2s @ 4MHz)
+                STA .word0 UART_TO_HI
+                STZ .word0 UART_TO_LO
+                STZ .word0 (UART_TO_LO+1)
+UXGB_POLL$:     LDA long:UART_A+REG_LSR
+                AND #0x01
+                BNE UXGB_RD$
+                DEC .word0 UART_TO_LO
+                BNE UXGB_POLL$
+                DEC .word0 (UART_TO_LO+1)
+                BNE UXGB_POLL$
+                DEC .word0 UART_TO_HI
+                BNE UXGB_POLL$
+                PLP
+                SEC
+                RTS
+UXGB_RD$:       LDA long:UART_A+REG_THR_RHR
+                PLP
+                CMP #0                      ; Set Z/N from received byte
+                CLC
+                RTS
+
+; ----------------------------------------------------------------------------
+; UX_PUT_BYTE: Transmit raw 8-bit byte in A directly to UART_A (no bit-7 strip)
+; PRESERVES: X, Y
+; ----------------------------------------------------------------------------
+UX_PUT_BYTE:    PHP
+                SEP #0x20
+                PHA
+UXPB_WAIT$:     LDA long:UART_A+REG_LSR
+                AND #0x20                   ; Bit 5 = THRE (TX holding reg empty)
+                BEQ UXPB_WAIT$
+                PLA
+                STA long:UART_A+REG_THR_RHR
+                PLP
+                RTS
+
+; ----------------------------------------------------------------------------
+; UX_CRC16_XFERBUF: Compute CRC-16/CCITT-FALSE (poly $1021, init $FFFF)
+;                   over UART_XFER_BUF[0 .. UART_CHUNK_LEN - 1]
+; OUTPUT: UART_CALC_CRC (16-bit LE)
+; ----------------------------------------------------------------------------
+UX_CRC16_XFERBUF:
+                PHP
+                REP #0x30
+                LDA ##0xFFFF
+                STA .word0 UART_CALC_CRC
+                LDX ##0
+UXC_BYTE_L$:    CPX .word0 UART_CHUNK_LEN
+                BEQ UXC_DONE$
+                SEP #0x20
+                LDA .word0 UART_XFER_BUF,X
+                EOR .word0 (UART_CALC_CRC+1)
+                STA .word0 (UART_CALC_CRC+1)
+                REP #0x20
+                LDA .word0 UART_CALC_CRC
+                LDY ##8
+UXC_BIT_L$:     ASL A
+                BCC UXC_NOXOR$
+                EOR ##0x1021
+UXC_NOXOR$:     DEY
+                BNE UXC_BIT_L$
+                STA .word0 UART_CALC_CRC
+                INX
+                BRA UXC_BYTE_L$
+UXC_DONE$:      PLP
                 RTS

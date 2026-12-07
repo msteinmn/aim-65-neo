@@ -141,3 +141,14 @@ SD_IN2_BUF:     .space 512                  ; 512-byte read sector buffer for in
 SD_IN2_META:    .space 20                   ; 19-byte saved state for input slot 1
 SD_OUT2_BUF:    .space 512                  ; 512-byte write sector buffer for output slot 1
 SD_OUT2_META:   .space 24                   ; 22-byte saved state for output slot 1
+
+; --- Bi-Directional UART File Transfer State (Bank $1F BSS) ---
+UART_XFER_BUF:  .space 512                  ; 512-byte payload staging buffer
+UART_FILE_SIZE: .space 4                    ; 32-bit total file size (LE)
+UART_REM:       .space 4                    ; 32-bit remaining byte count
+UART_CHUNK_LEN: .space 2                    ; 16-bit current block length (1..512)
+UART_WIRE_CRC:  .space 2                    ; 16-bit CRC-16 received from wire
+UART_CALC_CRC:  .space 2                    ; 16-bit computed CRC-16/CCITT-FALSE
+UART_PATH_LEN:  .space 1                    ; 1-byte incoming path length (1..79)
+UART_TO_LO:     .space 2                    ; 16-bit inner timeout counter
+UART_TO_HI:     .space 1                    ; 8-bit outer timeout counter

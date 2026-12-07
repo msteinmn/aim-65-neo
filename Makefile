@@ -164,7 +164,7 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos go-vm test-go-vm
+.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos test-python-vm go-vm test-go-vm python-vm test-python-vm
 
 PYTEST_XDIST := $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
 PYTEST_FLAGS := $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
@@ -175,7 +175,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host os-sd go-vm
+build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host python-vm os-sd go-vm
 
 # Verify Calypsi toolchain is available
 check-tools:
@@ -187,6 +187,9 @@ check-tools:
 # Install Python test dependencies and audit every external tool required by the
 # build. Tools marked REQUIRED cause this target to fail if missing; OPTIONAL
 # tools (CPLD/Docker) are reported but do not fail.
+
+MICROPYTHON_TAG ?= v1.29.0
+
 setup-deps:
 	@rc=0; \
 	chk() { \
@@ -200,10 +203,21 @@ setup-deps:
 	echo "======================================================================"; \
 	echo "Dependency setup & audit"; \
 	echo "======================================================================"; \
-	$(PYTHON) -c "import pytest, xdist, pytest_sugar" >/dev/null 2>&1 || { \
-		echo "[INFO] Installing Python test dependencies (pytest, pytest-xdist, pytest-sugar)..."; \
-		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar; \
+	$(PYTHON) -c "import pytest, xdist, pytest_sugar, serial" >/dev/null 2>&1 || { \
+		echo "[INFO] Installing Python dependencies (pytest, pytest-xdist, pytest-sugar, pyserial)..."; \
+		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar pyserial; \
 	}; \
+	if [ ! -d "Python/micropython/py" ]; then \
+		echo "[INFO] Cloning MicroPython $(MICROPYTHON_TAG) into Python/micropython..."; \
+		rm -rf Python/micropython; \
+		git clone --depth 1 --single-branch --branch $(MICROPYTHON_TAG) \
+		    https://github.com/micropython/micropython.git Python/micropython; \
+		rm -rf Python/micropython/docs Python/micropython/drivers Python/micropython/examples \
+		       Python/micropython/lib Python/micropython/logo Python/micropython/ports; \
+		if [ -f "Python/patches/calypsi-518.patch" ]; then \
+			git -C Python/micropython apply ../patches/calypsi-518.patch; \
+		fi; \
+	fi; \
 	echo ""; \
 	echo "Core build (Monitor, SD-DOS, Editor, Language ROMs, Calypsi runtime):"; \
 	chk $(AS)       "Calypsi 65816 toolchain" req; \
@@ -246,6 +260,9 @@ test-sddos: setup-deps build-all
 
 test-go-vm: setup-deps build-all
 	$(PYTHON) -m pytest tests/test_go_vm.py $(PYTEST_FLAGS)
+
+test-python-vm: setup-deps build-all
+	$(PYTHON) -m pytest tests/test_python*.py $(PYTEST_FLAGS)
 
 neo: dirs $(TARGET_STAMP)
 
@@ -291,6 +308,10 @@ go-vm: calypsi
 	cd go_neo/gozc && go build -o ../build/phase2/gozc .
 	$(MAKE) -C go_neo/vm all
 
+python: python-vm
+python-vm: calypsi
+	$(MAKE) -C Python all ../build/cmd/PYTHON.PGZ
+
 cmd: calypsi
 	$(MAKE) -C $(SRC_DIR)/cmd
 
@@ -300,7 +321,7 @@ fort-host: calypsi
 fort: calypsi fort-host
 	$(MAKE) -C $(SRC_DIR)/cmd ../../build/cmd/FORT.PGZ
 
-os-sd: neo cmd fort-host go-vm
+os-sd: neo cmd fort-host go-vm python-vm
 	$(PYTHON) tools/build_os_sd.py
 
 dirs:
@@ -478,6 +499,7 @@ clean:
 	$(MAKE) -C $(SRC_DIR)/cmd clean
 	$(MAKE) -C $(SRC_DIR)/cmd/fort clean
 	$(MAKE) -C go_neo/vm clean
+	$(MAKE) -C Python clean
 	rm -rf $(BLD_DIR)
 
 distclean: clean
@@ -486,7 +508,7 @@ distclean: clean
 # ============================================================================
 # CPLD SYNTHESIS & VERIFICATION (Altera MAX II EPM570T100C5 via Docker Quartus)
 # ============================================================================
-.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos
+.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos test-go-vm python test-python-vm
 
 cpld:
 	./tools/build_cpld.sh

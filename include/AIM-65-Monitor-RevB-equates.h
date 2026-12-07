@@ -127,7 +127,7 @@ ADFLD           .equlab AIM_P1_VAR+0x33     ; Address field input buffer
 MONRAM          .equlab 0xA400      ; AIM-65 6532 system RAM 0x00A400 - 0x00A47F
 
 ; Monitor interrupt vectors
-IRQV4           .equlab 0xA400              ; User IRQ vector (not BRK)
+IRQV4           .equlab 0xA400              ; Reserved (legacy 16-bit User IRQ vector; retired in native mode)
 NMIV2           .equlab 0xA402              ; NMI vector (before it enters monitor)
 IRQV2           .equlab 0xA404              ; IRQ vector (before it enters monitor)
 
@@ -219,6 +219,7 @@ SAVAH           .equlab MONRAM+0xD6         ; 1 byte: Saved Accumulator High Byt
 SAVXH           .equlab MONRAM+0xD7         ; 1 byte: Saved X Register High Byte (XH)
 SAVYH           .equlab MONRAM+0xD8         ; 1 byte: Saved Y Register High Byte (YH) (+0xD9 written as 16-bit high byte)
 HIST            .equlab MONRAM+0xE0         ; 10 bytes (0xE0..0xE9): Single-step trace PC history (5 x 2B)
+IRQV4_FAR       .equlab MONRAM+0xEA         ; 3 bytes (0xEA..0xEC) + pad (0xED): 24-bit Native User IRQ vector
 
 ;=============================================================================
 ; SECTION 7 - 6522 VIA REGISTERS ($00A800 - $00A80F)

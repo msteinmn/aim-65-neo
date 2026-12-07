@@ -32,7 +32,7 @@
                 .extern CMD_T, CMD_C, I2C_WRITE_BYTE
 
                 .extern LOAD_ENTRY, DUMP_ENTRY, SD_CMD_BUF
-                .extern VIEW_DIR_ENTRY, INIT_DISK_ENTRY, SD_CMD_ENTRY
+                .extern VIEW_DIR_ENTRY, INIT_DISK_ENTRY, SD_CMD_ENTRY, UART_XFER_ENTRY
 
                 .extern SD_OPEN_OUT_ENTRY, SD_PUTC_ENTRY, SD_CLOSE_OUT_ENTRY
                 .extern SD_OPEN_IN_ENTRY,  SD_GETC_ENTRY, SD_CLOSE_IN_ENTRY
@@ -53,7 +53,7 @@
                 .public OUTPUT, OUTPUT_ENTRY, RD2, PHXY, PLXY
                 .public ADDRS1_ENTRY, GETTTY, OUTALL_ENTRY
                 .public LL_ENTRY, GETTTY_ENTRY, LL_ENTRY, READ_ENTRY
-                .public IRQ_BRK, IRQV3
+                .public IRQ_BRK, IRQV3, IRQV3_EMU
 
                 .public WHEREO_ENTRY
                 .public WHEREI_ENTRY
@@ -271,6 +271,9 @@ RSET_2$        LDA INTAB3,X
 ; to it. An un-programmed command '9' will then simply return to
 ; the monitor command loop.
 ; ---------------------------------------------------------------
+               ; Initialize 24-bit Native User IRQ Vector (IRQV4_FAR at $00:A4EA)
+               JSL RSET_INIT_IRQV4_FAR
+
                LDA #0x60       ; RTS opcode
                STA KEYF3RTS    ; store RTS at $A894
 
@@ -382,18 +385,28 @@ INTAB3:        .word NMIV3         ; NMI Vector
 ;=============================================================================
 ; HARDWARE IRQ ENTRY POINT (Vector $FFEE -> IRQ_BOOT -> IRQV1 -> IRQV2)
 ;=============================================================================
-IRQV3:         ; Check 65C22 VIA CA1 (SD Card Detect) before chaining to IRQV4
+IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: service VIA CA1 only, else safe RTI
+               PHP
+               PHA
+               LDA long:IFR
+               AND #0x02       ; Bit 1 = CA1 interrupt flag
+               BNE IRQV3_SD_CD
+               PLA
+               PLP
+               RTI
+
+IRQV3:         ; Native Mode (E=0) IRQ: service VIA CA1, else JML to Bank $20 dispatcher
                PHP
                SEP #0x20       ; 8-bit A (preserves B in native mode)
                PHA
                LDA long:IFR
                AND #0x02       ; Bit 1 = CA1 interrupt flag
-               BNE IRQV3_SD_CD$
+               BNE IRQV3_SD_CD
                PLA
                PLP
-               JMP (IRQV4)     ; Not VIA CA1 -> chain to User IRQ Vector
+               JMP long:IRQV3_DISPATCH_FAR
 
-IRQV3_SD_CD$:  LDA #0x02
+IRQV3_SD_CD:  LDA #0x02
                STA long:IFR    ; Acknowledge CA1 interrupt
                LDA long:PCR
                EOR #0x01       ; Flip CA1 edge select for next insert/remove
@@ -488,7 +501,11 @@ START:         CLC
 STA1:          LDA #0x3C       ; Load '<' character (Prompt start)
                JSR OUTPUT      ; Send to Terminal
                JSR READ        ; Read Character from Keyboard/UART (with Echo)
-               JSR RED2        ; READ & ECHO WITHOUT CURSOR
+               CMP #0x10       ; DLE ($10) -> check for UART transfer magic?
+               BNE STA1_NORM$
+               JSL UART_XFER_ENTRY ; C=0: handled -> START; C=1: non-STX byte in A
+               BCC START
+STA1_NORM$:    JSR RED2        ; READ & ECHO WITHOUT CURSOR
                PHA             ; Save Input Char
                LDA #'>'        ; Load '>' character (Prompt end)
                JSR OUTPUT      ; Send to Terminal
@@ -531,7 +548,7 @@ CMD_FOUND:     TXA             ; Convert Index to Byte Offset
                STA JUMP+1      ; Store in Indirect Jump Vector
                JSR JMPR$       ; Call Routine via Indirect Jump
                                ; Note: Commands usually RTS back here.
-               JMP START       ; Always return to Prompt after command completion
+               BRA START       ; Always return to Prompt after command completion
 
 JMPR$          JMP (JUMP)      ; Perform Indirect Jump to Command Routine
 
@@ -4001,3 +4018,52 @@ CFB_REST_DP$:   PLA
                 LDA ##0x0000
                 CLC
                 RTL
+
+;=============================================================================
+; 24-BIT NATIVE USER IRQ DISPATCHER (Bank $20 monitor_api_far)
+;=============================================================================
+               .section monitor_api_far, text
+
+RSET_INIT_IRQV4_FAR:
+               LDA #.byte0 IRQV4_FAR_DEFAULT
+               STA long:IRQV4_FAR
+               LDA #.byte1 IRQV4_FAR_DEFAULT
+               STA long:IRQV4_FAR+1
+               LDA #.byte2 IRQV4_FAR_DEFAULT
+               STA long:IRQV4_FAR+2
+               LDA #0x00
+               STA long:IRQV4_FAR+3
+               RTL
+
+IRQV4_FAR_DEFAULT:
+               RTL             ; Default 24-bit User IRQ terminator
+
+IRQV3_DISPATCH_FAR:
+               ; Monitor Prologue: save full interrupted CPU state
+               REP #0x38       ; E=0, M=0, X=0, D=0 (16-bit C, X, Y)
+               PHA             ; Save 16-bit C
+               PHX             ; Save 16-bit X
+               PHY             ; Save 16-bit Y
+               PHD             ; Save interrupted DPR (e.g. $1000 MathROM, $0200 C)
+               PHB             ; Save interrupted DBR
+
+               LDA ##0x0000
+               TCD             ; D = $0000
+               SEP #0x20
+               PHA             ; Push $00
+               PLB             ; DBR = $00
+               REP #0x20       ; Restore 16-bit A (M=0, X=0)
+
+               ; Synthesized JSL [IRQV4_FAR] (reads 24-bit pointer from Bank $00:$A4EA)
+               PHK             ; Push return bank ($20)
+               PER IRQV3_RET$-1
+               JMP [IRQV4_FAR]
+
+IRQV3_RET$:    ; Monitor Epilogue: restore full interrupted CPU state & RTI
+               REP #0x30       ; Guarantee 16-bit pulls regardless of handler M/X
+               PLB
+               PLD
+               PLY
+               PLX
+               PLA
+               RTI
