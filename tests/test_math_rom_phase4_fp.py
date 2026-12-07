@@ -122,7 +122,8 @@ def test_opt_fmul_edge_cases_and_random_ulp() -> None:
         a_f, b_f = _bits_f32(a_bits), _bits_f32(b_bits)
         prod = a_f * b_f
         if prod == 0.0 or abs(prod) < 1.17549435e-38:
-            assert got_bits == 0x00000000, f"{label}: got {got_bits:#010x}, expected 0"
+            exp_zero = (a_bits ^ b_bits) & 0x80000000
+            assert got_bits == exp_zero, f"{label}: got {got_bits:#010x}, expected {exp_zero:#010x}"
         elif abs(prod) >= 3.4028235e38:
             exp_inf = 0xFF800000 if prod < 0 else 0x7F800000
             assert got_bits == exp_inf, f"{label}: got {got_bits:#010x}, expected {exp_inf:#010x}"
@@ -137,7 +138,7 @@ def test_opt_fmul_edge_cases_and_random_ulp() -> None:
         got_bits = got_list[len(edge_cases) + idx]
         prod = _bits_f32(a_bits) * _bits_f32(b_bits)
         if abs(prod) < 1.17549435e-38:
-            assert got_bits == 0x00000000
+            assert got_bits == ((a_bits ^ b_bits) & 0x80000000)
         elif abs(prod) >= 3.4028235e38:
             exp_inf = 0xFF800000 if prod < 0 else 0x7F800000
             assert got_bits == exp_inf
@@ -247,7 +248,7 @@ def test_opt_fdiv_edge_cases_and_random_ulp() -> None:
     subprocess.run(["make", "math-rom"], cwd=_REPO_ROOT, check=True)
 
     edge_cases: List[Tuple[int, int, str]] = [
-        (_f32_bits(0.0),        _f32_bits(0.0),      "0 / 0 -> 0.0"),
+        (_f32_bits(0.0),        _f32_bits(0.0),      "0 / 0 -> qNaN"),
         (_f32_bits(0.0),        _f32_bits(3.14159),  "0 / x"),
         (_f32_bits(1.0),        _f32_bits(0.0),      "+x / 0 -> +Inf"),
         (_f32_bits(-1.0),       _f32_bits(0.0),      "-x / 0 -> -Inf"),
@@ -302,7 +303,10 @@ def test_opt_fdiv_edge_cases_and_random_ulp() -> None:
         exp_b = (b_bits >> 23) & 0xFF
         sign_res = (a_bits ^ b_bits) & 0x80000000
         if exp_a == 0:
-            assert got_bits == 0x00000000, f"{label}: got {got_bits:#010x}, expected 0"
+            if exp_b == 0:
+                assert got_bits == 0x7FC00000, f"{label}: got {got_bits:#010x}, expected qNaN"
+            else:
+                assert got_bits == sign_res, f"{label}: got {got_bits:#010x}, expected {sign_res:#010x}"
             return 0
         if exp_b == 0:
             exp_inf = sign_res | 0x7F800000
@@ -311,7 +315,7 @@ def test_opt_fdiv_edge_cases_and_random_ulp() -> None:
         a_f, b_f = _bits_f32(a_bits), _bits_f32(b_bits)
         q = a_f / b_f
         if q == 0.0 or abs(q) < 1.17549435e-38:
-            assert got_bits == 0x00000000, f"{label}: got {got_bits:#010x}, expected 0"
+            assert got_bits == sign_res, f"{label}: got {got_bits:#010x}, expected {sign_res:#010x}"
             return 0
         if abs(q) >= 3.4028235e38:
             exp_inf = sign_res | 0x7F800000

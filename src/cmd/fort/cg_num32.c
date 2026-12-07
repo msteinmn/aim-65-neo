@@ -1058,9 +1058,45 @@ static void emit_f32_print(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3;
 
     /* ---- rt_print_f32_w: print A32 in Fw.d (DP_FWID = w, DP_FDEC = d; w=0 -> list) ---- */
+    uint16_t j_spec_pad = 0;
     c->rt->rt_print_f32_w = pc_now(c);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x8000); op_sta_dp(c, DP_NEG);
     op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x7FFF); op_sta_dp(c, DP_A32_HI);
+
+    /* IEEE-754 Inf / NaN check (exp == 255 -> (A32_HI & 0x7F80) == 0x7F80) */
+    em8(c, 0x29); em16(c, 0x7F80);
+    em8(c, 0xC9); em16(c, 0x7F80);
+    {
+        uint16_t b_fin = br_begin(c, 0xD0); /* BNE finite */
+        op_lda_imm(c, 3); op_sta_dp(c, DP_FBUF_LEN);
+        op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x007F);
+        em8(c, 0x05); em8(c, DP_A32_LO);
+        p1 = br_begin(c, 0xF0);             /* BEQ is_inf */
+        /* NaN (reversed: N, a, N) */
+        em8(c, 0xE2); em8(c, 0x20);
+        em8(c, 0xA9); em8(c, 0x4E); em8(c, 0x8D); em16(c, c->rt->str_tmp_addr);
+        em8(c, 0xA9); em8(c, 0x61); em8(c, 0x8D); em16(c, (uint16_t)(c->rt->str_tmp_addr + 1u));
+        em8(c, 0xA9); em8(c, 0x4E); em8(c, 0x8D); em16(c, (uint16_t)(c->rt->str_tmp_addr + 2u));
+        em8(c, 0xC2); em8(c, 0x20);
+        p2 = br_begin(c, 0x80);
+        br_end(c, p1);
+        /* Inf (reversed: f, n, I, optional -) */
+        em8(c, 0xE2); em8(c, 0x20);
+        em8(c, 0xA9); em8(c, 0x66); em8(c, 0x8D); em16(c, c->rt->str_tmp_addr);
+        em8(c, 0xA9); em8(c, 0x6E); em8(c, 0x8D); em16(c, (uint16_t)(c->rt->str_tmp_addr + 1u));
+        em8(c, 0xA9); em8(c, 0x49); em8(c, 0x8D); em16(c, (uint16_t)(c->rt->str_tmp_addr + 2u));
+        em8(c, 0xC2); em8(c, 0x20);
+        op_lda_dp(c, DP_NEG);
+        p3 = br_begin(c, 0xF0);
+        em8(c, 0xE2); em8(c, 0x20);
+        em8(c, 0xA9); em8(c, 0x2D); em8(c, 0x8D); em16(c, (uint16_t)(c->rt->str_tmp_addr + 3u));
+        em8(c, 0xC2); em8(c, 0x20);
+        em8(c, 0xE6); em8(c, DP_FBUF_LEN);
+        br_end(c, p3);
+        br_end(c, p2);
+        j_spec_pad = jmp_begin(c);
+        br_end(c, b_fin);
+    }
 
     /* Multiply |A32| by 10.0^d */
     op_lda_dp(c, DP_FDEC); op_sta_dp(c, DP_C32_LO);
@@ -1132,6 +1168,7 @@ static void emit_f32_print(Num32Ctx *c) {
     br_end(c, p1);
 
     /* Width / padding */
+    jmp_end(c, j_spec_pad);
     op_lda_dp(c, DP_FWID);
     p1 = br_begin(c, 0xD0);                 /* BNE formatted */
     op_lda_imm(c, 0x0020);                  /* list-directed leading space */
@@ -1169,6 +1206,16 @@ static void emit_f32_print(Num32Ctx *c) {
     {
         uint16_t j_zero, p_norm_hi, p_norm_lo, b_done_hi, b_done_lo;
         uint16_t b_no_carry, b_d_zero, b_exp_pos, b_exp_done, p_div10, b_fits;
+
+        /* IEEE-754 Inf / NaN: delegate to rt_print_f32_w (prints NaN / Inf / -Inf) */
+        op_lda_dp(c, DP_A32_HI);
+        em8(c, 0x29); em16(c, 0x7F80);
+        em8(c, 0xC9); em16(c, 0x7F80);
+        {
+            uint16_t b_fin = br_begin(c, 0xD0); /* BNE finite */
+            em8(c, 0x4C); em16(c, c->rt->rt_print_f32_w);
+            br_end(c, b_fin);
+        }
 
         op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x8000); op_sta_dp(c, DP_NEG);
         op_lda_dp(c, DP_A32_HI); em8(c, 0x29); em16(c, 0x7FFF); op_sta_dp(c, DP_A32_HI);

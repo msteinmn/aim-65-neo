@@ -364,3 +364,45 @@ def test_sddos_run_calypsi_ls_pgz(tmp_path: Path) -> None:
         aim65.expect("OPENDIR FAILED: /NOPE", max_steps=30_000_000)
         aim65.expect("EXIT=1", max_steps=10_000_000)
         aim65.expect("SD>", max_steps=10_000_000)
+
+
+def test_sddos_run_skips_same_named_dir_for_bin_fallback(tmp_path: Path) -> None:
+    """Verify RUN/bare command skips a same-named directory and falls back to /BIN."""
+    pgz_bytes = _build_example_pgz(tmp_path, "ARGS.PGZ")
+
+    sd_copy = tmp_path / "sdcard.img"
+    shutil.copy2(str(DEFAULT_SD_IMG), str(sd_copy))
+
+    with AIM65TestHarness.from_rom_dir(str(DEFAULT_ROM_DIR), sd_image=str(sd_copy)) as aim65:
+        aim65.boot()
+        _stage_file_via_monitor_dump(aim65, "ARGS.PGZ", pgz_bytes)
+
+        aim65.send(">")
+        aim65.expect("SD>")
+
+        # Put ARGS.PGZ in /BIN and create a colliding directory /ARGS in root
+        aim65.send("MKDIR BIN\r")
+        aim65.expect("SD>")
+        aim65.send("MV ARGS.PGZ /BIN/ARGS.PGZ\r")
+        aim65.expect("SD>")
+        aim65.send("MKDIR ARGS\r")
+        aim65.expect("SD>")
+
+        # Bare command "ARGS" must skip /ARGS directory and execute /BIN/ARGS.PGZ
+        aim65.send("ARGS barecmd\r")
+        aim65.expect("argc=2 null_term=1", max_steps=30_000_000)
+        aim65.expect("argv[0]=<ARGS>", max_steps=10_000_000)
+        aim65.expect("argv[1]=<barecmd>", max_steps=10_000_000)
+        aim65.expect("SD>", max_steps=10_000_000)
+
+        # Explicit "RUN ARGS" must also skip /ARGS directory and execute /BIN/ARGS.PGZ
+        aim65.send("RUN ARGS runcmd\r")
+        aim65.expect("argc=2 null_term=1", max_steps=30_000_000)
+        aim65.expect("argv[0]=<ARGS>", max_steps=10_000_000)
+        aim65.expect("argv[1]=<runcmd>", max_steps=10_000_000)
+        aim65.expect("SD>", max_steps=10_000_000)
+
+        # Explicit path to directory must NOT fall back to /BIN
+        aim65.send("RUN /ARGS\r")
+        aim65.expect("NOT FOUND", max_steps=20_000_000)
+        aim65.expect("SD>", max_steps=10_000_000)

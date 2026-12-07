@@ -43,7 +43,7 @@ SQ_DY2:       .equlab 0x04
 
 ; =============================================================================
 ; opt_fsqrt: IEEE-754 Single-Precision Square Root (SQRT(A32) -> A32)
-;   - x <= 0 -> +0.0 (matches cg_num32.c); +Inf -> +Inf
+;   - ±0.0 -> ±0.0 (FTZ); x < 0 or NaN -> qNaN ($7FC00000); +Inf -> +Inf
 ;   - 258-word Q0.15 table + 8x8 QSQR linear interpolation -> ~15.5-bit seed y0
 ;   - Single Newton-Raphson step: y1 = 0.5 * (y0 + x / y0) -> <= 1 ULP
 ; =============================================================================
@@ -58,18 +58,41 @@ fsqrt_ret_inf:
               sta     dp:DP_A32_HI
               rts
 
-opt_fsqrt:
-              ; Negative (including -0.0) -> +0.0
-              lda     dp:DP_A32_HI
-              bmi     fsqrt_ret_zero
+fsqrt_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
+              rts
 
+fsqrt_ret_nzero:
+              stz     dp:DP_A32_LO
+              lda     ##0x8000
+              sta     dp:DP_A32_HI
+              rts
+
+opt_fsqrt:
+              ; Negative: -0.0 -> -0.0; x < 0 or -NaN -> qNaN
+              lda     dp:DP_A32_HI
+              bpl     fsqrt_nonneg
+              and     ##0x7F80
+              beq     fsqrt_ret_nzero
+              bra     fsqrt_ret_nan
+
+fsqrt_nonneg:
               ; Extract exp_x (bits 30..23); zero/subnormal -> +0.0
               asl     a
               xba
               and     ##0x00FF
               beq     fsqrt_ret_zero
               cmp     ##255
-              beq     fsqrt_ret_inf
+              bne     fsqrt_normal
+              lda     dp:DP_A32_HI
+              and     ##0x007F
+              ora     dp:DP_A32_LO
+              bne     fsqrt_ret_nan
+              bra     fsqrt_ret_inf
+
+fsqrt_normal:
 
               ; Packed result exponent: exp_res = (exp_x + 127) >> 1 in bits 14..7
               clc
@@ -707,7 +730,9 @@ ft_apply_sign:
               rts
 ft_ret_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_NEG
+              and     ##0x8000
+              sta     dp:DP_A32_HI
               rts
 
 ; ---- ftan evaluation: (S + delta*C) / (C - delta*S) ----
@@ -898,9 +923,18 @@ ft_sm_cos:
 ; ---- Large-argument reduction: |x| >= 256.0 ($4380) ----
 ; Stack on entry: [1,S]=sign, [3,S]=mode
 ftrig_large:
-              ; If |x| >= 2^23 ($4B00): return 1.0 for cos, 0.0 for sin/tan
+              ; If |x| >= 2^23 ($4B00): Inf/NaN -> qNaN; else 1.0 (cos) / 0.0 (sin/tan)
               cmp     ##0x4B00
               bcc     ft_lg_reduce
+              cmp     ##0x7F80
+              bcc     ft_lg_finite
+              pla                       ; drop sign
+              pla                       ; drop mode
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
+              rts
+ft_lg_finite:
               pla                       ; drop sign
               pla                       ; mode
               cmp     ##1
@@ -988,7 +1022,7 @@ ft_lg_done:
 ;
 ; Algorithm:
 ;   - x <= -88.0 ($C2B0)   -> +0.0 (underflow)
-;   - x >= +89.0 ($42B2)   -> +MAX_FLOAT ($7F7FFFFF, matches cg_num32.c)
+;   - x >= +89.0 ($42B2)   -> +Inf ($7F800000); NaN -> qNaN ($7FC00000)
 ;   - |x| < 2^-24 ($3380)  -> +1.0
 ;   - |x| < 2^-7  ($3C00)  -> 1 + x * (1 + 0.5*x)
 ;   - 2^-7 <= |x| < 89.0:
@@ -997,7 +1031,7 @@ ft_lg_done:
 ;          fractional residual f in [-0.5, +0.5]
 ;       3. Split k = 64*N + j (j = k & 63, N = k >>_arith 6)
 ;       4. Evaluate EXP2_FRAC_TBL[j] * (1 + f * (C_EXP_C1 + C_EXP_C2 * f))
-;          and scale biased exponent by +N (clamping <=0 -> 0.0, >=255 -> +MAX_FLOAT)
+;          and scale biased exponent by +N (FTZ <=0 -> +0.0, >=255 -> +Inf)
 ; =============================================================================
 
 fexp_ret_zero:
@@ -1012,9 +1046,14 @@ fexp_ret_one:
               rts
 
 fexp_ret_max:
-              lda     ##0xFFFF
-              sta     dp:DP_A32_LO
-              lda     ##0x7F7F
+              stz     dp:DP_A32_LO
+              lda     ##0x7F80
+              sta     dp:DP_A32_HI
+              rts
+
+fexp_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
               sta     dp:DP_A32_HI
               rts
 
@@ -1031,6 +1070,17 @@ opt_fexp:
               jmp     abs:.word0 fexp_small
 
 fexp_chk_range:
+              ; Check NaN (exp == 255 and mantissa != 0)
+              cmp     ##0x7F80
+              bcc     fexp_not_nan
+              bne     fexp_is_nan
+              lda     dp:DP_A32_LO
+              bne     fexp_is_nan
+              bra     fexp_not_nan
+fexp_is_nan:
+              pla
+              bra     fexp_ret_nan
+fexp_not_nan:
               ; Check overflow (x >= +89.0 -> $42B2) / underflow (x <= -88.0 -> $42B0)
               tya
               bmi     fexp_chk_neg
@@ -1464,7 +1514,7 @@ fe_sm_one:
 ; opt_flog: Table-Driven IEEE-754 Single-Precision Natural Log (LOG(A32) -> A32)
 ;
 ; Algorithm:
-;   - x <= 0 -> +0.0 (matches cg_num32.c); +Inf -> +Inf
+;   - ±0.0 -> -Inf ($FF800000); x < 0 or NaN -> qNaN ($7FC00000); +Inf -> +Inf
 ;   - Unpack E = exp_x - 127, i = m[22:16] (0..127)
 ;   - If i >= 64: m' = m/2 in [0.75, 1.0), E' = E + 1
 ;     Else      : m' = m   in [1.0,  1.5), E' = E
@@ -1491,18 +1541,41 @@ flog_ret_inf:
               sta     dp:DP_A32_HI
               rts
 
-opt_flog:
-              ; Negative (including -0.0) -> +0.0
-              lda     dp:DP_A32_HI
-              bmi     flog_ret_zero
+flog_ret_ninf:
+              stz     dp:DP_A32_LO
+              lda     ##0xFF80
+              sta     dp:DP_A32_HI
+              rts
 
-              ; Extract exp_x; zero/subnormal -> +0.0, +Inf -> +Inf
+flog_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
+              rts
+
+opt_flog:
+              ; Negative: -0.0 -> -Inf; x < 0 or -NaN -> qNaN
+              lda     dp:DP_A32_HI
+              bpl     flog_nonneg
+              and     ##0x7F80
+              beq     flog_ret_ninf
+              bra     flog_ret_nan
+
+flog_nonneg:
+              ; Extract exp_x; +0.0/subnormal -> -Inf, +Inf -> +Inf, NaN -> qNaN
               asl     a
               xba
               and     ##0x00FF
-              beq     flog_ret_zero
+              beq     flog_ret_ninf
               cmp     ##255
-              beq     flog_ret_inf
+              bne     flog_normal
+              lda     dp:DP_A32_HI
+              and     ##0x007F
+              ora     dp:DP_A32_LO
+              bne     flog_ret_nan
+              bra     flog_ret_inf
+
+flog_normal:
 
               ; Signed exponent E = exp_x - 127 in DP_NEG
               sec
@@ -1772,7 +1845,7 @@ fl_done:
 ; opt_fatan: Table-Driven IEEE-754 Single-Precision Arctangent (ATAN(A32) -> A32)
 ;
 ; Algorithm:
-;   - Strip sign into DP_NEG bit 15; y = |x|
+;   - ±0.0 -> ±0.0 (FTZ); NaN -> qNaN ($7FC00000); strip sign into DP_NEG bit 15
 ;   - |x| >= 2^25 ($4C00) : return copysign(pi/2, x)
 ;   - |x| >  1.0          : set DP_NEG bit 0 (recip), y = 1.0 / |x|
 ;   - y < 2^-12 ($3980)   : atan(y) = y (skip polynomial)
@@ -1792,7 +1865,15 @@ fl_done:
 
 fatan_ret_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_NEG
+              and     ##0x8000
+              sta     dp:DP_A32_HI
+              rts
+
+fatan_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
               rts
 
 opt_fatan:
@@ -1804,13 +1885,19 @@ opt_fatan:
               and     ##0x7FFF
               sta     dp:DP_A32_HI
 
-              ; Zero / subnormal -> +0.0
+              ; Zero / subnormal -> signed zero
               bit     ##0x7F80
               beq     fatan_ret_zero
 
-              ; Huge |x| >= 2^25 ($4C00) -> copysign(pi/2, x)
+              ; Huge |x| >= 2^25 ($4C00): NaN -> qNaN, else copysign(pi/2, x)
               cmp     ##0x4C00
               bcc     fa_chk_gt1
+              cmp     ##0x7F80
+              bcc     fa_ret_pi2
+              bne     fatan_ret_nan
+              lda     dp:DP_A32_LO
+              bne     fatan_ret_nan
+fa_ret_pi2:
               lda     ##C_PI2_LO
               sta     dp:DP_A32_LO
               lda     ##C_PI2_HI
@@ -2032,7 +2119,9 @@ fa_apply_sign:
               rts
 fa_done_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_NEG
+              and     ##0x8000
+              sta     dp:DP_A32_HI
               rts
 
 ; ---- Small-angle path: y < 0.0625 ($3D80) ----

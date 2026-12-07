@@ -104,20 +104,24 @@ opt_fmul:
               and     ##0x8000
               sta     dp:DP_FSGN
 
-              ; Extract expA (bits 30..23); flush zero/subnormal to +0.0
+              ; Extract expA (bits 30..23); flush zero/subnormal to signed zero (FTZ)
               lda     dp:DP_A32_HI
               asl     a
               xba
               and     ##0x00FF
-              beq     fmul_ret_zero
+              beq     fmul_chk_a_zero
+              cmp     ##255
+              beq     fmul_a_special
               sta     dp:DP_FEXP_A
 
-              ; Extract expB (bits 30..23); flush zero/subnormal to +0.0
+              ; Extract expB (bits 30..23); flush zero/subnormal to signed zero (FTZ)
               lda     dp:DP_B32_HI
               asl     a
               xba
               and     ##0x00FF
               beq     fmul_ret_zero
+              cmp     ##255
+              beq     fmul_b_special
 
               ; Unbiased combined exponent: exp = expA + expB - 127
               clc
@@ -149,7 +153,8 @@ opt_fmul:
 
 fmul_ret_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_FSGN
+              sta     dp:DP_A32_HI
               rts
 
 fmul_ret_inf:
@@ -158,6 +163,38 @@ fmul_ret_inf:
               ora     ##0x7F80
               sta     dp:DP_A32_HI
               rts
+
+fmul_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
+              rts
+
+fmul_chk_a_zero:
+              ; A is 0: if B is Inf/NaN -> qNaN, else signed zero
+              lda     dp:DP_B32_HI
+              and     ##0x7F80
+              cmp     ##0x7F80
+              beq     fmul_ret_nan
+              bra     fmul_ret_zero
+
+fmul_a_special:
+              ; A is Inf/NaN: NaN -> qNaN; Inf * 0 -> qNaN; Inf * NaN -> qNaN; else +/-Inf
+              lda     dp:DP_A32_HI
+              and     ##0x007F
+              ora     dp:DP_A32_LO
+              bne     fmul_ret_nan
+              lda     dp:DP_B32_HI
+              and     ##0x7F80
+              beq     fmul_ret_nan
+              cmp     ##0x7F80
+              bne     fmul_ret_inf
+fmul_b_special:
+              lda     dp:DP_B32_HI
+              and     ##0x007F
+              ora     dp:DP_B32_LO
+              bne     fmul_ret_nan
+              bra     fmul_ret_inf
 
 fmul_general:
               ; Switch DBR -> $25 (PBR) for fast 16-bit absolute table reads
@@ -346,7 +383,8 @@ fmul_pack:
 
 fmul_pack_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_FSGN
+              sta     dp:DP_A32_HI
               rts
 
 fmul_pack_inf:
@@ -390,6 +428,8 @@ opt_fadd:
               xba
               and     ##0x00FF
               beq     fadd_a_zero
+              cmp     ##255
+              beq     fadd_a_special
               sta     dp:FA_EXP_A
 
               ; Extract expB (bits 30..23)
@@ -398,6 +438,8 @@ opt_fadd:
               xba
               and     ##0x00FF
               beq     fadd_ret_a        ; B == 0 -> return A unchanged
+              cmp     ##255
+              beq     fadd_ret_b        ; finite + Inf/NaN -> B
               sta     dp:FA_EXP_B
 
               ; Compute diff = expA - expB; ensure A has dominant exponent
@@ -427,12 +469,37 @@ opt_fadd:
               bra     fadd_unpack
 
 fadd_a_zero:
-              ; A is zero: if B is also zero, return +0.0; else return B
+              ; A is zero: if B is also zero, -0.0 + -0.0 = -0.0 else +0.0
               lda     dp:DP_B32_HI
               and     ##0x7F80
               bne     fadd_ret_b
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_A32_HI
+              and     dp:DP_B32_HI
+              and     ##0x8000
+              sta     dp:DP_A32_HI
+              rts
+
+fadd_a_special:
+              ; A is Inf/NaN: NaN -> A; Inf + finite -> A; Inf + NaN -> B; Inf - Inf -> qNaN
+              lda     dp:DP_A32_HI
+              and     ##0x007F
+              ora     dp:DP_A32_LO
+              bne     fadd_ret_a
+              lda     dp:DP_B32_HI
+              and     ##0x7F80
+              cmp     ##0x7F80
+              bne     fadd_ret_a
+              lda     dp:DP_B32_HI
+              and     ##0x007F
+              ora     dp:DP_B32_LO
+              bne     fadd_ret_b
+              lda     dp:DP_A32_HI
+              eor     dp:DP_B32_HI
+              bpl     fadd_ret_a
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
               rts
 
 fadd_ret_b:
@@ -590,7 +657,8 @@ fadd_pack:
 
 fadd_pack_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_FSGN
+              sta     dp:DP_A32_HI
               rts
 
 fadd_pack_inf:
@@ -765,22 +833,32 @@ opt_fdiv:
               and     ##0x8000
               sta     dp:DP_FSGN
 
-              ; Extract expA; dividend == 0 -> +0.0 (including 0.0 / 0.0)
+              ; Extract expA; dividend == 0 -> chk B; expA == 255 -> Inf/NaN
               lda     dp:DP_A32_HI
               asl     a
               xba
               and     ##0x00FF
-              beq     fdiv_ret_zero
+              bne     fdiv_a_nz
+              jmp     abs:.word0 fdiv_a_zero
+fdiv_a_nz:
+              cmp     ##255
+              bne     fdiv_a_fin
+              jmp     abs:.word0 fdiv_a_special
+fdiv_a_fin:
               clc
               adc     ##127
               sta     dp:DP_T0          ; DP_T0 = expA + 127
 
-              ; Extract expB; divisor == 0 -> signed infinity
+              ; Extract expB; divisor == 0 -> signed infinity; expB == 255 -> Inf/NaN
               lda     dp:DP_B32_HI
               asl     a
               xba
               and     ##0x00FF
               beq     fdiv_ret_inf
+              cmp     ##255
+              bne     fdiv_b_fin
+              jmp     abs:.word0 fdiv_b_special
+fdiv_b_fin:
               sta     dp:FD_EXP
 
               ; Signed exponent: exp = (expA + 127) - expB
@@ -814,7 +892,8 @@ opt_fdiv:
 
 fdiv_ret_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_FSGN
+              sta     dp:DP_A32_HI
               rts
 
 fdiv_ret_inf:
@@ -990,7 +1069,8 @@ fdiv_pack:
 
 fdiv_pack_zero:
               stz     dp:DP_A32_LO
-              stz     dp:DP_A32_HI
+              lda     dp:DP_FSGN
+              sta     dp:DP_A32_HI
               rts
 
 fdiv_pack_inf:
@@ -999,6 +1079,40 @@ fdiv_pack_inf:
               ora     ##0x7F80
               sta     dp:DP_A32_HI
               rts
+
+              .section math_trans_code
+fdiv_ret_nan:
+              stz     dp:DP_A32_LO
+              lda     ##0x7FC0
+              sta     dp:DP_A32_HI
+              rts
+
+fdiv_a_zero:
+              ; 0 / 0 or 0 / NaN -> qNaN; 0 / finite or 0 / Inf -> signed zero
+              lda     dp:DP_B32_HI
+              and     ##0x7F80
+              beq     fdiv_ret_nan
+              cmp     ##0x7F80
+              bne     fdiv_to_zero
+fdiv_b_special:
+              lda     dp:DP_B32_HI
+              and     ##0x007F
+              ora     dp:DP_B32_LO
+              bne     fdiv_ret_nan
+fdiv_to_zero:
+              jmp     abs:.word0 fdiv_ret_zero
+
+fdiv_a_special:
+              ; NaN / x -> qNaN; Inf / Inf or Inf / NaN -> qNaN; Inf / finite_or_0 -> +/-Inf
+              lda     dp:DP_A32_HI
+              and     ##0x007F
+              ora     dp:DP_A32_LO
+              bne     fdiv_ret_nan
+              lda     dp:DP_B32_HI
+              and     ##0x7F80
+              cmp     ##0x7F80
+              beq     fdiv_ret_nan
+              jmp     abs:.word0 fdiv_ret_inf
 
 ; -----------------------------------------------------------------------------
 ; $25:1800 — Quarter-Square Lookup Tables (2,046 bytes)

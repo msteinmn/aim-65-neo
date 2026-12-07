@@ -115,8 +115,12 @@ def test_opt_fsqrt_edge_cases_and_random_ulp() -> None:
     got_list = _run_unary_batch(VEC_FSQRT, all_inputs)
 
     def check_sqrt(in_bits: int, got_bits: int, label: str) -> int:
-        if (in_bits & 0x80000000) or ((in_bits >> 23) & 0xFF) == 0:
-            assert got_bits == 0x00000000, f"{label}: got {got_bits:#010x}, expected 0"
+        if ((in_bits >> 23) & 0xFF) == 0:
+            exp_zero = in_bits & 0x80000000
+            assert got_bits == exp_zero, f"{label}: got {got_bits:#010x}, expected {exp_zero:#010x}"
+            return 0
+        if in_bits & 0x80000000:
+            assert got_bits == 0x7FC00000, f"{label}: got {got_bits:#010x}, expected qNaN"
             return 0
         if in_bits == 0x7F800000:
             assert got_bits == 0x7F800000, f"{label}: got {got_bits:#010x}, expected +Inf"
@@ -228,14 +232,14 @@ def test_opt_fexp_edge_cases_and_random_ulp() -> None:
             assert got_bits == 0x00000000, f"exp({x}): got {got_bits:#010x}, expected 0"
             continue
         if x >= 88.72284:
-            assert got_bits == 0x7F7FFFFF, f"exp({x}): got {got_bits:#010x}, expected +MAX_FLOAT"
+            assert got_bits == 0x7F800000, f"exp({x}): got {got_bits:#010x}, expected +Inf"
             continue
         ref = math.exp(x)
         if ref < 1.17549435e-38:
             assert got_bits == 0x00000000, f"exp({x}): got {got_bits:#010x}, expected 0"
             continue
         if ref >= 3.4028235e38:
-            assert got_bits == 0x7F7FFFFF, f"exp({x}): got {got_bits:#010x}, expected +MAX_FLOAT"
+            assert got_bits == 0x7F800000, f"exp({x}): got {got_bits:#010x}, expected +Inf"
             continue
         ref_bits = _f32_bits(ref)
         ulp = _ulp_diff(got_bits, ref_bits)
@@ -304,8 +308,11 @@ def test_opt_flog_and_flog10_edge_cases_and_random_ulp() -> None:
     max_ulp = 0
     for idx, x_bits in enumerate(all_bits):
         got_bits = got_list[idx]
-        if (x_bits & 0x80000000) or ((x_bits >> 23) & 0xFF) == 0:
-            assert got_bits == 0x00000000, f"log({x_bits:#010x}): got {got_bits:#010x}, expected 0"
+        if ((x_bits >> 23) & 0xFF) == 0:
+            assert got_bits == 0xFF800000, f"log({x_bits:#010x}): got {got_bits:#010x}, expected -Inf"
+            continue
+        if x_bits & 0x80000000:
+            assert got_bits == 0x7FC00000, f"log({x_bits:#010x}): got {got_bits:#010x}, expected qNaN"
             continue
         if x_bits == 0x7F800000:
             assert got_bits == 0x7F800000, f"log(+Inf): got {got_bits:#010x}"
@@ -400,7 +407,8 @@ def test_opt_fatan_and_fatan2_edge_cases_and_random_ulp() -> None:
         x = _bits_f32(x_bits)
         got_bits = got_list[idx]
         if x == 0.0:
-            assert got_bits == 0x00000000, f"atan(0): got {got_bits:#010x}"
+            exp_zero = x_bits & 0x80000000
+            assert got_bits == exp_zero, f"atan({x_bits:#010x}): got {got_bits:#010x}, expected {exp_zero:#010x}"
             continue
         ref_bits = _f32_bits(math.atan(x))
         ulp = _ulp_diff(got_bits, ref_bits)

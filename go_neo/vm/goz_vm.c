@@ -853,58 +853,56 @@ void goz_vm_slow_op(void) {
 #endif
 
 #if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
-static uint16_t g_saved_irqv4 = 0;
+static uint8_t  g_saved_irqv4_far[3] = { 0, 0, 0 };
 static uint8_t  g_saved_acr_t1 = 0;
 static uint8_t  g_preempt_armed = 0;
 
 static void goz_preempt_init(void) {
-    volatile uint8_t  *via_t1cl = (volatile uint8_t  *)0x00A804UL;
-    volatile uint8_t  *via_t1ch = (volatile uint8_t  *)0x00A805UL;
-    volatile uint8_t  *via_acr  = (volatile uint8_t  *)0x00A80BUL;
-    volatile uint8_t  *via_ifr  = (volatile uint8_t  *)0x00A80DUL;
-    volatile uint8_t  *via_ier  = (volatile uint8_t  *)0x00A80EUL;
-    volatile uint16_t *irqv4    = (volatile uint16_t *)0x00A400UL;
-    volatile uint16_t *pflag    = (volatile uint16_t *)0x00B000UL;
-    volatile uint8_t  *stub     = (volatile uint8_t  *)0x00B002UL;
-    volatile uint16_t *saved_v4 = (volatile uint16_t *)0x00B030UL;
+    volatile uint8_t  *via_t1cl  = (volatile uint8_t  *)0x00A804UL;
+    volatile uint8_t  *via_t1ch  = (volatile uint8_t  *)0x00A805UL;
+    volatile uint8_t  *via_acr   = (volatile uint8_t  *)0x00A80BUL;
+    volatile uint8_t  *via_ifr   = (volatile uint8_t  *)0x00A80DUL;
+    volatile uint8_t  *via_ier   = (volatile uint8_t  *)0x00A80EUL;
+    volatile uint8_t  *irqv4_far = (volatile uint8_t  *)0x00A4EAUL;
+    volatile uint16_t *pflag     = (volatile uint16_t *)0x00B000UL;
+    volatile uint8_t  *stub      = (volatile uint8_t  *)0x00B002UL;
 
-    /* Bank $00 Native/Emu-safe ISR stub at $00:B002 (40 bytes: $B002..$B029) */
+    /* 24-bit IRQV4_FAR ISR stub at $00:B002 (24 bytes: $B002..$B019).
+     * Monitor prologue/epilogue saves/restores C/X/Y/DPR/DBR and executes RTI;
+     * this handler tail-chains via JML ($5C) to the saved IRQV4_FAR vector. */
     static const uint8_t t1_isr_stub[] = {
-        0x08,                         /* 00: PHP */
-        0xE2, 0x20,                   /* 01: SEP #$20 (8-bit A, preserves B & 16-bit X/Y) */
-        0x48,                         /* 03: PHA */
-        0xAF, 0x0D, 0xA8, 0x00,       /* 04: LDA long:$00A80D (IFR) */
-        0x29, 0x40,                   /* 08: AND #$40 (Timer 1) */
-        0xF0, 0x0D,                   /* 10: BEQ chain (+13 -> 25) */
-        0xAF, 0x04, 0xA8, 0x00,       /* 12: LDA long:$00A804 (read T1CL -> clear T1 IRQ) */
-        0xA9, 0x01,                   /* 16: LDA #$01 */
-        0x8F, 0x00, 0xB0, 0x00,       /* 18: STA long:$00B000 (g_preempt_flag) */
-        0x68,                         /* 22: PLA */
-        0x28,                         /* 23: PLP */
-        0x40,                         /* 24: RTI */
-        /* chain (25): if saved_v4 == 0, RTI safely; else JMP (saved_v4) */
-        0xAF, 0x30, 0xB0, 0x00,       /* 25: LDA long:$00B030 */
-        0x0F, 0x31, 0xB0, 0x00,       /* 29: ORA long:$00B031 */
-        0xF0, 0xF3,                   /* 33: BEQ -> PLA/PLP/RTI (-13 -> 22) */
-        0x68,                         /* 35: PLA */
-        0x28,                         /* 36: PLP */
-        0x6C, 0x30, 0xB0              /* 37: JMP ($B030) */
+        0xE2, 0x20,                   /* 00: SEP #$20 (8-bit A) */
+        0xAF, 0x0D, 0xA8, 0x00,       /* 02: LDA long:$00A80D (IFR) */
+        0x29, 0x40,                   /* 06: AND #$40 (Timer 1) */
+        0xF0, 0x0A,                   /* 08: BEQ chain (+10 -> 20) */
+        0xAF, 0x04, 0xA8, 0x00,       /* 10: LDA long:$00A804 (read T1CL -> clear T1 IRQ) */
+        0xA9, 0x01,                   /* 14: LDA #$01 */
+        0x8F, 0x00, 0xB0, 0x00,       /* 16: STA long:$00B000 (g_preempt_flag) */
+        /* chain (20): JML prev_irqv4_far (patched below) */
+        0x5C, 0x00, 0x00, 0x00        /* 20: JML $bbhhll */
     };
 
     /* Mask Timer 1 first while installing stub */
     *via_ier = 0x40U;
     *via_ifr = 0x40U;
 
-    g_saved_irqv4  = *irqv4;
+    g_saved_irqv4_far[0] = irqv4_far[0];
+    g_saved_irqv4_far[1] = irqv4_far[1];
+    g_saved_irqv4_far[2] = irqv4_far[2];
     g_saved_acr_t1 = (uint8_t)(*via_acr & 0x40U);
-    *saved_v4      = g_saved_irqv4;
     *pflag         = 0;
 
     for (uint8_t i = 0; i < sizeof(t1_isr_stub); i++) {
         stub[i] = t1_isr_stub[i];
     }
+    stub[21] = g_saved_irqv4_far[0];
+    stub[22] = g_saved_irqv4_far[1];
+    stub[23] = g_saved_irqv4_far[2];
 
-    *irqv4    = 0xB002U;
+    irqv4_far[0] = 0x02U;
+    irqv4_far[1] = 0xB0U;
+    irqv4_far[2] = 0x00U;
+
     *via_acr  = (uint8_t)((*via_acr & 0xBFU) | 0x40U); /* T1 continuous free-run */
     *via_t1cl = 0xFFU;
     *via_t1ch = 0xFFU; /* ~65,536 cycles (~8.2 ms @ 8 MHz) */
@@ -914,16 +912,18 @@ static void goz_preempt_init(void) {
 
 static void goz_preempt_fini(void) {
     if (!g_preempt_armed) return;
-    volatile uint8_t  *via_acr = (volatile uint8_t  *)0x00A80BUL;
-    volatile uint8_t  *via_ifr = (volatile uint8_t  *)0x00A80DUL;
-    volatile uint8_t  *via_ier = (volatile uint8_t  *)0x00A80EUL;
-    volatile uint16_t *irqv4   = (volatile uint16_t *)0x00A400UL;
-    volatile uint16_t *pflag   = (volatile uint16_t *)0x00B000UL;
+    volatile uint8_t  *via_acr   = (volatile uint8_t  *)0x00A80BUL;
+    volatile uint8_t  *via_ifr   = (volatile uint8_t  *)0x00A80DUL;
+    volatile uint8_t  *via_ier   = (volatile uint8_t  *)0x00A80EUL;
+    volatile uint8_t  *irqv4_far = (volatile uint8_t  *)0x00A4EAUL;
+    volatile uint16_t *pflag     = (volatile uint16_t *)0x00B000UL;
 
     *via_ier = 0x40U;  /* Disable Timer 1 IRQ (leaves SD CA1 untouched) */
     *via_ifr = 0x40U;  /* Clear any pending Timer 1 flag */
     *via_acr = (uint8_t)((*via_acr & 0xBFU) | g_saved_acr_t1);
-    *irqv4   = g_saved_irqv4;
+    irqv4_far[0] = g_saved_irqv4_far[0];
+    irqv4_far[1] = g_saved_irqv4_far[1];
+    irqv4_far[2] = g_saved_irqv4_far[2];
     *pflag   = 0;
     g_preempt_armed = 0;
 }

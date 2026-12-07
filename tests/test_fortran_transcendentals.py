@@ -126,12 +126,15 @@ def test_transcendentals_execution_and_accuracy_on_65816(tmp_path: Path) -> None
         math.log(1.95), 3.0, -2.0,
         0.0, math.atan(1.0), math.atan(-3.5),
         math.atan2(1.0, 1.0), math.atan2(1.0, -1.0), math.atan2(-1.0, -1.0),
-        math.pi / 2.0, -math.pi / 2.0, 0.0,
+        math.pi / 2.0, -math.pi / 2.0, math.nan,
     ]
     assert len(vals) == len(expected), f"Expected {len(expected)} floats, got {len(vals)} in:\n{out}"
     for idx, (got, exp) in enumerate(zip(vals, expected)):
-        tol = max(2e-5, abs(exp) * 2e-5)
-        assert abs(got - exp) <= tol, f"Mismatch at item {idx}: got {got}, expected {exp:.6f}\nOutput:\n{out}"
+        if math.isnan(exp):
+            assert math.isnan(got), f"Mismatch at item {idx}: got {got}, expected NaN\nOutput:\n{out}"
+        else:
+            tol = max(2e-5, abs(exp) * 2e-5)
+            assert abs(got - exp) <= tol, f"Mismatch at item {idx}: got {got}, expected {exp:.6f}\nOutput:\n{out}"
 
 
 def test_math_edge_cases_and_precision_on_65816(tmp_path: Path) -> None:
@@ -167,8 +170,8 @@ C     7) ATAN segment boundaries (tan(pi/12), 1.0001, 1000.0)
     vals = _extract_float_triples(out)
     assert len(vals) == 33, f"Expected 33 floats (11 lines x 3), got {len(vals)} in:\n{out}"
 
-    # 1) Div by zero: rt_fdiv returns +/-Inf for +/-1/0 and 0.0 for 0/0 without hanging/crashing
-    assert vals[0] > 1.0e30 and vals[1] < -1.0e30 and vals[2] == 0.0, f"Div-by-zero unexpected: {vals[0:3]}"
+    # 1) Div by zero: rt_fdiv returns +/-Inf for +/-1/0 and qNaN for 0/0 without hanging/crashing
+    assert vals[0] > 1.0e30 and vals[1] < -1.0e30 and math.isnan(vals[2]), f"Div-by-zero unexpected: {vals[0:3]}"
 
     # 2) Underflow to 0.0 and overflow saturation (> 1e30) + SQRT extremes
     assert vals[3] == 0.0 and vals[4] == 0.0 and vals[5] == 0.0, f"Underflow failed: {vals[3:6]}"
@@ -176,9 +179,9 @@ C     7) ATAN segment boundaries (tan(pi/12), 1.0001, 1000.0)
     assert abs(vals[7] - 1.0e-6) <= 2e-11, f"SQRT(1e-12) inaccurate: {vals[7]}"
     assert abs(vals[8] - 1.0e6) <= 2.0, f"SQRT(1e12) inaccurate: {vals[8]}"
 
-    # 3) Domain guards
-    assert vals[9] == 0.0 and vals[10] == 0.0 and vals[11] == 0.0, f"SQRT/LOG guards failed: {vals[9:12]}"
-    assert vals[12] == 0.0 and vals[13] == 0.0 and vals[14] == 0.0, f"LOG10/ATAN2(0,0) guards failed: {vals[12:15]}"
+    # 3) Domain guards (IEEE-754: sqrt(<0)->NaN, log(0)->-Inf, log10(0)->-Inf, log10(<0)->NaN)
+    assert vals[9] == 0.0 and math.isnan(vals[10]) and math.isinf(vals[11]) and vals[11] < 0, f"SQRT/LOG guards failed: {vals[9:12]}"
+    assert math.isinf(vals[12]) and vals[12] < 0 and math.isnan(vals[13]) and vals[14] == 0.0, f"LOG10/ATAN2(0,0) guards failed: {vals[12:15]}"
     assert abs(vals[15] - math.pi) <= 2e-5, f"ATAN2(0,-1) failed: {vals[15]}"
     assert abs(vals[16] - 2.0) <= 2e-5, f"SQRT(2)**2 failed: {vals[16]}"
     assert abs(vals[17] - (math.exp(1e-4) - 1.0)) <= 2e-5, f"EXP(1e-4)-1 failed: {vals[17]}"

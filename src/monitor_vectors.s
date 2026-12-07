@@ -7,7 +7,7 @@
                 #include "AIM-65-Monitor-RevB-equates.h"
 
                 ; --- External Symbols in Monitor ---
-                .extern RSET, NMIV1, IRQV1, IRQV3, IRQ_BRK
+                .extern RSET, NMIV1, IRQV1, IRQV3, IRQV3_EMU, IRQ_BRK
                 .extern COMIN
                 .extern CALYPSI_WARM_START, CALYPSI_SYS_INFO
                 .extern CALYPSI_UART_PUTC, CALYPSI_UART_GETC, CALYPSI_UART_POLL
@@ -144,8 +144,8 @@ EMU_IRQ_BOOT:
                 lda 2,s                 ; Inspect pushed P
                 and #0x10               ; Check B flag (Bit 4)
                 bne EMU_IS_BRK$
-                pla                     ; Hardware IRQ in E=1: IRQV3 is E=1 safe (handles VIA CA1 + chains IRQV4)
-                jmp IRQV3
+                pla                     ; Hardware IRQ in E=1: service VIA CA1 only, else safe RTI
+                jmp IRQV3_EMU
 
 EMU_IS_BRK$:
                 lda long:IRQV2+1        ; Check high byte of IRQV2 ($A405): <$E0 means hooked by RAM or Language ROM!

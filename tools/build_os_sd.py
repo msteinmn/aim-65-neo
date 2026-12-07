@@ -20,6 +20,7 @@ ROM_DIR = REPO_ROOT / "build" / "rom"
 CMD_DIR = REPO_ROOT / "build" / "cmd"
 OUT_IMG = REPO_ROOT / "build" / "os_sd.img"
 FORT_EXAMPLES_DIR = REPO_ROOT / "examples" / "fortran"
+PYTHON_EXAMPLES_DIR = REPO_ROOT / "examples" / "python"
 GOZC_BIN = REPO_ROOT / "go_neo" / "build" / "phase2" / "gozc"
 GO_EXAMPLES = [
     ("FIB.GOZ",      REPO_ROOT / "go_neo/tests/phase1/01_fib.go"),
@@ -242,6 +243,8 @@ def main() -> None:
         aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("MKDIR GO\r")
         aim65.expect("SD>", max_steps=20_000_000)
+        aim65.send("MKDIR PYLABS\r")
+        aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("MKDIR BIN\r")
         aim65.expect("SD>", max_steps=20_000_000)
         aim65.send("CD BIN\r")
@@ -290,6 +293,12 @@ def main() -> None:
                 payload = out_goz.read_bytes()
                 print(f"[OS-SD] Staging /GO/{name83_str} ({len(payload)} bytes)")
                 _write_fat16_file(OUT_IMG, _to_83(name83_str), payload, dir_name83=b"GO         ")
+
+    if PYTHON_EXAMPLES_DIR.is_dir():
+        for sample in sorted(PYTHON_EXAMPLES_DIR.glob("*.PY")):
+            payload = sample.read_bytes()
+            print(f"[OS-SD] Staging /PYLABS/{sample.name} ({len(payload)} bytes)")
+            _write_fat16_file(OUT_IMG, _to_83(sample.name), payload, dir_name83=b"PYLABS     ")
 
     mon_bytes = MONITOR_SRC.read_bytes()
     print(f"[OS-SD] Staging /MONITOR.S ({len(mon_bytes)} bytes)")
