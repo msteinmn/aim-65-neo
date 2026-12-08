@@ -8330,7 +8330,7 @@ SAPI_OI_ERR$:   JSR .kbank SD_DESELECT
                 JSR .kbank SD_RESTORE_DP
                 PLY
                 PLX
-                CLC
+                SEC
                 SYS_EXIT
 
 ; SD_API_OPEN_OUT: Creates/truncates file named by NUL-terminated path in SD_CMD_BUF
