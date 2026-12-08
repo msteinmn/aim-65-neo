@@ -68,7 +68,7 @@ set_location_assignment PIN_61 -to ROM_CS
 set_location_assignment PIN_66 -to RAM_CS0
 set_location_assignment PIN_67 -to RAM_CS1
 set_location_assignment PIN_68 -to VIA_CS_N
-set_location_assignment PIN_69 -to VIA_CS2_N
+set_location_assignment PIN_69 -to T_CS_N
 set_location_assignment PIN_70 -to UART_CS
 
 # High Address Outputs

@@ -42,3 +42,8 @@ Python/build/
 web/docs/**/*.html
 web/sitemap.xml
 web/robots.txt
+
+# ============================================
+# KiCAD: Only check in the Archive
+# ===========================================
+KiCAD/AIM-65_NEO_HW

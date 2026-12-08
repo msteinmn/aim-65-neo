@@ -92,7 +92,7 @@ module AIM65_control_4D (
 
     // Peripheral Chip Selects
     output wire        VIA_CS_N,    // Primary VIA Select (Active Low)
-    output wire        VIA_CS2_N,   // Secondary VIA Select (Active Low)
+    output wire        T_CS_N,      // Teensy Chip Select (Active Low)
     output wire        UART_CS,     // UART Page Select (Active Low)
 
     // High Address Outputs
@@ -679,12 +679,12 @@ wire normal_rom_cs = ~rom_selected;
 // Bank $00 Peripheral Chip Selects (io_region is already gated by bank_00)
 wire via_base         = io_region & A11 & ~A10 & ~A9 & ~A8; // $00A800-$00A8FF
 wire normal_via_cs_n  = ~(via_base & ~A7 & ~A6);            // $00A800-$00A83F
-wire normal_via_cs2_n = ~(via_base & ~A7 &  A6);            // $00A840-$00A87F
+wire normal_T_CS_N = ~(via_base & ~A7 &  A6);            // $00A840-$00A87F
 
 wire uart_sel         = io_region & A11 & ~A10 & ~A9 & A8;  // $00A900-$00A9FF
 wire normal_uart_cs   = ~uart_sel;
 
-wire via_selected     = ~normal_via_cs_n | ~normal_via_cs2_n;
+wire via_selected     = ~normal_via_cs_n | ~normal_t_cs_n;
 wire periph_selected  = via_selected | uart_sel | blk_kbd | sd_sel;
 
 // SRAM Selection:
@@ -841,7 +841,7 @@ assign RAM_CS1    = prog_active ? 1'b1 : normal_ram_cs1;
 assign RAM_CS2_N  = prog_active ? 1'b1 : normal_ram_cs2;
 assign RAM_CS3_N  = prog_active ? 1'b1 : normal_ram_cs3;
 assign VIA_CS_N   = prog_active ? 1'b1 : normal_via_cs_n;
-assign VIA_CS2_N  = prog_active ? 1'b1 : normal_via_cs2_n;
+assign T_CS_N     = prog_active ? 1'b1 : normal_t_cs_n;
 assign UART_CS    = prog_active ? 1'b1 : normal_uart_cs;
 assign RAM_A16    = prog_active ? 1'b0 : normal_ram_a16;
 assign RAM_A17    = prog_active ? 1'b0 : normal_ram_a17;
