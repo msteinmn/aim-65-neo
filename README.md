@@ -1,4 +1,4 @@
-![AIM-65 NEO](assets/img/AIM-65_NEO_Intro.jpg)
+![AIM-65 NEO](web/assets/img/AIM-65-NEO_Intro.jpg)
 
 # AIM-65 NEO
 
@@ -6,7 +6,7 @@
 
 Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO bridges vintage computer architecture with modern conveniences: FAT16 SD-card storage, USB serial console and standalone LCD/keyboard I/O, hardware RTC, co-processor support, and clock control from **8 MHz down to 1 Hz or single-step** execution.
 
-> **Project website & full documentation:** https://msteinmn.github.io/aim-65-neo/
+> **Project website & full documentation:** https://aim65.caliviaconsult.com/
 
 ---
 
@@ -25,10 +25,11 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 | Subsystem | Specification & Capabilities |
 | :--- | :--- |
 | **CPU** | WDC **65C816** (6502-compatible 8/16-bit core with 24-bit addressing), running up to **8 MHz** and down to **1 Hz** / single-step |
-| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
 | **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including a **16 KB Shared Math ROM** (`$250000–$253FFF`) |
+| **VIA 65C22 and UART** | Allocated in (`$00A000–$00AFFF`), I2C Master, USB, RTC Clock |
+| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
 | **Storage** | FAT16 **SD-card** storage with subdirectories, paths, and `.PGZ` / `.GOZ` program loading |
-| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O, and hardware **RTC** |
+| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O |
 | **Glue Logic** | **Altera MAX II EPM570** CPLD (synthesized in one command via Docker Quartus — no local Quartus install required) |
 
 ---
@@ -43,13 +44,13 @@ AIM-65 NEO layers a clean, inspectable software stack from low-level system cont
 4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math library.
 5. **C (`Calypsi 65816`):** C-Runtime with `libaim65neo.a`, standard `libc` stubs and headers, SD-DOS/RTC/VIA/Math ROM headers and file system operations, and `.PGZ` / `.HEX` executables.
 6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler.
-7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime, with MathROM-backed IEEE-754 floats, SD-DOS `open()`/`os`, and `machine`/`time` modules (`mem8/16/32` guard rails, `RTC`, polled VIA T1 timebase).
+7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime. We found a few Calypsi C-Compiler bugs in the process, which we filed.
 ---
 
 ## Quick Start
 
     make setup-deps     # install Python test deps + audit required tools
-    make                # full clean build: ROMs, C runtime, utilities, Fortran, Go VM, Python, SD image
+    make                # full clean build: ROMs, C runtime, utilities, Fortran, Go VM, SD image
     ./run_sim.sh -q     # boot AIM-65 NEO in the system simulator
     make test           # fast test suite (make test-full runs all 359 tests)
 
@@ -63,6 +64,7 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 | :--- | :--- |
 | `src/` | Monitor, SD-DOS, editor, `.PGZ` utilities & Fortran compiler sources |
 | `go_neo/` | `gozc` bytecode compiler, host VM, 65C816 VM (`GO.PGZ`), benchmarks & tests |
+| `python/` | `python` MicroPython source, build, and test files |
 | `languages/` | Original AIM-65 ROM images, disassembler & parity tools |
 | `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
 | `aim65_neo_sim/` | Python 65C816 system simulator |

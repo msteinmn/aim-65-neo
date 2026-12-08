@@ -6,7 +6,7 @@
 
 Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO bridges vintage computer architecture with modern conveniences: FAT16 SD-card storage, USB serial console and standalone LCD/keyboard I/O, hardware RTC, co-processor support, and clock control from **8 MHz down to 1 Hz or single-step** execution.
 
-> **Project website & full documentation:** https://msteinmn.github.io/aim-65-neo/
+> **Project website & full documentation:** https://aim65.caliviaconsult.com/
 
 ---
 
@@ -44,7 +44,7 @@ AIM-65 NEO layers a clean, inspectable software stack from low-level system cont
 4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math library.
 5. **C (`Calypsi 65816`):** C-Runtime with `libaim65neo.a`, standard `libc` stubs and headers, SD-DOS/RTC/VIA/Math ROM headers and file system operations, and `.PGZ` / `.HEX` executables.
 6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler.
-7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime. We found a few Calypsi C-Compiler bugs in the process, which we filed. 
+7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime. We found a few Calypsi C-Compiler bugs in the process, which we filed.
 ---
 
 ## Quick Start
