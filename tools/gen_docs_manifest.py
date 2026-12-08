@@ -17,7 +17,7 @@ import markdown
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = REPO_ROOT / "web"
 DOCS_DIR = WEB_DIR / "docs"
-BASE_URL = "https://msteinmn.github.io/aim-65-neo"
+BASE_URL = "https://aim65.caliviaconsult.com"
 OG_IMAGE = f"{BASE_URL}/assets/img/AIM-65_NEO.jpeg"
 
 DISPLAY_NAMES = {
@@ -257,7 +257,7 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
     sidebar_html = render_sidebar_html(manifest, rel_md, rel_root)
 
     ld_json = json.dumps({
-        "@context": "[https://schema.org](https://schema.org)",
+        "@context": "https://schema.org",
         "@type": "TechArticle",
         "headline": title,
         "description": desc,
@@ -280,10 +280,10 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
   <meta property="og:url" content="{canonical}">
   <meta property="og:image" content="{OG_IMAGE}">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="[https://fonts.googleapis.com](https://fonts.googleapis.com)">
-  <link rel="preconnect" href="[https://fonts.gstatic.com](https://fonts.gstatic.com)" crossorigin>
-  <link href="[https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap](https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap)" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap" rel="stylesheet">
   <script type="application/ld+json">{ld_json}</script>
   <style>{docs_css}</style>
   <link rel="stylesheet" href="{rel_root}assets/css/exo.css">
@@ -347,7 +347,7 @@ def main() -> None:
     )
     (WEB_DIR / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="[http://www.sitemaps.org/schemas/sitemap/0.9](http://www.sitemaps.org/schemas/sitemap/0.9)">\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"{url_entries}\n"
         "</urlset>\n",
         encoding="utf-8",
