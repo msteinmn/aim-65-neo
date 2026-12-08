@@ -1,4 +1,4 @@
-![AIM-65 NEO](web/assets/img/AIM-65-NEO_Intro.jpg)
+![AIM-65 NEO](web/assets/img/AIM-65_NEO_Intro.jpg)
 
 # AIM-65 NEO
 
