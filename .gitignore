@@ -5,7 +5,6 @@ build/
 *.o
 *.lst
 *.raw
-*.hex
 *.PGZ
 *.img
 *.pof

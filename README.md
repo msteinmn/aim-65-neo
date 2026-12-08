@@ -77,6 +77,6 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 
 ## Links
 
-* **Project website:** https://msteinmn.github.io/aim-65-neo/
+* **Project website:** https://aim65.caliviaconsult.com/index.html
 * **Calypsi 65816 toolchain:** https://www.calypsi.cc/
 * **Original AIM-65 archive:** http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/

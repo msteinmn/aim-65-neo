@@ -5,7 +5,8 @@
     "AIM_65_NEO_monitor_API_guide.md",
     "AIM_65_NEO_user_guide.md",
     "License.md",
-    "Original_AIM-65_ROM_languages.md"
+    "Original_AIM-65_ROM_languages.md",
+    "Sim_and_Test_Dev_Guide.md"
   ],
   "pdf": [
     "Calypsi65816Guide.pdf"
