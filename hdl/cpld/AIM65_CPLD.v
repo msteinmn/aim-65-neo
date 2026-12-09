@@ -25,7 +25,7 @@ Bank $00 Overlays (Bank $00 / Emulation Mode ONLY — NOT mirrored to Banks $01+
                         $A0E3 = SD_FIFO_COUNT
                         $A0E4 = SD_STREAM (R: pop RX & auto-push $FF to TX; W: push TX)
   - $00A800-$00A83F : VIA 1 (U10)
-  - $00A840-$00A87F : VIA 2 (U16)
+  - $00A840-$00A87F : Teensy 4.1 FPU / Expansion (T_CS_N)
   - $00A900-$00A9FF : Dual UART (XR16M752)
   - $00E000-$00FFFF : Boot Overlay (reads Flash $20E000 while RAM_EN_E000=0,
                       writes pass through to Bank $00 SRAM while MON_WP=0)
@@ -679,7 +679,7 @@ wire normal_rom_cs = ~rom_selected;
 // Bank $00 Peripheral Chip Selects (io_region is already gated by bank_00)
 wire via_base         = io_region & A11 & ~A10 & ~A9 & ~A8; // $00A800-$00A8FF
 wire normal_via_cs_n  = ~(via_base & ~A7 & ~A6);            // $00A800-$00A83F
-wire normal_T_CS_N = ~(via_base & ~A7 &  A6);            // $00A840-$00A87F
+wire normal_t_cs_n = ~(via_base & ~A7 &  A6);            // $00A840-$00A87F
 
 wire uart_sel         = io_region & A11 & ~A10 & ~A9 & A8;  // $00A900-$00A9FF
 wire normal_uart_cs   = ~uart_sel;

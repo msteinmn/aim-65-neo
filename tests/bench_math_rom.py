@@ -108,7 +108,7 @@ def _build_stub(vec24: Optional[int], a_bits: int, b_bits: int) -> bytes:
     return bytes(code)
 
 
-def run_benchmark(math_rom_path: Path) -> Dict[str, Tuple[int, float]]:
+def run_benchmark(math_rom_path: Path, fpu_mode: int = 0) -> Dict[str, Tuple[int, float]]:
     results: Dict[str, Tuple[int, float]] = {}
     rom_bytes = math_rom_path.read_bytes()
 
@@ -116,6 +116,7 @@ def run_benchmark(math_rom_path: Path) -> Dict[str, Tuple[int, float]]:
         h.boot()
         # Overlay selected Math_ROM.raw at $25:0000
         h.mem.load_binary(rom_bytes, 0x250000)
+        h.write_mem(0x00105F, bytes([fpu_mode & 0xFF]))
 
         def exec_stub(stub: bytes) -> int:
             h.write_mem(0x002000, stub)
@@ -170,11 +171,12 @@ def test_math_rom_benchmark_smoke() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Benchmark AIM-65 NEO Math_ROM.raw")
     ap.add_argument("--compare", action="store_true", help="Compare --no-opt baseline vs --opt")
+    ap.add_argument("--compare-fpu", action="store_true", help="Compare --no-opt baseline vs Phase 5 SW vs Teensy HW FPU")
     args = ap.parse_args()
 
     subprocess.run(["make", "math-rom"], cwd=_REPO_ROOT, check=True)
 
-    if not args.compare:
+    if not args.compare and not args.compare_fpu:
         res = run_benchmark(ROM_DIR / "Math_ROM.raw")
         print("| Workload | 65C816 Instructions | Result |")
         print("|---|---:|---:|")
@@ -198,8 +200,19 @@ def main() -> None:
             check=True,
         )
 
-        base = run_benchmark(base_rom)
-        opt = run_benchmark(opt_rom)
+        base = run_benchmark(base_rom, fpu_mode=0)
+        opt = run_benchmark(opt_rom, fpu_mode=0)
+
+        if args.compare_fpu:
+            hw = run_benchmark(opt_rom, fpu_mode=1)
+            print("\n| Workload | Baseline (--no-opt) | Phase 5 SW | Teensy HW FPU | HW vs SW | HW vs Base |")
+            print("|---|---:|---:|---:|---:|---:|")
+            for name in base:
+                b_s, s_s, h_s = base[name][0], opt[name][0], hw[name][0]
+                r_sw = s_s / h_s if h_s else 0.0
+                r_bs = b_s / h_s if h_s else 0.0
+                print(f"| `{name}` | {b_s:,} | {s_s:,} | {h_s:,} | **{r_sw:.1f}x** | **{r_bs:.1f}x** |")
+            return
 
         print("\n| Workload | Baseline (instr) | Optimized (instr) | Speedup |")
         print("|---|---:|---:|---:|")

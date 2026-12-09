@@ -995,11 +995,36 @@ print(2.0 ** 10)      # integer exponent — direct ROM routine
 print(2.0 ** 0.5)     # fractional exponent — computed as exp(y * log(x))
 ```
 
+### 11.5 Switching between software and hardware FPU
+
+If your board has the optional **Teensy 4.1 NE hardware FPU** installed, the
+Bank `$25` Math ROM can switch between 65C816 software math (`0`) and the
+Teensy hardware FPU (`1`) at runtime — no recompilation needed.
+
+```python
+import math, neo
+
+print("Teensy FPU present:", neo.fpu_available())
+print("Active mode:", neo.fpu_mode())     # 0 = 65C816 SW, 1 = Teensy HW
+
+if neo.fpu_available():
+    neo.fpu_mode(1)                       # enable Teensy HW FPU
+    print(math.sin(1.0))
+    neo.fpu_mode(0)                       # switch back to 65C816 SW
+```
+
+If no Teensy FPU is detected, `neo.fpu_mode(1)` safely falls back to `0` (SW).
+You can also switch modes outside Python from SD-DOS (`FPU ON` / `FPU OFF` /
+`FPU STATUS`) or from the Monitor (`M 00105F`, then `/ 01` or `/ 00`) — all
+three share the same flag byte at `$00:105F`.
+
 **Exercises**
 1. Compute `math.sqrt(2) ** 2`. Is it exactly 2.0? Why not?
 2. Find the smallest positive `x` where `x / 2` is still non-zero. You have
    just measured the FTZ boundary.
 3. Compare `math.sin(math.pi)` against 0.0. Explain the result.
+4. If `neo.fpu_available()` is `True`, time 200 calls to `math.sin(1.0)`
+   with `neo.fpu_mode(0)` vs `neo.fpu_mode(1)` using `time.ticks_us()`.
 
 ---
 
@@ -1760,6 +1785,7 @@ Pin(16, Pin.IN).irq(trigger=Pin.IRQ_FALLING, handler=fn)
 Timer(0).init(period=500, mode=Timer.PERIODIC, callback=fn)
 RTC().datetime()
 freq()
+neo.fpu_available(); neo.fpu_mode(1)
 
 # Time
 import time

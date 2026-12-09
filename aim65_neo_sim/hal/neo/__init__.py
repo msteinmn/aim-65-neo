@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Dict, Any, Optional
 from .via_6522 import VIA6522
 from .uart_xr68m752 import XR68M752, ConsoleAdapter
 from .sd_card import SDControllerCPLD
+from .teensy_fpu import TeensyFPUDevice, OpenBusDevice, FPU_BASE, FPU_SIZE
 
 if TYPE_CHECKING:
     from ...memory import MemoryBus
@@ -16,6 +17,8 @@ def setup_neo(
     mem: MemoryBus,
     sd_image: Optional[str] = None,
     console: Optional[ConsoleAdapter] = None,
+    enable_teensy_fpu: bool = True,
+    teensy_busy_cycles: int = 0,
 ) -> Dict[str, Any]:
     """Register AIM-65 NEO peripherals onto the MemoryBus (no legacy RIOT/Display)."""
     devices: Dict[str, Any] = {}
@@ -36,5 +39,14 @@ def setup_neo(
     sd_ctrl = SDControllerCPLD(base=0xA0E0, image_path=sd_image, name="SD_CARD_SPI")
     mem.register_device(sd_ctrl)
     devices["sd"] = sd_ctrl
+
+    # 4. Teensy 4.1 NE Math Co-Processor at $A840-$A87F (CPLD T_CS_N / PIN_69)
+    if enable_teensy_fpu:
+        teensy_fpu = TeensyFPUDevice(base=FPU_BASE, busy_cycles=teensy_busy_cycles, name="TEENSY_FPU")
+        mem.register_device(teensy_fpu)
+        devices["teensy_fpu"] = teensy_fpu
+    else:
+        mem.register_device(OpenBusDevice(base=FPU_BASE, size=FPU_SIZE, name="TEENSY_FPU_OPEN_BUS"))
+        devices["teensy_fpu"] = None
 
     return devices

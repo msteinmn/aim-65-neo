@@ -65,6 +65,42 @@ static void emit_trampoline(uint8_t *rom, uint16_t off, uint16_t target) {
     rom[off + 13] = 0x6B;                               /* RTL             */
 }
 
+
+static uint16_t emit_dual_trampoline(uint8_t *rom, uint16_t off, uint16_t sw_target,
+                                     uint16_t hw_helper, uint8_t opcode) {
+    rom[off+0]=0x08; rom[off+1]=0xC2; rom[off+2]=0x38; rom[off+3]=0x0B;
+    rom[off+4]=0xF4; rom[off+5]=0x00; rom[off+6]=0x10; rom[off+7]=0x2B;
+    rom[off+8]=0xA5; rom[off+9]=0x5F; rom[off+10]=0x29; rom[off+11]=0xFF; rom[off+12]=0x00;
+    rom[off+13]=0xD0; rom[off+14]=0x05;
+    rom[off+15]=0x20; rom[off+16]=(uint8_t)(sw_target&0xFFu); rom[off+17]=(uint8_t)((sw_target>>8)&0xFFu);
+    rom[off+18]=0x80; rom[off+19]=0x06;
+    rom[off+20]=0xA9; rom[off+21]=opcode; rom[off+22]=0x00;
+    rom[off+23]=0x20; rom[off+24]=(uint8_t)(hw_helper&0xFFu); rom[off+25]=(uint8_t)((hw_helper>>8)&0xFFu);
+    rom[off+26]=0x2B; rom[off+27]=0x28; rom[off+28]=0x6B;
+    return (uint16_t)(off + 29u);
+}
+
+static uint16_t emit_fpu_mode_routines(uint8_t *rom, uint16_t off,
+                                       uint16_t *out_set_off, uint16_t *out_get_off) {
+    *out_set_off = off;
+    rom[off+0]=0x08; rom[off+1]=0xE2; rom[off+2]=0x20;
+    rom[off+3]=0xC9; rom[off+4]=0x00; rom[off+5]=0xF0; rom[off+6]=0x0C;
+    rom[off+7]=0xAF; rom[off+8]=0x4E; rom[off+9]=0xA8; rom[off+10]=0x00;
+    rom[off+11]=0xC9; rom[off+12]=0x54; rom[off+13]=0xD0; rom[off+14]=0x04;
+    rom[off+15]=0xA9; rom[off+16]=0x01; rom[off+17]=0x80; rom[off+18]=0x02;
+    rom[off+19]=0xA9; rom[off+20]=0x00;
+    rom[off+21]=0x8F; rom[off+22]=0x5F; rom[off+23]=0x10; rom[off+24]=0x00;
+    rom[off+25]=0xC2; rom[off+26]=0x20; rom[off+27]=0x29; rom[off+28]=0xFF; rom[off+29]=0x00;
+    rom[off+30]=0x28; rom[off+31]=0x6B;
+    off = (uint16_t)(off + 32u);
+    *out_get_off = off;
+    rom[off+0]=0x08; rom[off+1]=0xC2; rom[off+2]=0x30;
+    rom[off+3]=0xAF; rom[off+4]=0x5F; rom[off+5]=0x10; rom[off+6]=0x00;
+    rom[off+7]=0x29; rom[off+8]=0xFF; rom[off+9]=0x00;
+    rom[off+10]=0x28; rom[off+11]=0x6B;
+    return (uint16_t)(off + 12u);
+}
+
 int main(int argc, char **argv) {
     const char *rom_out = "build/rom/Math_ROM.raw";
     const char *inc_out = "build/calypsi/math_syms.inc";
@@ -80,6 +116,8 @@ int main(int argc, char **argv) {
     uint16_t pc = MATH_CODE_BASE;
     size_t opt_bytes = 0;
     int opt_hooks = 0;
+    uint16_t hw_unary=0, hw_binary=0, hw_divmod=0, hw_cmp=0;
+    uint16_t fpu_set_off=0, fpu_get_off=0;
     size_t i;
     FILE *fp;
 
@@ -129,6 +167,9 @@ int main(int argc, char **argv) {
             { "opt_flog",  0x12u, &rt.rt_flog  },
             { "opt_fatan", 0x14u, &rt.rt_fatan },
         };
+        hw_unary=rd_le16(rom+MATH_OPT_BASE+0x16u); hw_binary=rd_le16(rom+MATH_OPT_BASE+0x18u);
+        hw_divmod=rd_le16(rom+MATH_OPT_BASE+0x1Au); hw_cmp=rd_le16(rom+MATH_OPT_BASE+0x1Cu);
+        if (!validate_opt_vec("teensy_unary_op",hw_unary)||!validate_opt_vec("teensy_binary_op",hw_binary)||!validate_opt_vec("teensy_divmod_op",hw_divmod)||!validate_opt_vec("teensy_cmp_op",hw_cmp)) return 1;
         for (i = 0; i < sizeof(hook_map) / sizeof(hook_map[0]); i++) {
             uint16_t vec = rd_le16(rom + MATH_OPT_BASE + hook_map[i].off);
             if (!validate_opt_vec(hook_map[i].name, vec)) {
@@ -186,21 +227,34 @@ int main(int argc, char **argv) {
         rom[slot_off + 3] = 0xEA;
     }
 
-    /* Populate active jump-table slots and trampolines */
     for (i = 0; i < entry_count; i++) {
-        uint16_t slot_off  = (uint16_t)(entries[i].slot * 4u);
-        uint16_t tramp_off = (uint16_t)(MATH_TRAMP_BASE + i * MATH_TRAMP_SIZE);
-        if (entries[i].target_off < MATH_CODE_BASE) {
-            fprintf(stderr, "[build_math_rom ERROR] Unresolved target for %s\n",
-                    entries[i].sym_name);
-            return 1;
+        uint16_t slot_off = (uint16_t)(entries[i].slot * 4u), tramp_off, hw_vec = 0;
+        if (entries[i].target_off < MATH_CODE_BASE) return 1;
+        if (hw_unary && hw_binary && hw_divmod && hw_cmp) {
+            switch (entries[i].slot) {
+                case 0: case 4: hw_vec = 0; break;
+                case 2: hw_vec = hw_divmod; break;
+                case 11: hw_vec = hw_cmp; break;
+                case 5: case 6: case 12: case 14: case 15:
+                case 16: case 17: case 18: case 19: case 20: hw_vec = hw_unary; break;
+                default: hw_vec = hw_binary; break;
+            }
         }
-        rom[slot_off + 0] = 0x4C; /* JMP tramp16 (intra-bank $25) */
-        rom[slot_off + 1] = (uint8_t)(tramp_off & 0xFFu);
-        rom[slot_off + 2] = (uint8_t)((tramp_off >> 8) & 0xFFu);
-        rom[slot_off + 3] = 0x00;
-        emit_trampoline(rom, tramp_off, entries[i].target_off);
+        if (hw_vec) {
+            if ((uint32_t)pc + 29u > MATH_OPT_BASE) return 1;
+            tramp_off = pc;
+            pc = emit_dual_trampoline(rom, pc, entries[i].target_off, hw_vec, (uint8_t)entries[i].slot);
+        } else {
+            tramp_off = (uint16_t)(MATH_TRAMP_BASE + i * MATH_TRAMP_SIZE);
+            emit_trampoline(rom, tramp_off, entries[i].target_off);
+        }
+        rom[slot_off+0]=0x4C; rom[slot_off+1]=(uint8_t)(tramp_off&0xFFu);
+        rom[slot_off+2]=(uint8_t)((tramp_off>>8)&0xFFu); rom[slot_off+3]=0x00;
     }
+    if ((uint32_t)pc + 44u > MATH_OPT_BASE) return 1;
+    pc = emit_fpu_mode_routines(rom, pc, &fpu_set_off, &fpu_get_off);
+    rom[88]=0x4C; rom[89]=(uint8_t)(fpu_set_off&0xFFu); rom[90]=(uint8_t)((fpu_set_off>>8)&0xFFu); rom[91]=0x00;
+    rom[92]=0x4C; rom[93]=(uint8_t)(fpu_get_off&0xFFu); rom[94]=(uint8_t)((fpu_get_off>>8)&0xFFu); rom[95]=0x00;
 
     /* Write Math_ROM.raw */
     fp = fopen(rom_out, "wb");
@@ -232,12 +286,14 @@ int main(int argc, char **argv) {
     fprintf(fp, "MATH_REG_C_LO:   .equlab 0x00102C\n");
     fprintf(fp, "MATH_REG_C_HI:   .equlab 0x00102E\n");
     fprintf(fp, "MATH_REG_D_LO:   .equlab 0x001030\n");
-    fprintf(fp, "MATH_REG_D_HI:   .equlab 0x001032\n\n");
+    fprintf(fp, "MATH_REG_D_HI:   .equlab 0x001032\nMATH_FPU_MODE:   .equlab 0x00105F\n\n");
     fprintf(fp, "; Bank $25 Math ROM Jump Table (24-bit JSL targets)\n");
     for (i = 0; i < entry_count; i++) {
         uint32_t vec24 = MATH_ROM_BANK + (uint32_t)(entries[i].slot * 4u);
         fprintf(fp, "%s: .equlab 0x%06lX\n", entries[i].sym_name, (unsigned long)vec24);
     }
+    fprintf(fp, "MATH_FPU_SET_MODE: .equlab 0x%06lX\n", (unsigned long)(MATH_ROM_BANK + 88u));
+    fprintf(fp, "MATH_FPU_GET_MODE: .equlab 0x%06lX\n", (unsigned long)(MATH_ROM_BANK + 92u));
     fclose(fp);
 
     /* Write C header (math_syms.h) */
@@ -253,11 +309,13 @@ int main(int argc, char **argv) {
     fprintf(fp, "#define MATH_DP_BASE     0x1000u\n");
     fprintf(fp, "#define MATH_REG_A_ADDR  0x001020UL\n");
     fprintf(fp, "#define MATH_REG_B_ADDR  0x001024UL\n");
-    fprintf(fp, "#define MATH_REG_R_ADDR  0x001028UL\n\n");
+    fprintf(fp, "#define MATH_REG_R_ADDR  0x001028UL\n#define MATH_FPU_MODE_ADDR 0x00105FUL\n\n");
     for (i = 0; i < entry_count; i++) {
         uint32_t vec24 = MATH_ROM_BANK + (uint32_t)(entries[i].slot * 4u);
         fprintf(fp, "#define %-16s 0x%06lXUL\n", entries[i].sym_name, (unsigned long)vec24);
     }
+    fprintf(fp, "#define %-16s 0x%06lXUL\n", "MATH_FPU_SET_MODE", (unsigned long)(MATH_ROM_BANK + 88u));
+    fprintf(fp, "#define %-16s 0x%06lXUL\n", "MATH_FPU_GET_MODE", (unsigned long)(MATH_ROM_BANK + 92u));
     fprintf(fp, "\n#endif /* NEO_MATH_SYMS_H */\n");
     fclose(fp);
 

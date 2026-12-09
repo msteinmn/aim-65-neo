@@ -182,6 +182,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Enable Hardware-style Single Step mode (NMI triggered after each user instruction).",
     )
+    fpu_group = parser.add_mutually_exclusive_group()
+    fpu_group.add_argument(
+        "--teensy-fpu",
+        dest="teensy_fpu",
+        action="store_true",
+        help="Enable simulated Teensy 4.1 NE Math Co-Processor at $00:A840-$00:A87F (default).",
+    )
+    fpu_group.add_argument(
+        "--no-teensy-fpu",
+        dest="teensy_fpu",
+        action="store_false",
+        help="Disable Teensy 4.1 NE Math Co-Processor (simulates unpopulated open-bus $FF).",
+    )
+    parser.set_defaults(teensy_fpu=True)
 
     return parser.parse_args(argv)
 
@@ -286,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
         hal_devices = setup_aim65(mem)
     elif system_type == "neo":
         print("[INFO] Loading AIM-65 NEO Hardware (VIA 65C22, Dual UART, SD SPI)...", file=sys.stderr)
-        hal_devices = setup_neo(mem, sd_image=args.sd_image)
+        hal_devices = setup_neo(mem, sd_image=args.sd_image, enable_teensy_fpu=args.teensy_fpu)
         cpu.irq_check = lambda: hal_devices["via"].irq_active
 
     riot_kb = hal_devices.get("riot")

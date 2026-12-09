@@ -13,7 +13,7 @@ OUT_DIR  := $(ROOT_DIR)/build/cmd
 CFLAGS   := --core=65816 --code-model=large --data-model=large -O1 -I$(INC_DIR)
 LDFLAGS  := --hosted --cstartup=aim65neo --output-format=pgz
 
-CMDS     := more head tail wc flashraw grep sed find cut diff patch fort
+CMDS     := more head tail wc flashraw grep sed find cut diff patch fpu fort
 
 PGZ_BINS := $(foreach c,$(CMDS),$(OUT_DIR)/$(shell echo $(c) | tr a-z A-Z).PGZ)
 
@@ -69,6 +69,10 @@ $(OUT_DIR)/PATCH.PGZ: $(OBJ_DIR)/patch.o $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(OUT_DIR)
 	$(LD) $(LDFLAGS) --list-file=$(@:.PGZ=.lst) -o $@ $< $(LIB_OUT) $(LNK_SCM)
 
+
+$(OUT_DIR)/FPU.PGZ: $(OBJ_DIR)/fpu.o $(LIB_OUT) $(LNK_SCM)
+	@mkdir -p $(OUT_DIR)
+	$(LD) $(LDFLAGS) --list-file=$(@:.PGZ=.lst) -o $@ $< $(LIB_OUT) $(LNK_SCM)
 
 FORT_SRCS := fort/main.c fort/lexer.c fort/symtab.c fort/parser.c fort/sema.c fort/codegen65816.c fort/cg_num32.c fort/pgz_writer.c
 FORT_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(FORT_SRCS))

@@ -506,3 +506,26 @@ All seven Phase 5 transcendental routines (`opt_fsqrt`, `opt_fsin`, `opt_fcos`, 
 | `fatan (1.0)` *(grid)* | 3,629 | 2,203 | **143** | **15.41x** | **25.38x** |
 | `fatan2 (2.0, 3.0)` *(general)* | 4,180 | ~2,370 | **1,013** | **2.34x** | **4.13x** |
 | `fatan2 (1.0, 1.0)` *(grid)* | 4,066 | 2,260 | **200** | **11.30x** | **20.33x** |
+
+---
+
+## 10. Teensy 4.1 NE Dual-Mode Hardware FPU (Implemented)
+
+`Math_ROM.raw` now integrates dual-mode dispatch for the Teensy 4.1 NE co-processor (`$00:A840–$00:A87F`, decoded by CPLD `T_CS_N`), controlled at runtime via `MATH_FPU_MODE` (`$00:105F`), jump table slots 22–23 (`$250058` `MATH_FPU_SET_MODE`, `$25005C` `MATH_FPU_GET_MODE`), the SD-DOS `FPU.PGZ` utility (`FPU ON` / `FPU OFF` / `FPU STATUS`), or the Monitor `M 00105F` + `/ 01` (`/ 00`) commands.
+
+### Simulation Benchmark (`python3 tests/bench_math_rom.py --compare-fpu`)
+
+| Workload | Baseline (`--no-opt`) | Phase 5 SW | Teensy HW FPU | HW vs. SW | HW vs. Base |
+|---|---:|---:|---:|---:|---:|
+| `fadd (aligned, diff=0)` | 145 | 108 | **37** | **2.9x** | **3.9x** |
+| `fmul (general pi*e)` | 376 | 222 | **37** | **6.0x** | **10.2x** |
+| `fdiv (24-bit pi/e)` | 469 | 297 | **37** | **8.0x** | **12.7x** |
+| `fsqrt (2.0)` | 3,077 | 411 | **31** | **13.3x** | **99.3x** |
+| `fsin (1.0)` | 4,487 | 1,183 | **31** | **38.2x** | **144.7x** |
+| `fcos (1.0)` | 4,329 | 1,200 | **31** | **38.7x** | **139.6x** |
+| `ftan (1.0)` | 9,282 | 1,454 | **31** | **46.9x** | **299.4x** |
+| `fexp (1.0)` | 5,173 | 1,012 | **31** | **32.6x** | **166.9x** |
+| `flog (2.7182818)` | 3,945 | 948 | **31** | **30.6x** | **127.3x** |
+| `flog10 (1000.0)` | 4,394 | 1,268 | **31** | **40.9x** | **141.7x** |
+| `fatan (0.7)` | 3,817 | 897 | **31** | **28.9x** | **123.1x** |
+| `fatan2 (2.0, 3.0)` | 4,180 | 1,041 | **37** | **28.1x** | **113.0x** |

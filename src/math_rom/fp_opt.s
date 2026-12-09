@@ -72,6 +72,7 @@ QMUL          .macro  u_dp
 ; -----------------------------------------------------------------------------
               .extern opt_fsqrt, opt_fsin, opt_fcos, opt_ftan, opt_fexp, opt_flog, opt_fatan
 
+                            .extern teensy_unary_op, teensy_binary_op, teensy_divmod_op, teensy_cmp_op
               .section math_opt_hdr
               .public math_opt_header
 math_opt_header:
@@ -86,11 +87,12 @@ math_opt_header:
               .word   .word0 opt_fexp   ; +$10: opt_fexp  (Phase 5D)
               .word   .word0 opt_flog   ; +$12: opt_flog  (Phase 5E)
               .word   .word0 opt_fatan  ; +$14: opt_fatan (Phase 5F)
-              .word   0, 0, 0, 0, 0     ; +$16..$1F: reserved
+              .word   .word0 teensy_unary_op  ; +$14: teensy_unary_op (Phase 5F)
+              .word   .word0 teensy_binary_op  ; +$14: teensy_binary_op (Phase 5F)
+              .word   .word0 teensy_divmod_op  ; +$14: teensy_divmod_op (Phase 5F)
+              .word   .word0 teensy_cmp_op  ; +$14: teensy_cmp_op (Phase 5F)
+              .word   0
 
-; -----------------------------------------------------------------------------
-; $25:1010 — Optimized FP Primitive Code
-; -----------------------------------------------------------------------------
               .section math_opt_code
               .public opt_fmul, opt_fadd, opt_fsub, opt_fdiv
 

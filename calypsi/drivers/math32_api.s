@@ -12,6 +12,7 @@
               .public neo_sinf, neo_cosf, neo_tanf
               .public neo_expf, neo_logf, neo_log10f
               .public neo_atanf, neo_atan2f
+              .public neo_fpu_available, neo_fpu_set_mode, neo_fpu_get_mode
 
 ; Helper macros matching Calypsi 65816 large-model 32-bit ABI:
 ;   arg1 -> A (lo), X (hi)
@@ -139,3 +140,21 @@ neo_atanf:
 
 neo_atan2f:
               M32_BINARY MATH_F32_ATAN2
+
+neo_fpu_available:
+              lda     long:0x00A84E
+              and     ##0x00ff
+              cmp     ##0x0054
+              beq     _neo_fpu_yes
+              lda     ##0x0000
+              return
+_neo_fpu_yes: lda     ##0x0001
+              return
+
+neo_fpu_set_mode:
+              jsl     long:MATH_FPU_SET_MODE
+              return
+
+neo_fpu_get_mode:
+              jsl     long:MATH_FPU_GET_MODE
+              return

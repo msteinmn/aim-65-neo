@@ -37,4 +37,10 @@ float   neo_log10f(float x);
 float   neo_atanf(float x);
 float   neo_atan2f(float y, float x);
 
+#define NEO_FPU_MODE_SW  0
+#define NEO_FPU_MODE_HW  1
+uint8_t neo_fpu_available(void);
+uint8_t neo_fpu_set_mode(uint8_t mode);
+uint8_t neo_fpu_get_mode(void);
+
 #endif /* __AIM65NEO_MATH32_H */

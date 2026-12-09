@@ -247,3 +247,28 @@ flags are **bit masks** (matching `AIM-65-Monitor-RevB-equates.h`).
   - `test_neo_cpld_shadow_and_freq_integration` — verifies atomic `slow_mode()` / `brk_trap()` shadow RMW, `machine.freq()` switching to `1` Hz in slow mode, and `neo.exit(300)` `ValueError` validation.
   - `test_neo_exit_returns_to_sddos` — verifies `neo.exit(0)` cleanly returns to `SD>`.
   - `test_neo_monitor_returns_to_monitor_prompt` — verifies `neo.monitor()` drops cleanly to the Monitor `<` prompt.
+
+---
+
+## Hardware FPU Control (Teensy 4.1 NE Co-Processor)
+
+MicroPython's 32-bit floating-point arithmetic (`+`, `-`, `*`, `/`) and `math` module functions route through the Bank `$25` Shared Math ROM (`Math_ROM.raw`). You can query or switch between the 65C816 software backend and the Teensy 4.1 NE hardware FPU (`$00:A840–$00:A87F`) at runtime with zero recompilation:
+
+* **`neo.fpu_available() -> bool`**: Probes the Teensy FPU magic register (`$00:A84E == $54`) and returns `True` if the hardware FPU is present, or `False` otherwise.
+* **`neo.fpu_mode([mode]) -> int`**:
+  * With no arguments, returns the active backend (`0` = 65C816 SW, `1` = Teensy 4.1 HW).
+  * With `mode` (`0`/`False` for SW, `1`/`True` for HW), updates `MATH_FPU_MODE` (`$00:105F`) and returns the active mode. Requesting HW mode when no Teensy FPU is present safely falls back to `0` (SW).
+
+```python
+import math, neo
+
+print("Teensy FPU present:", neo.fpu_available())
+print("Active mode:", neo.fpu_mode())        # 0 = SW, 1 = HW
+
+if neo.fpu_available():
+    neo.fpu_mode(1)                          # Switch to Teensy HW FPU
+    print("sin(1.0) =", math.sin(1.0))
+    neo.fpu_mode(0)                          # Switch back to 65C816 SW
+```
+
+> **Tip:** Modes set via `neo.fpu_mode()`, the SD-DOS `FPU ON` / `FPU OFF` command, or the Monitor (`M 00105F` + `/ 01`) all share `$00:105F` and persist across programs.

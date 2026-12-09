@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Pattern, Sequence, Tuple, Union
 from ..cpu import CPU65C816, HaltReason
 from ..hal.neo.via_6522 import VIA6522
 from ..hal.neo import setup_neo
+from ..hal.neo.teensy_fpu import TeensyFPUDevice
 from ..hal.neo.uart_xr68m752 import MemoryConsoleAdapter, XR68M752
 from ..memory import MemoryBus
 
@@ -47,6 +48,8 @@ class AIM65TestHarness:
         rom_specs: Sequence[Tuple[str, int]],
         sd_image: Optional[str] = None,
         batch_size: int = 500,
+        enable_teensy_fpu: bool = True,
+        teensy_busy_cycles: int = 0,
     ) -> None:
         self.batch_size = max(1, batch_size)
         self.console = MemoryConsoleAdapter()
@@ -61,12 +64,17 @@ class AIM65TestHarness:
                 self.mem.load_binary(f.read(), addr)
 
         self.hal: Dict[str, object] = setup_neo(
-            self.mem, sd_image=sd_image, console=self.console
+            self.mem,
+            sd_image=sd_image,
+            console=self.console,
+            enable_teensy_fpu=enable_teensy_fpu,
+            teensy_busy_cycles=teensy_busy_cycles,
         )
         self.via: VIA6522 = self.hal["via"]  # type: ignore[assignment]
         self.cpu.irq_check = lambda: self.via.irq_active
         self.uart: XR68M752 = self.hal["uart"]  # type: ignore[assignment]
         self.sd = self.hal["sd"]
+        self.teensy_fpu: Optional[TeensyFPUDevice] = self.hal.get("teensy_fpu")  # type: ignore[assignment]
         self._booted = False
 
     @classmethod
@@ -76,10 +84,18 @@ class AIM65TestHarness:
         sd_image: Optional[str] = None,
         rom_layout: Sequence[Tuple[str, int]] = DEFAULT_NEO_ROMS,
         batch_size: int = 500,
+        enable_teensy_fpu: bool = True,
+        teensy_busy_cycles: int = 0,
     ) -> AIM65TestHarness:
         """Instantiate harness from a directory containing the standard NEO .raw ROMs."""
         specs = [(os.path.join(rom_dir, fname), addr) for fname, addr in rom_layout]
-        return cls(rom_specs=specs, sd_image=sd_image, batch_size=batch_size)
+        return cls(
+            rom_specs=specs,
+            sd_image=sd_image,
+            batch_size=batch_size,
+            enable_teensy_fpu=enable_teensy_fpu,
+            teensy_busy_cycles=teensy_busy_cycles,
+        )
 
     def reset(self, clear_sram: bool = True) -> None:
         """Reset SRAM, CPLD softswitches, UART/SD HALs, console buffers, and CPU."""
@@ -205,6 +221,10 @@ class AIM65TestHarness:
 
     def force_sd_busy_polls(self, count: int) -> None:
         self.sd.force_busy_polls(count)
+
+    def force_fpu_busy_polls(self, count: int) -> None:
+        if self.teensy_fpu is not None:
+            self.teensy_fpu.force_busy_polls(count)
 
     @property
     def sd_tx_log(self):

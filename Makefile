@@ -10,6 +10,15 @@ PYTHON   := python3
 HOST_CC  ?= cc
 GFORTRAN ?= gfortran
 DOCKER   ?= docker
+HOST_CXX         ?= c++
+ARDUINO_CLI      ?= $(shell command -v arduino-cli 2>/dev/null || { [ -x "/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli" ] && printf '%s' "/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"; })
+TEENSY_BOARD_URL := https://www.pjrc.com/teensy/package_teensy_index.json
+TEENSY_FQBN      := teensy:avr:teensy41
+RP2040_BOARD_URL := https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+RP2040_FQBN      := rp2040:rp2040:adafruit_feather_usb_host:usbstack=tinyusb
+OPENFPGALOADER   ?= openFPGALoader
+CPLD_SVF         ?= $(BLD_DIR)/cpld/AIM65_CPLD.svf
+JTAG_FREQ        ?= 1000000
 
 # ----------------------------------------------------------------------------
 # Directories
@@ -175,7 +184,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host python-vm os-sd go-vm
+build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host python-vm os-sd go-vm teensy-fpu-host
 
 # Verify Calypsi toolchain is available
 check-tools:
@@ -231,6 +240,44 @@ setup-deps:
 	chk $(HOST_CC)  "C99 host compiler (make fort-host)" req; \
 	chk $(GFORTRAN) "GNU Fortran (Fortran test suite); macOS: brew install gcc" req; \
 	echo ""; \
+	echo "Teensy 4.1 NE FPU firmware (host sim + ARM Cortex-M7 cross-compile):"; \
+	chk $(HOST_CXX) "C++17 host compiler (firmware/teensy_fpu host sim)" req; \
+	ACLI="$(ARDUINO_CLI)"; \
+	if [ -z "$$ACLI" ] || [ ! -x "$$ACLI" ]; then \
+	    if command -v brew >/dev/null 2>&1; then \
+	        echo "[INFO] Installing Arduino IDE via Homebrew (brew install --cask arduino-ide)..."; \
+	        brew install --cask arduino-ide || rc=1; \
+	        ACLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"; \
+	    fi; \
+	fi; \
+	if [ -n "$$ACLI" ] && [ -x "$$ACLI" ]; then \
+	    printf '  [OK]       arduino-cli (%s)\n' "$$ACLI"; \
+	    if "$$ACLI" core list 2>/dev/null | grep -q "^teensy:avr"; then \
+	        echo "  [OK]       teensy:avr (Teensy 4.1 core)"; \
+	    else \
+	        echo "[INFO] Installing PJRC Teensy core (teensy:avr) via arduino-cli..."; \
+	        "$$ACLI" config add board_manager.additional_urls "$(TEENSY_BOARD_URL)" >/dev/null 2>&1 || true; \
+	        "$$ACLI" core update-index && "$$ACLI" core install teensy:avr || { \
+	            echo "  [MISSING]  teensy:avr  Failed to install PJRC Teensy core"; \
+	            rc=1; \
+	        }; \
+	    fi; \
+	    if "$$ACLI" core list 2>/dev/null | grep -q "^rp2040:rp2040"; then \
+	        echo "  [OK]       rp2040:rp2040 (Adafruit Feather RP2040 core)"; \
+	    else \
+	        echo "[INFO] Installing earlephilhower RP2040 core (rp2040:rp2040) via arduino-cli..."; \
+	        "$$ACLI" config add board_manager.additional_urls "$(RP2040_BOARD_URL)" >/dev/null 2>&1 || true; \
+	        "$$ACLI" core update-index && "$$ACLI" core install rp2040:rp2040 || { \
+	            echo "  [MISSING]  rp2040:rp2040  Failed to install earlephilhower RP2040 core"; \
+	            rc=1; \
+	        }; \
+	    fi; \
+	    chk $(OPENFPGALOADER) "CPLD JTAG programmer (make cpld-detect/cpld-flash); macOS: brew install openfpgaloader" opt; \
+	else \
+	    echo "  [MISSING]  arduino-ide Install Arduino IDE 2.x (brew install --cask arduino-ide)"; \
+	    rc=1; \
+	fi; \
+	echo ""; \
 	echo "Optional - CPLD synthesis (Verilog via Docker Quartus):"; \
 	chk $(DOCKER)   "Docker Desktop (make cpld); image pulled automatically" opt; \
 	echo ""; \
@@ -270,6 +317,7 @@ MATH_ROM_BIN   := $(BLD_DIR)/build_math_rom
 MATH_ROM_RAW   := $(ROM_DIR)/Math_ROM.raw
 MATH_OPT_OBJ   := $(BLD_DIR)/obj/fp_opt.o
 MATH_TRANS_OBJ := $(BLD_DIR)/obj/fp_trans.o
+MATH_TEENSY_OBJ := $(BLD_DIR)/obj/teensy_fpu.o
 MATH_TRANS_TBL := $(SRC_DIR)/math_rom/trans_tbl.inc
 MATH_OPT_RAW   := $(ROM_DIR)/math_opt.raw
 MATH_SYM_INC   := $(BLD_DIR)/calypsi/math_syms.inc
@@ -290,9 +338,12 @@ $(MATH_TRANS_OBJ): $(SRC_DIR)/math_rom/fp_trans.s $(MATH_TRANS_TBL)
 	@mkdir -p $(dir $@)
 	$(AS) $(ASFLAGS_LANG) -I$(SRC_DIR)/math_rom --list-file=$(@:.o=.lst) -o $@ $<
 
-$(MATH_OPT_RAW): $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) linker/math_opt.scm
+$(MATH_TEENSY_OBJ): $(SRC_DIR)/math_rom/teensy_fpu.s
+	$(AS) $(ASFLAGS) -I$(SRC_DIR)/math_rom -o $@ $<
+
+$(MATH_OPT_RAW): $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) $(MATH_TEENSY_OBJ) linker/math_opt.scm
 	@mkdir -p $(ROM_DIR)
-	$(LD) linker/math_opt.scm $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) -o $(ROM_DIR)/math_opt.bin --output-format=raw --no-tree-shaking --list-file=$(ROM_DIR)/math_opt.txt
+	$(LD) linker/math_opt.scm $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) $(MATH_TEENSY_OBJ) -o $(ROM_DIR)/math_opt.bin --output-format=raw --no-tree-shaking --list-file=$(ROM_DIR)/math_opt.txt
 
 $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H): $(MATH_ROM_BIN) $(MATH_OPT_RAW)
 	@mkdir -p $(ROM_DIR) $(BLD_DIR)/calypsi
@@ -500,6 +551,7 @@ clean:
 	$(MAKE) -C $(SRC_DIR)/cmd/fort clean
 	$(MAKE) -C go_neo/vm clean
 	$(MAKE) -C Python clean
+	$(MAKE) -C firmware/teensy_fpu clean
 	rm -rf $(BLD_DIR)
 
 distclean: clean
@@ -515,3 +567,67 @@ cpld:
 
 cpld-clean:
 	rm -rf $(BLD_DIR)/cpld
+
+# ============================================================================
+# TEENSY 4.1 NE FPU FIRMWARE (Host Simulation & ARM Cortex-M7 Cross-Compile)
+# ============================================================================
+.PHONY: teensy-fpu-host teensy-fpu teensy-fpu-audit
+
+teensy-fpu-host:
+	$(MAKE) -C firmware/teensy_fpu all
+
+firmware/teensy_fpu/teensy_fpu.ino:
+	printf '// Sketch marker; setup() and FASTRUN loop() live in src/main.cpp\n' > $@
+
+teensy-fpu: firmware/teensy_fpu/teensy_fpu.ino
+	@[ -n "$(ARDUINO_CLI)" ] && [ -x "$(ARDUINO_CLI)" ] || { echo "[ERROR] arduino-cli not found. Run 'make setup-deps'."; exit 1; }
+	@mkdir -p $(BLD_DIR)/teensy_fpu
+	"$(ARDUINO_CLI)" compile \
+	    --fqbn $(TEENSY_FQBN) \
+	    --output-dir $(BLD_DIR)/teensy_fpu \
+	    firmware/teensy_fpu
+
+teensy-fpu-audit: teensy-fpu
+	@OBJDUMP=$$(find "$$HOME/Library/Arduino15/packages/teensy" "$$HOME/.arduino15/packages/teensy" -name "arm-none-eabi-objdump" 2>/dev/null | head -n 1); \
+	[ -n "$$OBJDUMP" ] || { echo "[ERROR] arm-none-eabi-objdump not found in Arduino15 teensy package."; exit 1; }; \
+	ELF="$(BLD_DIR)/teensy_fpu/teensy_fpu.ino.elf"; \
+	echo "=== 1. Check .text.itcm (FASTRUN) placement ==="; \
+	"$$OBJDUMP" -t "$$ELF" | grep -E "(loop|FpuCore)" | sort; \
+	echo ""; \
+	echo "=== 2. Check VFPv5 hardware FP instructions vs. soft-float ==="; \
+	"$$OBJDUMP" -d "$$ELF" | grep -E "\b(vadd\.f32|vsub\.f32|vmul\.f32|vdiv\.f32|vsqrt\.f32|sdiv)\b" | head -n 20; \
+	"$$OBJDUMP" -t "$$ELF" | grep -E "__aeabi_f(add|sub|mul|div)" || echo "[OK] No soft-float __aeabi_f* calls found"; \
+	echo ""; \
+	echo "=== 3. Disassemble loop() (verify GPIO6/7/8 + cpsid/cpsie bracketing) ==="; \
+	"$$OBJDUMP" -d --demangle "$$ELF" | awk '/<loop>:/,/^$$/' | head -n 90
+
+# ============================================================================
+# RP2040 ON-BOARD CPLD JTAG PROGRAMMER (Adafruit Feather RP2040 USB Host)
+# ============================================================================
+.PHONY: rp2040-jtag-host rp2040-jtag cpld-detect cpld-flash
+
+rp2040-jtag-host: firmware/rp2040_jtag/djtag_core.h firmware/rp2040_jtag/test/test_djtag_sim.cpp
+	@mkdir -p $(BLD_DIR)/rp2040_jtag
+	$(HOST_CXX) -std=c++17 -Wall -Wextra -Werror firmware/rp2040_jtag/test/test_djtag_sim.cpp -o $(BLD_DIR)/rp2040_jtag/test_djtag_sim
+	$(BLD_DIR)/rp2040_jtag/test_djtag_sim
+
+rp2040-jtag: firmware/rp2040_jtag/rp2040_jtag.ino
+	@[ -n "$(ARDUINO_CLI)" ] && [ -x "$(ARDUINO_CLI)" ] || { echo "[ERROR] arduino-cli not found. Run 'make setup-deps'."; exit 1; }
+	@if ! "$(ARDUINO_CLI)" core list 2>/dev/null | grep -q "^rp2040:rp2040"; then \
+		echo "[INFO] Installing earlephilhower rp2040 core via arduino-cli..."; \
+		"$(ARDUINO_CLI)" config add board_manager.additional_urls "$(RP2040_BOARD_URL)" >/dev/null 2>&1 || true; \
+		"$(ARDUINO_CLI)" core update-index && "$(ARDUINO_CLI)" core install rp2040:rp2040; \
+	fi
+	@mkdir -p $(BLD_DIR)/rp2040_jtag
+	"$(ARDUINO_CLI)" compile \
+	    --fqbn $(RP2040_FQBN) \
+	    --output-dir $(BLD_DIR)/rp2040_jtag \
+	    firmware/rp2040_jtag
+
+cpld-detect:
+	@command -v $(OPENFPGALOADER) >/dev/null 2>&1 || { echo "[ERROR] openFPGALoader not found. Install via: brew install openfpgaloader"; exit 1; }
+	$(OPENFPGALOADER) -c dirtyJtag --freq $(JTAG_FREQ) --detect
+
+cpld-flash: cpld
+	@command -v $(OPENFPGALOADER) >/dev/null 2>&1 || { echo "[ERROR] openFPGALoader not found. Install via: brew install openfpgaloader"; exit 1; }
+	$(OPENFPGALOADER) -c dirtyJtag --freq $(JTAG_FREQ) $(CPLD_SVF)

@@ -21,6 +21,14 @@
       "pdf": []
     },
     {
+      "name": "CPLD",
+      "md": [
+        "aim_65_neo_cpld_architecture_capabilities_specification.md",
+        "RP2040_CPLD_Programmer_Spec.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Fortran",
       "md": [
         "Fortran 77 Compliance.md",
@@ -45,6 +53,7 @@
         "Math-ROM Dev Guide.md",
         "Math_ROM_Specification.md",
         "MathROM_Improvements.md",
+        "Teensy_Firmware_Architecture_Spec.md",
         "Teensy_FPU_CoProcessor_Spec.md"
       ],
       "pdf": []

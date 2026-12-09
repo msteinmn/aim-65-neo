@@ -15,7 +15,7 @@ Because all callers invoke routines through a fixed **24-bit `JSL` jump table** 
 
 | Region | Address Range | Size | Purpose |
 |---|---|---|---|
-| **Jump Table** | `$25:0000 - $25:00FF` | 256 B | 64 fixed 4-byte `JSL` entry slots (slots 0-21 active; 22-63 safe `RTL`) |
+| **Jump Table** | `$25:0000 - $25:00FF` | 256 B | 64 fixed 4-byte `JSL` entry slots (slots 0-23 active; 24-63 safe `RTL`) |
 | **ABI Trampolines** | `$25:0100 - $25:023F` | 320 B | `PHP` / `REP #$38` / `PHD` / `PEA $1000` / `PLD` / `JSR` / `PLD` / `PLP` / `RTL` |
 | **Baseline & Wrappers** | `$25:0240 - $25:0FFF` | 3,520 B | `cg_num32.c`-emitted routines (`int32`, `conv/cmp`, `fpow_i`, `flog10`/`fatan2` wrappers; 810 B code / 1,386 B image prefix, 2,710 B free to `$25:0FFF`) |
 | **Opt Dispatch Header** | `$25:1000 - $25:101F` | 32 B | `math_opt_hdr`: 16-slot dispatch header (11 active vectors + 5 reserved `0` slots) |
@@ -40,6 +40,7 @@ All `Math_ROM.raw` routines use a standardized **System Math Register Block** in
 | `MATH_REG_R_LO` | `$00:1028` | 16-bit | Secondary result: remainder (bits 0–15) for `MATH_I32_DIVMOD` |
 | `MATH_REG_R_HI` | `$00:102A` | 16-bit | Secondary result: remainder (bits 16–31) for `MATH_I32_DIVMOD` |
 | `MATH_REG_C_LO..D_HI` | `$00:102C – $00:1033` | 8 B | Internal scratch (preserved by `FADD`/`FSUB`/`FMUL`/`FDIV`; used by `SQRT` & transcendentals) |
+| `MATH_FPU_MODE` | `$00:105F` | 8-bit | Active backend flag: `$00` = 65C816 SW (default), `$01` = Teensy 4.1 NE HW FPU |
 
 * **Byte Order:** Little-endian (standard 65C816). A 32-bit `float` or `int32_t` stores its low 16-bit word at `*_LO` and its high 16-bit word (including sign and IEEE-754 exponent) at `*_HI`.
 * **Scratch RAM:** `$00:1000 – $00:105F` is owned by `Math_ROM.raw` during any call. Do not store persistent caller state in this 96-byte window.
@@ -58,7 +59,7 @@ All `Math_ROM.raw` routines use a standardized **System Math Register Block** in
 
 ## 3. Jump Table Reference (`$25:0000`)
 
-All 22 active vectors are permanent 24-bit `JSL` targets defined in `build/calypsi/math_syms.inc` (assembly) and `build/calypsi/math_syms.h` (C).
+All 24 active vectors (slots 0–23) are permanent 24-bit `JSL` targets defined in `build/calypsi/math_syms.inc` (assembly) and `build/calypsi/math_syms.h` (C).
 
 ### 32-Bit Signed Integer (`int32_t`)
 
@@ -215,6 +216,11 @@ float   neo_logf(float x);
 float   neo_log10f(float x);
 float   neo_atanf(float x);
 float   neo_atan2f(float y, float x);
+
+/* Runtime Teensy 4.1 NE Hardware FPU control */
+uint8_t neo_fpu_available(void);           /* 1 if $00:A84E == $54 ('T'), else 0 */
+uint8_t neo_fpu_set_mode(uint8_t mode);  /* 0=SW, 1=HW (falls back to 0 if absent) */
+uint8_t neo_fpu_get_mode(void);          /* returns active mode (0 or 1) */
 ```
 
 ### Example Calypsi C Program
@@ -378,3 +384,60 @@ Measured via `python3 tests/bench_math_rom.py --compare` (`hooks=0/11` pure `cg_
 | `fatan2 (2.0, 3.0)` *(general)* | 4,180 | ~2,370 | **1,013** | **4.13x** |
 | `fatan2 (3.0, 4.0)` *(grid)* | 4,351 | ~2,390 | **226** | **19.25x** |
 | `fatan2 (1.0, 1.0)` *(grid)* | 4,066 | 2,260 | **200** | **20.33x** |
+
+## 11. Teensy 4.1 NE Hardware FPU Backend & Runtime Switching
+
+`Math_ROM.raw` supports **dual-mode execution** in Bank `$25`: every trampoline (`$25:0100`) checks the 1-byte `MATH_FPU_MODE` flag at `$00:105F` (`$00` = 65C816 SW, `$01` = Teensy 4.1 NE HW FPU mapped at `$00:A840–$00:A87F`). Existing Fortran `.PGZ`, Go VM, MicroPython, and Calypsi C binaries switch backends with **zero recompilation**.
+
+### FPU Control Jump Table Slots
+
+| Slot | Vector | Symbol | Inputs | Outputs | Notes |
+|---|---|---|---|---|---|
+| 22 | `$250058` | `MATH_FPU_SET_MODE` | `A` (low byte: `0`=SW, `1`=HW) | `A` = active mode (`0` or `1`) | Probes `$00:A84E == $54`; falls back to `0` if Teensy absent |
+| 23 | `$25005C` | `MATH_FPU_GET_MODE` | — | `A` = active mode (`0` or `1`) | Reads `$00:105F` |
+
+### Switching Modes at Runtime (No Recompilation)
+
+1. **SD-DOS `FPU` Command (`/BIN/FPU.PGZ`):**
+   ```text
+   SD> FPU           ; Display Teensy presence, firmware version, and active mode
+   SD> FPU ON        ; Enable Teensy 4.1 HW FPU (falls back to SW if hardware absent)
+   SD> FPU OFF       ; Switch back to 65C816 software math
+   ```
+2. **AIM-65 NEO Monitor (`M` and `/` Commands):**
+   Inspect or toggle `$00:105F` directly from the Monitor prompt:
+   ```text
+   <M 00105F
+   00105F 00 ...
+   </ 01             ; Enable HW FPU (use / 00 to return to SW mode)
+   ```
+3. **Programmatically from Calypsi C or Assembly:**
+   Call `neo_fpu_set_mode(1)` / `neo_fpu_set_mode(0)` (or `JSL $250058`).
+
+### Simulation Benchmark Comparison (`--compare-fpu`)
+
+Measured via `python3 tests/bench_math_rom.py --compare-fpu` (exact 65C816 instruction counts via `AIM65TestHarness`, excluding call-stub overhead, including the full `$25:0100` `JSL`/trampoline ABI wrapper):
+
+| Workload | Baseline (`--no-opt`) | Phase 5 SW | Teensy HW FPU | HW vs. SW | HW vs. Base |
+|---|---:|---:|---:|---:|---:|
+| `fadd (aligned, diff=0)` | 145 | 108 | **37** | **2.9x** | **3.9x** |
+| `fadd (shifted, diff=10)` | 171 | 108 | **37** | **2.9x** | **4.6x** |
+| `fadd (cancel, diff=0)` | 264 | 146 | **37** | **3.9x** | **7.1x** |
+| `fsub (general)` | 155 | 118 | **37** | **3.2x** | **4.2x** |
+| `fmul (general pi*e)` | 376 | 222 | **37** | **6.0x** | **10.2x** |
+| `fmul (const *10.0)` | 309 | 148 | **37** | **4.0x** | **8.4x** |
+| `fdiv (24-bit pi/e)` | 469 | 297 | **37** | **8.0x** | **12.7x** |
+| `fdiv (8-bit 22/7)` | 460 | 226 | **37** | **6.1x** | **12.4x** |
+| `fdiv (pow2 /4.0)` | 478 | 61 | **37** | **1.6x** | **12.9x** |
+| `fsqrt (2.0)` | 3,077 | 411 | **31** | **13.3x** | **99.3x** |
+| `fsin (1.0)` | 4,487 | 1,183 | **31** | **38.2x** | **144.7x** |
+| `fcos (1.0)` | 4,329 | 1,200 | **31** | **38.7x** | **139.6x** |
+| `ftan (1.0)` | 9,282 | 1,454 | **31** | **46.9x** | **299.4x** |
+| `fexp (1.0)` | 5,173 | 1,012 | **31** | **32.6x** | **166.9x** |
+| `flog (2.7182818)` | 3,945 | 948 | **31** | **30.6x** | **127.3x** |
+| `flog10 (1000.0)` | 4,394 | 1,268 | **31** | **40.9x** | **141.7x** |
+| `fatan (0.7)` | 3,817 | 897 | **31** | **28.9x** | **123.1x** |
+| `fatan (1.0)` | 3,629 | 151 | **31** | **4.9x** | **117.1x** |
+| `fatan2 (2.0, 3.0)` | 4,180 | 1,041 | **37** | **28.1x** | **113.0x** |
+| `fatan2 (3.0, 4.0)` | 4,351 | 238 | **37** | **6.4x** | **117.6x** |
+| `fatan2 (1.0, 1.0)` | 4,066 | 212 | **37** | **5.7x** | **109.9x** |

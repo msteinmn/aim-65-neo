@@ -41,19 +41,21 @@ docker run --rm --platform linux/amd64 \
         export PATH="${QUARTUS_ROOT}/bin:${QUARTUS_BIN}:${PATH}"
         export LD_LIBRARY_PATH="${QUARTUS_BIN}:${QUARTUS_ROOT}/linux:${LD_LIBRARY_PATH:-}"
 
-        echo "[1/4] quartus_map..."
+        echo "[1/5] quartus_map..."
         quartus_map "'"${PROJECT}"'" > quartus_map.log 2>&1 || { grep -E "^Error|^Critical Warning" quartus_map.log | head -n 40; exit 1; }
-        echo "[2/4] quartus_fit..."
+        echo "[2/5] quartus_fit..."
         quartus_fit "'"${PROJECT}"'" > quartus_fit.log 2>&1 || { grep -E "^Error|^Critical Warning" quartus_fit.log | head -n 40; exit 1; }
-        echo "[3/4] quartus_asm..."
+        echo "[3/5] quartus_asm..."
         quartus_asm "'"${PROJECT}"'" > quartus_asm.log 2>&1 || { grep -E "^Error|^Critical Warning" quartus_asm.log | head -n 40; exit 1; }
-        echo "[4/4] quartus_sta..."
+        echo "[4/5] quartus_sta..."
         quartus_sta "'"${PROJECT}"'" > quartus_sta.log 2>&1 || echo "  (STA reported warnings; see build/cpld/quartus_sta.log)"
+        echo "[5/5] quartus_cpf (POF -> SVF for openFPGALoader)..."
+        quartus_cpf -c -q 1MHz -g 3.3 -n p "'"${PROJECT}"'.pof" "'"${PROJECT}"'.svf" > quartus_cpf.log 2>&1 || { cat quartus_cpf.log; exit 1; }
 
         echo ""
         echo "--- Resource Summary ---"
         grep -i -E "Device|Total logic elements|Total pins" "'"${PROJECT}"'.fit.rpt" 2>/dev/null | head -n 10 || true
-        ls -lh "'"${PROJECT}"'.pof" 2>/dev/null || true
+        ls -lh "'"${PROJECT}"'.pof" "'"${PROJECT}"'.svf" 2>/dev/null || true
     '
 
-echo "=== CPLD build complete: build/cpld/${PROJECT}.pof ==="
+echo "=== CPLD build complete: build/cpld/${PROJECT}.pof + ${PROJECT}.svf ==="

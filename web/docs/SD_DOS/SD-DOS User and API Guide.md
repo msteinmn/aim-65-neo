@@ -159,7 +159,26 @@ When the OS SD card (`build/os_sd.img`) is inserted, any `.PGZ` executable place
 | **`DIFF.PGZ`** | `DIFF [-u] <file1> <file2>` | Computes line-by-line differences between two text files (supports unified diff output for `PATCH`). |
 | **`PATCH.PGZ`** | `PATCH <orig> <diff> [-o out]` | Applies a `DIFF` patch file to reconstruct or update a target text file. |
 | **`FLASHRAW.PGZ`** | `FLASHRAW <rom.raw> <bank_addr>` | Programs raw ROM images directly into the onboard SST39VF040 512 KB Flash (`$200000–$27FFFF`). |
+| **`FPU.PGZ`** | `FPU [ON\|OFF\|HW\|SW\|STATUS]` | Probes the Teensy 4.1 NE Hardware FPU (`$00:A84E`) and switches the Bank `$25` Shared Math ROM between 65C816 SW and Teensy HW FPU modes at runtime. |
 | **`FORT.PGZ`** | `FORT [--standalone] [-c] <src.FOR> [out.PGZ]` | Native self-hosted **FOR-NEO** ANSI Fortran 77 compiler. Emits 65C816 `.PGZ` executables linked against the Bank `$25` Shared Math ROM by default (or self-contained with `--standalone`). |
+
+### Runtime Math FPU Selection (`FPU.PGZ` & Monitor)
+
+The Bank `$25` Shared Math ROM (`Math_ROM.raw`) checks the 1-byte `MATH_FPU_MODE` flag at `$00:105F` on every call (`$00` = 65C816 software math, `$01` = Teensy 4.1 NE hardware FPU at `$00:A840–$00:A87F`). Because `$00:105F` persists in Bank `$00` RAM across SD-DOS commands, switching modes accelerates all existing Fortran `.PGZ`, Go VM, MicroPython, and Calypsi C programs with **zero recompilation**:
+
+```text
+SD> FPU           ; Show Teensy FPU presence, firmware version, and active mode
+SD> FPU ON        ; Enable Teensy 4.1 HW FPU (falls back to SW if hardware absent)
+SD> FPU OFF       ; Switch back to 65C816 software math
+```
+
+You can also inspect or toggle `$00:105F` directly from the AIM-65 NEO Monitor prompt (`<`) using `M` and `/`:
+
+```text
+<M 00105F
+00105F 00 ...
+</ 01             ; Enable HW FPU (use / 00 to return to SW mode)
+```
 
 ### Console Diagnostic & Error Messages
 

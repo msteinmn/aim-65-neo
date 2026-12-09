@@ -135,7 +135,8 @@ def _parse_intel_hex(hex_text: str) -> Tuple[Dict[int, bytes], Optional[int]]:
     shutil.which("cc65816") is None or not (ROM_DIR / "aim65_neo.raw").is_file(),
     reason="Requires Calypsi 65816 toolchain and built NEO ROMs",
 )
-def test_calypsi_c_math32_bindings_e2e() -> None:
+@pytest.mark.parametrize("fpu_mode", [0, 1], ids=["sw", "teensy_hw"])
+def test_calypsi_c_math32_bindings_e2e(fpu_mode: int) -> None:
     subprocess.run(["make", "math-rom"], cwd=_REPO_ROOT, check=True)
     subprocess.run(["make", "-C", str(CALYPSI_DIR), "lib"], cwd=_REPO_ROOT, check=True)
     assert LIB_OUT.is_file()
@@ -179,8 +180,9 @@ def test_calypsi_c_math32_bindings_e2e() -> None:
         chunks, entry = _parse_intel_hex(hex_file.read_text())
         assert entry is not None, "Intel HEX missing Start Linear Address (type 05)"
 
-        with AIM65TestHarness.from_rom_dir(str(ROM_DIR)) as h:
+        with AIM65TestHarness.from_rom_dir(str(ROM_DIR), enable_teensy_fpu=(fpu_mode == 1)) as h:
             h.boot()
+            h.write_mem(0x00105F, bytes([fpu_mode]))
             for addr, data in chunks.items():
                 h.write_mem(addr, data)
 

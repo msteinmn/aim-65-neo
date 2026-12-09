@@ -160,6 +160,30 @@ static mp_obj_t mod_neo_exit(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_neo_exit_obj, 0, 1, mod_neo_exit);
 
+static mp_obj_t mod_neo_fpu_available(void) {
+    #ifndef NO_QSTR
+    return mp_obj_new_bool(neo_fpu_available() != 0);
+    #else
+    return mp_const_false;
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_neo_fpu_available_obj, mod_neo_fpu_available);
+
+static mp_obj_t mod_neo_fpu_mode(size_t n_args, const mp_obj_t *args) {
+    #ifndef NO_QSTR
+    if (n_args == 1) {
+        uint8_t req = mp_obj_is_true(args[0]) ? NEO_FPU_MODE_HW : NEO_FPU_MODE_SW;
+        return MP_OBJ_NEW_SMALL_INT(neo_fpu_set_mode(req));
+    }
+    return MP_OBJ_NEW_SMALL_INT(neo_fpu_get_mode());
+    #else
+    (void)n_args;
+    (void)args;
+    return MP_OBJ_NEW_SMALL_INT(0);
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_neo_fpu_mode_obj, 0, 1, mod_neo_fpu_mode);
+
 static mp_obj_t mod_neo_monitor(void) {
     neo_via_irq_deinit();
     #ifndef NO_QSTR
@@ -186,6 +210,8 @@ static const mp_rom_map_elem_t neo_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sd_media_changed), MP_ROM_PTR(&mod_neo_sd_media_changed_obj) },
     { MP_ROM_QSTR(MP_QSTR_exit),             MP_ROM_PTR(&mod_neo_exit_obj) },
     { MP_ROM_QSTR(MP_QSTR_monitor),          MP_ROM_PTR(&mod_neo_monitor_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fpu_available),    MP_ROM_PTR(&mod_neo_fpu_available_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fpu_mode),         MP_ROM_PTR(&mod_neo_fpu_mode_obj) },
 
     // Register & bit-mask constants
     { MP_ROM_QSTR(MP_QSTR_CONFIG_REG_1),     MP_ROM_INT(NEO_ADDR_CONFIG_REG_1) },
