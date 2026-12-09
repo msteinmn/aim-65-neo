@@ -10,6 +10,8 @@ SDDOS_ROM="${ROM_DIR}/aim65_neo.raw"
 EDITOR_ROM="${ROM_DIR}/Bank20_Editor.raw"
 MONITOR_API_ROM="${ROM_DIR}/Bank20_MonitorAPI.raw"
 DISASM_ROM="${ROM_DIR}/Bank20_Disasm.raw"
+MNEMONIC_ROM="${ROM_DIR}/Bank20_Mnemonic.raw"
+LINE_EDITOR_ROM="${ROM_DIR}/Bank20_LineEditor.raw"
 MONITOR_ROM="${ROM_DIR}/Bank20_Monitor.raw"
 
 # Combined & standalone Language ROM images produced by unified Makefile
@@ -18,7 +20,7 @@ FORTH_MATH_ROM="${ROM_DIR}/Forth_ROM.raw"        # 12 KB: Forth ($B000-$CFFF) + 
 PL65_ROM="${ROM_DIR}/PL65_ROM.raw"               #  8 KB: PL/65 ($B000-$CFFF)
 PASCAL_16K_ROM="${ROM_DIR}/Pascal16K_ROM.raw"    # 16 KB: Pascal P2-P5 ($4000-$7FFF)
 PASCAL_P6_ROM="${ROM_DIR}/PascalP6_ROM.raw"      #  4 KB: Pascal P6 ($B000-$BFFF)
-PASCAL_P6_ROM="${ROM_DIR}/Math_ROM.raw"      #  4 KB: Pascal P6 ($B000-$BFFF)
+MATH_ROM="${ROM_DIR}/Math_ROM.raw"               # 64 KB: Native Math ROM ($250000-$25FFFF)
 
 LISTING_FILE="${ROM_DIR}/aim65_neo.txt"
 SD_IMAGE="${SCRIPT_DIR}/build/os_sd.img"
@@ -63,7 +65,7 @@ MATHPACK_ROM="${ROM_DIR}/Mathpack_ROM.raw"       #  4 KB: Mathpack ($22D000-$22D
 PL65_ROM="${ROM_DIR}/PL65_ROM.raw"               #  8 KB: PL/65 ($23B000-$23CFFF)
 PASCAL_16K_ROM="${ROM_DIR}/Pascal16K_ROM.raw"    # 16 KB: Pascal P2-P5 ($244000-$247FFF)
 PASCAL_P6_ROM="${ROM_DIR}/PascalP6_ROM.raw"      #  4 KB: Pascal P6 ($24B000-$24BFFF)
-PASCAL_P6_ROM="${ROM_DIR}/Math_ROM.raw"      #  4 KB: Pascal P6 ($24B000-$24BFFF)
+MATH_ROM="${ROM_DIR}/Math_ROM.raw"               # 64 KB: Native Math ROM ($250000-$25FFFF)
 
 POS_ARGS=(
     "${SDDOS_ROM}"   '$200000'
@@ -73,6 +75,8 @@ POS_ARGS=(
 
 [[ -f "${MONITOR_API_ROM}" ]] && POS_ARGS+=("${MONITOR_API_ROM}" '$208000')
 [[ -f "${DISASM_ROM}"      ]] && POS_ARGS+=("${DISASM_ROM}"      '$209000')
+[[ -f "${MNEMONIC_ROM}"    ]] && POS_ARGS+=("${MNEMONIC_ROM}"    '$20A000')
+[[ -f "${LINE_EDITOR_ROM}" ]] && POS_ARGS+=("${LINE_EDITOR_ROM}" '$20B000')
 
 [[ -f "${BASIC_ROM}"      ]] && POS_ARGS+=("${BASIC_ROM}"      '$21B000')
 [[ -f "${ASM_ROM}"        ]] && POS_ARGS+=("${ASM_ROM}"        '$21D000')

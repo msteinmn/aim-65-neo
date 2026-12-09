@@ -143,7 +143,7 @@ For firmware in Bank `$20` (such as SD-DOS and the full-screen Editor), the Moni
 | `$00:A080` | `KBD_READ` | Keyboard scancode read (`$FF` if empty) |
 | `$00:A0E0–$A0E4` | `SD_DATA`..`SD_STREAM` | CPLD SD-Card SPI controller (Data, Stat/Ctl, ClkDiv, FIFO Cnt, Auto-`$FF` Stream) |
 | `$00:A800–$A80F` | `DRB`..`DRA` | W65C22 VIA (`DRA` Bit 6 = SD Card Detect, `CA1` = hot-swap IRQ) |
-| `$00:A840–$A87F` | `TEENSY` | Teensy 4.1 NE co-processor window |
+| `$00:A840–$A87F` | `TEENSY` | Teensy 4.1 hardware FPU / co-processor window (simulated with FPU & busy-cycle support) |
 | `$00:A900–$A907` | `UART_A` | XR16M752 DUART Channel A (Console) |
 | `$00:A908–$A90F` | `UART_B` | XR16M752 DUART Channel B (Auxiliary / I2C) |
 

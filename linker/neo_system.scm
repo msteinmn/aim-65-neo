@@ -113,6 +113,18 @@
       (qualifier near)
       (section disasm816_rom))
 
+    (memory Bank20_Mnemonic
+      (address (#x20a000 . #x20afff))
+      (type rom)
+      (qualifier near)
+      (section mnemonic_rom))
+
+    (memory Bank20_LineEditor
+      (address (#x20b000 . #x20bfff))
+      (type rom)
+      (qualifier near)
+      (section line_editor_rom))
+
     (memory Bank20_Monitor
       (address (#x20e000 . #x20ffff))
       (type rom)

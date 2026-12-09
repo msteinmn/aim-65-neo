@@ -387,7 +387,7 @@ assign BA7 = full_addr_hi[7];
 
 // Bank $00 decode (Bank $00 in Native Mode, or always in Emulation Mode)
 assign bank_00   = (full_addr_hi == 8'h00);
-assign io_region = bank_00 & A15 & ~A14 & ~A13 & ~A12; // $00A000-$00AFFF ONLY
+assign io_region = bank_00 & A15 & ~A14 &  A13 & ~A12; // $00A000-$00AFFF ONLY
 
 // Config writes allowed in both Emulation and Native mode (Bank $00 only)
 assign sw_strobe = ~sync_int & ~RWB & bank_00 & ~prog_active;

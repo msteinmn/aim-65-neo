@@ -221,14 +221,26 @@ SAVYH           .equlab MONRAM+0xD8         ; 1 byte: Saved Y Register High Byte
 HIST            .equlab MONRAM+0xE0         ; 10 bytes (0xE0..0xE9): Single-step trace PC history (5 x 2B)
 IRQV4_FAR       .equlab MONRAM+0xEA         ; 3 bytes (0xEA..0xEC) + pad (0xED): 24-bit Native User IRQ vector
 DISP_EN         .equlab MONRAM+0xEE         ; 1 byte: 1=RP2040 I2C display active, 0=absent
-KBD_MODS        .equlab MONRAM+0xEF         ; 1 byte: active HID modifier mask
-KBD_FLAGS       .equlab MONRAM+0xF0         ; 1 byte: bit0=CapsLock, bits3..1=frame state
-KBD_PKT_LEN     .equlab MONRAM+0xF1         ; 1 byte: expected payload length
-KBD_PKT_IDX     .equlab MONRAM+0xF2         ; 1 byte: current index in frame
-KBD_DEV_KIND    .equlab MONRAM+0xF3         ; 1 byte: State 0/1 device kind byte
-KBD_Q_LEN       .equlab MONRAM+0xF4         ; 1 byte: queued output ASCII/VT100 bytes (0..4)
-KBD_PREV_KEYS   .equlab MONRAM+0xF5         ; 6 bytes (0xF5..0xFA): previous HID key slots
-KBD_ASCII_Q     .equlab MONRAM+0xFB         ; 4 bytes (0xFB..0xFE): pending multi-byte sequence
+
+; ============================================================================
+; CH9350L USB KEYBOARD DRIVER BUFFER & STATE (Bank $00 SRAM: $00A500-$00A61B)
+; Page-aligned 256-byte ring buffer + state, accessible in both E=0 and E=1
+; modes with zero bank switching.
+; ============================================================================
+KBD_RAW_BUF     .equlab 0xA500              ; 256 bytes ($A500..$A5FF): raw CH9350 RX ring
+KBD_RAW_HEAD    .equlab 0xA600              ; 1 byte: ring write index (ISR / SEI drain)
+KBD_RAW_TAIL    .equlab 0xA601              ; 1 byte: ring read index (parser)
+KBD_MODS        .equlab 0xA602              ; 1 byte: active HID modifier mask
+KBD_FLAGS       .equlab 0xA603              ; 1 byte: bit0=CapsLock, bits3..1=frame state
+KBD_PKT_LEN     .equlab 0xA604              ; 1 byte: expected payload length
+KBD_PKT_IDX     .equlab 0xA605              ; 1 byte: current index in frame
+KBD_DEV_KIND    .equlab 0xA606              ; 1 byte: State 0/1 device kind byte
+KBD_Q_LEN       .equlab 0xA607              ; 1 byte: queued output ASCII/VT100 bytes (0..4)
+KBD_PREV_KEYS   .equlab 0xA608              ; 6 bytes ($A608..$A60D): previous HID key slots
+KBD_ASCII_Q     .equlab 0xA60E              ; 4 bytes ($A60E..$A611): pending multi-byte sequence
+KBD_REPORT_BUF  .equlab 0xA612              ; 8 bytes ($A612..$A619): active 8-byte HID report
+KBD_TEMP        .equlab 0xA61A              ; 1 byte: private return-byte scratch
+KBD_P_TMP       .equlab 0xA61B              ; 1 byte: private saved-P merge scratch
 
 ;=============================================================================
 ; SECTION 7 - 6522 VIA REGISTERS ($00A800 - $00A80F)

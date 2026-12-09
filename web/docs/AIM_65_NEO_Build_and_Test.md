@@ -120,7 +120,7 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 
 ## Running Tests
 
-The project has **359 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Fortran (`FOR-NEO`), and Go (`GO.PGZ`).
+The project has **476 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Teensy 4.1 hardware FPU (including host bus/FPU & simulator tests), RP2040 CPLD programmer & display driver tests, Fortran (`FOR-NEO`), and Go (`GO.PGZ`).
 
 | Command | Description |
 |---|---|
@@ -184,7 +184,7 @@ Any extra arguments are forwarded to the simulator (e.g., `--debug`, `--trace`).
 2 MB SRAM    ($000000–$1FFFFF)
 512 KB Flash ($200000–$27FFFF)
 
-Flash Bank $20 ($200000–$20FFFF): SD-DOS ($200000), Editor ($205000),
+Flash Bank $20 ($200000–$20FFFF): SD-DOS ($200000), Editor ($205000), Mnemonic ($20A000), LineEditor ($20B000),
                                   Monitor API ($208000), Disassembler ($209000),
                                   Monitor ($20E000, overlaid at $00E000 on reset)
 Flash Bank $21 ($21B000–$21DFFF): BASIC (8 KB) + Assembler (4 KB)
@@ -202,6 +202,8 @@ ROM images loaded by `run_sim.sh`:
 | `Bank20_Editor.raw` | `$205000` | Editor ROM |
 | `Bank20_MonitorAPI.raw` | `$208000` | Monitor API (if present) |
 | `Bank20_Disasm.raw` | `$209000` | Disassembler (if present) |
+| `Bank20_Mnemonic.raw` | `$20A000` | Mnemonic Entry |
+| `Bank20_LineEditor.raw` | `$20B000` | Line Editor |
 | `Bank20_Monitor.raw` | `$20E000` | Monitor ROM |
 | `Basic_ROM.raw` | `$21B000` | BASIC (8 KB) |
 | `Assembler_ROM.raw` | `$21D000` | Assembler (4 KB) |

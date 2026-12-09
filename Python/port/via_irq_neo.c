@@ -14,6 +14,22 @@ extern volatile uint8_t neo_via_irq_chain_jml[4];
 
 static bool neo_via_irq_installed = false;
 static uint8_t neo_via_irq_saved_vec[3] = { 0, 0, 0 };
+static uint8_t neo_via_irq_gen[NEO_VIA_IRQ_NUM_SLOTS] = { 0, 0, 0, 0 };
+
+static mp_obj_t neo_via_irq_trampoline(mp_obj_t token_obj) {
+    mp_int_t token = MP_OBJ_SMALL_INT_VALUE(token_obj);
+    uint8_t slot = (uint8_t)(token & 0x03);
+    uint8_t gen = (uint8_t)((token >> 2) & 0x3F);
+    if (slot < NEO_VIA_IRQ_NUM_SLOTS && gen == neo_via_irq_gen[slot]) {
+        mp_obj_t handler = MP_STATE_PORT(neo_via_irq_handlers)[slot];
+        if (handler != MP_OBJ_NULL && handler != mp_const_none) {
+            mp_obj_t arg = MP_STATE_PORT(neo_via_irq_args)[slot];
+            mp_call_function_1(handler, arg != MP_OBJ_NULL ? arg : mp_const_none);
+        }
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(neo_via_irq_trampoline_obj, neo_via_irq_trampoline);
 
 static const uint8_t neo_via_slot_masks[NEO_VIA_IRQ_NUM_SLOTS] = {
     NEO_VIA_IFR_CA2,
@@ -52,6 +68,7 @@ void neo_via_irq_arm(uint8_t slot, uint8_t ifr_mask, mp_obj_t handler, mp_obj_t 
     }
     neo_via_irq_install_hook();
     mp_uint_t state = MICROPY_BEGIN_ATOMIC_SECTION();
+    neo_via_irq_gen[slot] = (uint8_t)((neo_via_irq_gen[slot] + 1U) & 0x3FU);
     MP_STATE_PORT(neo_via_irq_handlers)[slot] = handler;
     MP_STATE_PORT(neo_via_irq_args)[slot] = arg;
     neo_via_irq_pending &= (uint8_t)(~ifr_mask);
@@ -70,6 +87,7 @@ void neo_via_irq_disarm(uint8_t slot, uint8_t ifr_mask) {
     VIA_IFR = ifr_mask;              // Clear pending flag
     neo_via_irq_enabled &= (uint8_t)(~ifr_mask);
     neo_via_irq_pending &= (uint8_t)(~ifr_mask);
+    neo_via_irq_gen[slot] = (uint8_t)((neo_via_irq_gen[slot] + 1U) & 0x3FU);
     MP_STATE_PORT(neo_via_irq_handlers)[slot] = MP_OBJ_NULL;
     MP_STATE_PORT(neo_via_irq_args)[slot] = MP_OBJ_NULL;
     MICROPY_END_ATOMIC_SECTION(state);
@@ -88,9 +106,9 @@ void neo_via_irq_dispatch(void) {
     for (uint8_t i = 0; i < NEO_VIA_IRQ_NUM_SLOTS; i++) {
         if (pending & neo_via_slot_masks[i]) {
             mp_obj_t handler = MP_STATE_PORT(neo_via_irq_handlers)[i];
-            mp_obj_t arg = MP_STATE_PORT(neo_via_irq_args)[i];
             if (handler != MP_OBJ_NULL && handler != mp_const_none) {
-                mp_sched_schedule(handler, arg != MP_OBJ_NULL ? arg : mp_const_none);
+                mp_int_t token = (mp_int_t)(((uint16_t)neo_via_irq_gen[i] << 2) | (uint16_t)i);
+                mp_sched_schedule(MP_OBJ_FROM_PTR(&neo_via_irq_trampoline_obj), MP_OBJ_NEW_SMALL_INT(token));
             }
         }
     }
@@ -106,6 +124,7 @@ void neo_via_irq_deinit(void) {
     neo_via_irq_enabled = 0;
     neo_via_irq_pending = 0;
     for (uint8_t i = 0; i < NEO_VIA_IRQ_NUM_SLOTS; i++) {
+        neo_via_irq_gen[i] = (uint8_t)((neo_via_irq_gen[i] + 1U) & 0x3FU);
         MP_STATE_PORT(neo_via_irq_handlers)[i] = MP_OBJ_NULL;
         MP_STATE_PORT(neo_via_irq_args)[i] = MP_OBJ_NULL;
     }

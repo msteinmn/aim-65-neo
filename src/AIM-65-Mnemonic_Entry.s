@@ -7,13 +7,15 @@
 
                 #include "AIM-65-Monitor-RevB-equates.h"
 
-                .section monitor_code, text
+                .section mnemonic_rom, root
 
-                .public MNEENT, PRPC
+                .public MNEENT_ENTRY
 
-                .extern CRLF, BLANK, BLANK2, WRITAZ, READ_RUB, HEX, PACK
-                .extern SADDR, CLR, DISASM, LDAY, OUTPUT, ADDIN
-                .extern CGPC1, NUMA, NXTADD, OUTALL, WRAX
+                .extern MON_FAR_CRLF, MON_FAR_BLANK, MON_FAR_BLANK2, MON_FAR_WRITAZ
+                .extern MON_FAR_READ_RUB, MON_FAR_HEX, MON_FAR_PACK, MON_FAR_SADDR
+                .extern MON_FAR_CLR, DISASM_ENTRY, MON_FAR_LDAY, MON_FAR_OUTPUT
+                .extern MON_FAR_ADDIN, MON_FAR_CGPC1, MON_FAR_NUMA, MON_FAR_NXTADD
+                .extern MON_FAR_OUTALL, MON_FAR_WRAX
 
 OPEXT           .equ AIM_P1_VAR+0x3B
 
@@ -66,7 +68,7 @@ TYPTB:         .byte 13,13,12,13,14,13,12,13
 
 MNEM_COUNT   .equ 102
 
-MNEENT:      LDA SAVPC
+MNEENT_ENTRY:      LDA SAVPC
              STA ADDR
              LDA SAVPC+1
              STA ADDR+1
@@ -76,17 +78,17 @@ MNEENT:      LDA SAVPC
              STA ADDR_BANK
              BRA STARTM
 MNE_EMU$     STZ ADDR_BANK
-STARTM:      JSR CRLF
+STARTM:      JSL MON_FAR_CRLF
              STZ CODFLG
-             JSR BLANK
-             JSR WRITAZ
-             JSR BLANK2
-             JSR BLANK2
-             JMP MNEM
+             JSL MON_FAR_BLANK
+             JSL MON_FAR_WRITAZ
+             JSL MON_FAR_BLANK2
+             JSL MON_FAR_BLANK2
+             JMP .kbank MNEM
 
 MODEM:       STZ TMASK1
              STZ TMASK2
-             JSR BLANK
+             JSL MON_FAR_BLANK
              LDY TYPE
              BEQ MODEM_DONE$
              CPY #0x09
@@ -116,14 +118,14 @@ MODEM_DONE$:
              CPY #CR
              BNE RDADDR
              LDX #00
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 RDADDR:      LDY #0x0A
              LDA #'Q'
 CLRLUP$      STA ADFLD-1,Y
              DEY
              BNE CLRLUP$
-             JSR READ_RUB
+             JSL MON_FAR_READ_RUB
              CMP #0x20
              BEQ RDADDR
 STORCH$      CMP #':'
@@ -132,8 +134,8 @@ STORCH$      CMP #':'
              INY
              CPY #0x0A
              BCC NEXT_RD$
-             JMP TRY56
-NEXT_RD$     JSR READ_RUB
+             JMP .kbank TRY56
+NEXT_RD$     JSL MON_FAR_READ_RUB
              CMP #0x20
              BNE STOR1$
              INC CODFLG
@@ -153,10 +155,10 @@ EVAL$        STY TEMPX
              CMP #01
              BNE TRYZP
 ACCUM        LDX #01
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
-BRK_TRAMP:   JMP BRACKET
-PAR_TRAMP:   JMP PAREN
+BRK_TRAMP:   JMP .kbank BRACKET
+PAR_TRAMP:   JMP .kbank PAREN
 
 TRYZP:       CMP #0x02
              BNE TRY34
@@ -164,12 +166,12 @@ TRYZP:       CMP #0x02
              CMP #0x0C
              BNE ZPAGE
              LDX #02
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 ZPAGE:       LDX #05
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
-HATCJ:       JMP HATCH
+HATCJ:       JMP .kbank HATCH
 
 TRY34:       LDA #04
              CMP TEMPX
@@ -181,31 +183,31 @@ TRY34:       LDA #04
              CMP #'S'
              BNE TRY34_XY$
              LDX #0x19
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 TRY34_XY$:   LDX #02
-             JSR XORYZ
+             JSR .kbank XORYZ
              BEQ IS_XY$
-             JMP ABSOL
+             JMP .kbank ABSOL
 IS_XY$:      BCC ZPX$
              LDX #03
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 ZPX$         LDX #04
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 TRY56:       LDA TYPE
              CMP #0x0F
              BNE TRY56_NORM$
              LDX #0x18
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 TRY56_NORM$: LDA TEMPX
              CMP #0x08
              BEQ CHK_LONG8$
              CMP #0x06
              BEQ CHK_LONG6$
-             JSR XORY
+             JSR .kbank XORY
              BEQ IS_ABXY$
-             JMP ERRORM
+             JMP .kbank ERRORM
 CHK_LONG8$:  LDA ADFLD+6
              CMP #','
              BNE ERR_TRAMP1
@@ -213,23 +215,23 @@ CHK_LONG8$:  LDA ADFLD+6
              CMP #'X'
              BNE ERR_TRAMP1
              LDX #0x13
-             JMP OPCOMP
-CHK_LONG6$:  JSR XORY
+             JMP .kbank OPCOMP
+CHK_LONG6$:  JSR .kbank XORY
              BEQ IS_ABXY$
              LDX #0x12
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 IS_ABXY$:    BCC ABSX$
              LDA #0x09
              CMP TYPE
              BNE ABSY1$
              LDX #0x0E
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 ABSY1$       LDX #0x08
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 ABSX$        LDX #0x09
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
-ERR_TRAMP1:  JMP ERRORM
+ERR_TRAMP1:  JMP .kbank ERRORM
 
 BRACKET:     LDA ADFLD+3
              CMP #']'
@@ -241,14 +243,14 @@ BRACKET:     LDA ADFLD+3
              BEQ BRK_NOY$
              CMP #'Q'
              BEQ BRK_NOY$
-             JMP ERRORM
+             JMP .kbank ERRORM
 BRK_Y$:      LDA ADFLD+5
              CMP #'Y'
              BNE ERR_TRAMP1
              LDX #0x15
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 BRK_NOY$:    LDX #0x14
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 PAREN:       LDA ADFLD+3
              CMP #','
@@ -272,30 +274,30 @@ PAR_SRY$:    LDA ADFLD+5
              CMP #'Y'
              BNE ERR_TRAMP2$
              LDX #0x1A
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 PAR_NOX_COMMA$:
              CMP #'X'
              BNE TRYINY$
 INDX$        LDX #0x0B
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 TRYINY$      CMP #')'
              BNE TRYJMP$
              LDA ADFLD+4
              CMP #','
              BNE ZPIND$
-             JSR XORY
+             JSR .kbank XORY
              BNE ERR_TRAMP2$
              BCC ERR_TRAMP2$
              LDX #0x0A
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 ZPIND$       LDA ADFLD+4
              CMP #CR
              BEQ ZPIND_OK$
              CMP #'Q'
              BEQ ZPIND_OK$
-ERR_TRAMP2$: JMP ERRORM
+ERR_TRAMP2$: JMP .kbank ERRORM
 ZPIND_OK$    LDX #0x0F
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 TRYJMP$      LDA ADFLD+5
              CMP #')'
              BEQ JMPIND$
@@ -311,16 +313,16 @@ TRYJMP$      LDA ADFLD+5
              CMP #0x0B
              BNE ERR_TRAMP2$
              LDX #0x10
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 JMPIND$      LDA TYPE
              CMP #0x0B
              BEQ JMPIND_OK$
              CMP #0x0E
              BNE ERR_TRAMP2$
              LDX #0x17
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 JMPIND_OK$:  LDX #CR
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 ABSOL        LDA TEMPX
              CMP #0x04
@@ -329,45 +331,45 @@ ABSOL        LDA TEMPX
              CMP #0x0F
              BNE ABS_NORM$
              LDX #0x16
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 ABS_NORM$:   LDA TYPE
              CMP #0x0C
              BNE ABSOL1$
              LDX #0x02
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 ABSOL1$      LDX #0x0C
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 HATCH:       LDA TEMPX
              CMP #0x05
              BNE HATCH_8$
              LDX #0x11
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 HATCH_8$:    LDA TYPE
              CMP #01
              BEQ IMMED1$
              LDX #07
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 IMMED1$      LDX #06
-             JMP OPCOMP
+             JMP .kbank OPCOMP
 
 ERRORM       LDY #0
-             JSR KEP_MNEM
-             JMP STARTM
+             JSR .kbank KEP_MNEM
+             JMP .kbank STARTM
 
-OPCOMP:      LDA TYPTR1,X
+OPCOMP:      LDA long:TYPTR1,X
              BEQ OPCMP1$
              AND TMASK1
              BNE VALID$
-OPCMP1$      LDA TYPTR2,X
+OPCMP1$      LDA long:TYPTR2,X
              AND TMASK2
              BEQ ERR_OPCOMP$
 VALID$       CLC
-             LDA CORR,X
+             LDA long:CORR,X
              ADC OPCODE
              STA OPCODE
-             LDA SIZEM,X
+             LDA long:SIZEM,X
              CMP #00
              BEQ ONEBYT
              CMP #0x0F
@@ -388,21 +390,21 @@ VALID$       CLC
              LSR A
              LSR A
              TAX
-             JSR CONVRT
+             JSR .kbank CONVRT
              BCS ERR_OPCOMP$
              BCC STASH
-ERR_OPCOMP$: JMP ERRORM
-BRNCHC$      JMP BRCOMP
-BRLC$        JMP BRLCOMP
-MVNC$        JMP MVNCOMP
+ERR_OPCOMP$: JMP .kbank ERRORM
+BRNCHC$      JMP .kbank BRCOMP
+BRLC$        JMP .kbank BRLCOMP
+MVNC$        JMP .kbank MVNCOMP
 
 CONVRT:      LDA ADFLD,X
-             JSR HEX
+             JSL MON_FAR_HEX
              BCS ERRFLG$
              INX
              LDA ADFLD,X
              INX
-             JSR PACK
+             JSL MON_FAR_PACK
              BCS ERRFLG$
              STA OPEXT,Y
              DEY
@@ -414,64 +416,68 @@ STASH:       LDA OPCODE
              STA OPEXT
              LDY #00
 STSHLP:      LDA OPEXT,Y
-             JSR SADDR
+             JSL MON_FAR_SADDR
              INY
              CPY BYTESM
              BCC STSHLP
-             JMP FORMDS
+             JMP .kbank FORMDS
 
 ONEBYT       LDA #01
              STA BYTESM
              BNE STASH
 
-FORMDS       JSR CLR
-             JSR CGPC1
+FORMDS       JSL MON_FAR_CLR
+             JSL MON_FAR_CGPC1
              NOP
              NOP
              NOP
              NOP
              NOP
-             JSR BLANK2
-             JSR BLANK2
+             JSL MON_FAR_BLANK2
+             JSL MON_FAR_BLANK2
              BNE FORMD2$
-             JSR DISASM
-             JSR CRLF
+             JSL DISASM_ENTRY
+             JSL MON_FAR_CRLF
              LDA CODFLG
              BEQ FORM1$
-             JSR BLANK
-             JSR PRPC
+             JSL MON_FAR_BLANK
+             JSR .kbank PRPC
 FORMD2$      LDX BYTESM
              LDY #00
 DISPLY$      LDA #.byte0 ADDR
-             JSR LDAY
-             JSR NUMA
-             JSR BLANK
+             JSL MON_FAR_LDAY
+             JSL MON_FAR_NUMA
+             JSL MON_FAR_BLANK
              INY
              DEX
              BNE DISPLY$
 
 FORM1$       LDY BYTESM
-             JSR NXTADD
-             JSR CGPC1
-             JMP STARTM
+             JSL MON_FAR_NXTADD
+             JSL MON_FAR_CGPC1
+             JMP .kbank STARTM
 
 BRCOMP:      LDA TEMPX
              CMP #02
              BNE COMPBR
              LDX #00
              LDY #01
-             JSR CONVRT
-             BCS ERRJMP
+             JSR .kbank CONVRT
+             BCC MNE_NE_1$
+             JMP .kbank ERRJMP
+MNE_NE_1$:
              LDA OPEXT+1
              STA OPCODE+1
              LDA #02
              STA BYTESM
-             JMP STASH
+             JMP .kbank STASH
 
 COMPBR:      LDX #00
              LDY #02
-             JSR CONVRT
-             BCS ERRJMP
+             JSR .kbank CONVRT
+             BCC MNE_NE_2$
+             JMP .kbank ERRJMP
+MNE_NE_2$:
              LDA ADDR+1
              STA MOVAD+1
              LDA ADDR
@@ -491,7 +497,7 @@ CMPBR1$      SEC
              BEQ FORWRD
              CMP #0xFF
              BEQ BACKWD
-ERRJMP       JMP ERRORM
+ERRJMP       JMP .kbank ERRORM
 
 BACKWD:      LDA OPEXT+1
              BMI OK
@@ -501,55 +507,71 @@ FORWRD       LDA OPEXT+1
              BMI ERRJMP
 OK           LDA #02
              STA BYTESM
-             JMP STASH
+             JMP .kbank STASH
 
 BRLCOMP:     LDX #00
              LDA ADFLD,X
-             JSR HEX
-             BCS ERRJMP
+             JSL MON_FAR_HEX
+             BCC MNE_NE_3$
+             JMP .kbank ERRJMP
+MNE_NE_3$:
              INX
              LDA ADFLD,X
              INX
-             JSR PACK
-             BCS ERRJMP
+             JSL MON_FAR_PACK
+             BCC MNE_NE_4$
+             JMP .kbank ERRJMP
+MNE_NE_4$:
              STA OPEXT+2
              LDA ADFLD,X
-             JSR HEX
-             BCS ERRJMP
+             JSL MON_FAR_HEX
+             BCC MNE_NE_5$
+             JMP .kbank ERRJMP
+MNE_NE_5$:
              INX
              LDA ADFLD,X
-             JSR PACK
-             BCS ERRJMP
+             JSL MON_FAR_PACK
+             BCC MNE_NE_6$
+             JMP .kbank ERRJMP
+MNE_NE_6$:
              STA OPEXT+1
              LDA #03
              STA BYTESM
-             JMP STASH
+             JMP .kbank STASH
 
 MVNCOMP:     LDX #00
              LDA ADFLD,X
-             JSR HEX
-             BCS ERRJMP
+             JSL MON_FAR_HEX
+             BCC MNE_NE_7$
+             JMP .kbank ERRJMP
+MNE_NE_7$:
              INX
              LDA ADFLD,X
              INX
-             JSR PACK
-             BCS ERRJMP
+             JSL MON_FAR_PACK
+             BCC MNE_NE_8$
+             JMP .kbank ERRJMP
+MNE_NE_8$:
              STA OPEXT+1
              LDA ADFLD,X
              CMP #','
              BNE MVN_HEX2$
              INX
 MVN_HEX2$:   LDA ADFLD,X
-             JSR HEX
-             BCS ERRJMP
+             JSL MON_FAR_HEX
+             BCC MNE_NE_9$
+             JMP .kbank ERRJMP
+MNE_NE_9$:
              INX
              LDA ADFLD,X
-             JSR PACK
-             BCS ERRJMP
+             JSL MON_FAR_PACK
+             BCC MNE_NE_10$
+             JMP .kbank ERRJMP
+MNE_NE_10$:
              STA OPEXT+2
              LDA #03
              STA BYTESM
-             JMP STASH
+             JMP .kbank STASH
 
 XORY:        LDX #04
 XORYZ:       LDA ADFLD,X
@@ -569,7 +591,7 @@ MNEM:        LDY #00
              STY OPCODE+1
              STY OPCODE+2
              STY MOVAD
-RDLUP$       JSR READ_RUB
+RDLUP$       JSL MON_FAR_READ_RUB
              CMP #'*'
              BEQ STLOAD
              CMP #0x20
@@ -598,52 +620,56 @@ INLUP$       LSR A
 
              LDX #MNEM_COUNT
 SRCHLP$      LDA MOVAD
-SRCHM$       CMP MNEML-1,X
+SRCHM$       CMP long:MNEML-1,X
              BEQ MATCH$
              DEX
              BNE SRCHM$
              BEQ MATCH1$
 MATCH$       LDA MOVAD+1
-             CMP MNEMR-1,X
+             CMP long:MNEMR-1,X
              BEQ GOTIT
              DEX
              BNE SRCHLP$
-MATCH1$      JMP ERRORM
+MATCH1$      JMP .kbank ERRORM
 
-GOTIT:       LDA TYPTB-1,X
+GOTIT:       LDA long:TYPTB-1,X
              STA TYPE
-             LDA STCODE-1,X
+             LDA long:STCODE-1,X
              STA OPCODE
-             JMP MODEM
+             JMP .kbank MODEM
 
 STLO         LDA #'*'
-             JSR OUTPUT
-STLOAD       JSR ADDIN
+             JSL MON_FAR_OUTPUT
+STLOAD       JSL MON_FAR_ADDIN
              BCS STLO
-             JSR CGPC1
-             JMP STARTM
+             JSL MON_FAR_CGPC1
+             JMP .kbank STARTM
 
 M_ERROR:     .ascii " ERROR       ;"
              .byte 0xBB
 
-KEP_MNEM:    LDA M_ERROR,Y
+KEP_MNEM:    PHX
+             TYX
+KEP_MNEM_L$: LDA long:M_ERROR,X
              PHA
              AND #0x7F
-             JSR OUTPUT
-             INY
+             JSL MON_FAR_OUTPUT
+             INX
              PLA
-             BPL KEP_MNEM
+             BPL KEP_MNEM_L$
+             PLX
              RTS
 
 PRPC:        LDA SAVPBR
-             JSR NUMA
+             JSL MON_FAR_NUMA
              LDA #':'
-             JSR OUTALL
+             JSL MON_FAR_OUTALL
              LDA SAVPC+1
              LDX SAVPC
-             JSR WRAX
+             JSL MON_FAR_WRAX
              LDA #0x20
-             JMP OUTALL
+             JSL MON_FAR_OUTALL
+             RTS
 
 MNEML:       .byte 0x1C,0x8A,0x1C,0x23,0x5D,0x8B,0x1B
              .byte 0xA1

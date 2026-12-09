@@ -2,7 +2,7 @@
 
 ## 1. Overview & Architecture
 
-The AIM-65 NEO repository ships with a cycle-stepped Python simulator (**`aim65_neo_sim`** / `NWasm65-Sim`) and an automated headless **`pytest` test harness** (`AIM65TestHarness`) that validates **446 end-to-end and unit tests** across 52 modules—covering the 65C816 Monitor, Disassembler, 65C816 Editor, Legacy Language ROMs, FAT16 SD-DOS, OS utilities, Calypsi C runtime, shared Bank `$25` Math ROM, FOR-NEO Fortran 77 compiler, Go-NEO bytecode VM, and MicroPython.
+The AIM-65 NEO repository ships with a cycle-stepped Python simulator (**`aim65_neo_sim`** / `NWasm65-Sim`) and an automated headless **`pytest` test harness** (`AIM65TestHarness`) that validates **476 end-to-end and unit tests** across 52 modules—covering the 65C816 Monitor, Disassembler, 65C816 Editor, Legacy Language ROMs, FAT16 SD-DOS, OS utilities, Calypsi C runtime, shared Bank `$25` Math ROM, Teensy 4.1 hardware FPU, RP2040 CPLD programmer & display driver, FOR-NEO Fortran 77 compiler, Go-NEO bytecode VM, and MicroPython.
 
 ### Core Package Layout (`aim65_neo_sim/`)
 
@@ -153,7 +153,7 @@ def test_sd_busy_poll_handling(aim65, sd_sandbox):
 | **MicroPython & Machine HAL** | 9 | 79 |
 | **Total** | **52** | **446** |
 
-### Full Catalog of All 446 Tests
+### Full Catalog of All 476 Tests
 
 | # | Subsystem | Module | Test Name | Description |
 |---:|---|---|---|---|

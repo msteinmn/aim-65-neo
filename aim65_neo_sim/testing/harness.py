@@ -23,6 +23,8 @@ DEFAULT_NEO_ROMS: List[Tuple[str, int]] = [
     ("Bank20_Editor.raw", 0x205000),
     ("Bank20_MonitorAPI.raw", 0x208000),
     ("Bank20_Disasm.raw", 0x209000),
+    ("Bank20_Mnemonic.raw", 0x20A000),
+    ("Bank20_LineEditor.raw", 0x20B000),
     ("Bank20_Monitor.raw", 0x20E000),
     ("Basic_ROM.raw", 0x21B000),
     ("Assembler_ROM.raw", 0x21D000),
@@ -259,7 +261,7 @@ class AIM65TestHarness:
         dpr = getattr(c, "dpr", 0)
         dbr = getattr(c, "dbr", 0)
         p = getattr(c, "p", 0)
-        emu = 1 if getattr(c, "emulation_mode", False) else 0
+        emu = 1 if getattr(c, "e", getattr(c, "emulation_mode", False)) else 0
 
         recent_out = self.console.unconsumed_text()
         if len(recent_out) > 400:

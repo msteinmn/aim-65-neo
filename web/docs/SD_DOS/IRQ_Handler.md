@@ -16,8 +16,11 @@ Hardware interrupts on the AIM-65 NEO are shared across the Monitor and native-m
 applications using a **Monitor-managed prologue/epilogue** and a **24-bit `JSL`/`RTL`
 chaining model**:
 
-1. **VIA `CA1` (SD Card Detect)** is permanently owned by the Monitor (`IRQV3`) in both
-   Native (`E=0`) and Emulation (`E=1`) modes.
+1. **VIA `CA1` (SD Card Detect) & Bank `$00` CH9350 Capture** are handled in the
+   Monitor's `IRQV3` (Native `E=0`) and `IRQV3_EMU` (Emulation `E=1`, zero `XCE`)
+   paths, draining CH9350 bytes (`$00:A080`) into the Bank `$00` ring buffer
+   (`$00:A500–$00:A61B`) alongside CPLD `IRQ4B_N` (`PIN_77`, active low when
+   `!prog_active` and `kbd_irq_flag | sd_irq_flag` is asserted).
 2. **All other Native-mode (`E=0`) hardware IRQs** are dispatched through the 24-bit
    vector **`IRQV4_FAR`** at **`$00:A4EA`**.
 3. **The Monitor owns register preservation and `RTI`.** User handlers never execute

@@ -29,7 +29,7 @@ Before generating PCB Gerbers, verify that your KiCad symbol and footprint match
 #### Reserved Pins & Electrical Safeguards
 - **Shared `J15` Hi-Z Idle Rule:** Whenever no JTAG transfer is active (at boot, after completion, or on USB disconnect), `GPIO4`, `GPIO5`, `GPIO6`, and `GPIO9` **must be set to `INPUT` (Hi-Z)** so an external programmer on `J15` never encounters bus contention.
 - **Power Path (`J18` + `D13`):** The NEO `5V` rail feeds the Feather `USB` pin through `J18` and Schottky diode `D13` (`SS14`), preventing USB-C from back-feeding the NEO `5V` rail. The AIM-65 NEO **must be powered on** during programming so the CPLD `3V3` rail and `R149–R152` pull-ups are energized.
-- **Reserved Buses:** `GPIO16–18` are internal to the Feather's USB-A Host port. `SDA`/`SCL` (`GPIO2`/`GPIO3`) and `SCK`/`MO`/`MI` (`GPIO14`/`GPIO15`/`GPIO8`) plus `D10–D13` remain untouched for future display expansion.
+- **Reserved Buses:** `GPIO16–18` are internal to the Feather's USB-A Host port. `SDA`/`SCL` (`GPIO2`/`GPIO3`) and `SCK`/`MO`/`MI` (`GPIO14`/`GPIO15`/`GPIO8`) plus `D10–D13` are left untouched by the JTAG programmer for the display subsystem.
 
 ---
 

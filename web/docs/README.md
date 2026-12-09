@@ -16,7 +16,7 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 
 * **Slow Clock & Single-Step Inspection:** Slow the clock down to 1 Hz or single-step instructions to watch buses, registers, and peripherals in action.
 * **End-to-End Stack Visibility:** Trace a program from high-level source code (**Go**, **C**, **Fortran**, **Pascal**, **BASIC**, **Forth**, or **PL/65**) down to 65C816 machine instructions, Flash ROMs, SRAM banks, and FAT16 clusters.
-* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 359-test Python system simulator and 3-way differential Go test harness on macOS.
+* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 476-test Python system simulator and 3-way differential Go test harness on macOS.
 
 ---
 
@@ -27,7 +27,7 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 | **CPU** | WDC **65C816** (6502-compatible 8/16-bit core with 24-bit addressing), running up to **8 MHz** and down to **1 Hz** / single-step |
 | **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including a **16 KB Shared Math ROM** (`$250000–$253FFF`) |
 | **VIA 65C22 and UART** | Allocated in (`$00A000–$00AFFF`), I2C Master, USB, RTC Clock |
-| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
+| **Co-Processors** | **Teensy 4.1** hardware FPU co-processor (with simulator support) and **Adafruit RP2040** CPLD programmer & display driver (with dedicated test coverage) |
 | **Storage** | FAT16 **SD-card** storage with subdirectories, paths, and `.PGZ` / `.GOZ` program loading |
 | **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O |
 | **Glue Logic** | **Altera MAX II EPM570** CPLD (synthesized in one command via Docker Quartus — no local Quartus install required) |
@@ -53,7 +53,7 @@ We found a few Calypsi C-Compiler bugs in the process, which we filed.
     make setup-deps     # install Python test deps + audit required tools
     make                # full clean build: ROMs, C runtime, utilities, Fortran, Go VM, SD image
     ./run_sim.sh -q     # boot AIM-65 NEO in the system simulator
-    make test           # fast test suite (make test-full runs all 359 tests)
+    make test           # fast test suite (make test-full runs all 476 tests)
 
 Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus the Go toolchain for `make go-vm`). Full build, test, and language guides are available on the [project website](https://aim65.caliviaconsult.com/).
 
@@ -69,7 +69,7 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 | `languages/` | Original AIM-65 ROM images, disassembler & parity tools |
 | `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
 | `aim65_neo_sim/` | Python 65C816 system simulator |
-| `tests/` | `pytest` regression & differential test suite (359 tests) |
+| `tests/` | `pytest` regression & differential test suite (476 tests) |
 | `hdl/cpld/` | Verilog & constraints for the Altera MAX II CPLD |
 | `tools/` | Build scripts (OS SD-card image builder, CPLD build helpers) |
 | `linker/`, `include/` | System linker scripts & shared headers |

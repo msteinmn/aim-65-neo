@@ -13,7 +13,7 @@
 
         .extern SD_CARD_PRESENT, SD_MEDIA_CHANGED, FAT_MOUNTED
         .extern FAT_FREE_VALID, FAT_WIN_DIRTY, FAT_CUR_DIR_CLUS, FAT_WIN_SEC
-                .extern INIT_UART, OUTTTY_B, GETTTY_B, GETTTY_FAR, GETKY_FAR, KBD_IRQ_CAPTURE_FAR
+                .extern INIT_UART, OUTTTY_B, GETTTY_B, GETTTY, GETKY, KBD_IRQ_CAPTURE_EMU, KBD_IRQ_CAPTURE_NAT
                 .extern RTC_READ_REG, RTC_WRITE_REG
                 .extern SD_API_OPEN_IN, SD_API_OPEN_OUT, SD_API_READ_BYTE
                 .extern SD_API_UNLINK, SD_API_RENAME, SD_API_FREE
@@ -39,7 +39,8 @@
                 .extern SD_REOPEN_IN_ENTRY, RTI_RESTORE_MODE
                 .extern editor_boot, editor_warm, editor_warm_boot
 
-                .extern EDIT, REENTR, MNEENT, DISASM_ENTRY, MREAD, ADDRS1, TOPNO
+                .extern LINE_EDIT_ENTRY, LINE_REENTR_ENTRY, MNEENT_ENTRY, DISASM_ENTRY
+                .extern editor_mread_rewind, editor_mread_getc
 
                 .public DISASM, REGQ
 
@@ -51,7 +52,7 @@
 
                 .public FROM_ENTRY, TO_ENTRY, BLANK, CRLF, CRLF_1, NUMA
                 .public OUTPUT, OUTPUT_ENTRY, RD2, PHXY, PLXY
-                .public ADDRS1_ENTRY, GETTTY, OUTALL_ENTRY
+                .public ADDRS1_ENTRY, OUTALL_ENTRY, TOPNO, MREAD, ADDRS1
                 .public LL_ENTRY, GETTTY_ENTRY, LL_ENTRY, READ_ENTRY
                 .public IRQ_BRK, IRQV3, IRQV3_EMU
 
@@ -59,7 +60,7 @@
                 .public WHEREI_ENTRY
                 .public INALL_ENTRY
                 .public IO_RESET_ENTRY
-                .public RSET, NMIV1, IRQV1, GETKY, LOADTA_SD, OUTCK1_SD, CUREAD_NEO, CRCK, INALL
+                .public RSET, NMIV1, IRQV1, LOADTA_SD, OUTCK1_SD, CUREAD_NEO, CRCK, INALL
 
 ; ===========================================================================
 ;  MONITOR COMMAND REFERENCE
@@ -385,22 +386,21 @@ INTAB3:        .word NMIV3         ; NMI Vector
 ;=============================================================================
 ; HARDWARE IRQ ENTRY POINT (Vector $FFEE -> IRQ_BOOT -> IRQV1 -> IRQV2)
 ;=============================================================================
-IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: capture IRQ4B CH9350 & service VIA CA1
+IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: service VIA CA1 & capture IRQ4B CH9350 (zero XCE)
                PHP
                PHA
-               JSL KBD_IRQ_CAPTURE_FAR
                LDA long:IFR
                AND #0x02       ; Bit 1 = CA1 interrupt flag
                BNE IRQV3_SD_CD
+               JSR KBD_IRQ_CAPTURE_EMU
                PLA
                PLP
                RTI
 
-IRQV3:         ; Native Mode (E=0) IRQ: capture IRQ4B CH9350, service VIA CA1, else IRQV4_FAR
+IRQV3:         ; Native Mode (E=0) IRQ: service VIA CA1, else JML to Bank $20 dispatcher
                PHP
                SEP #0x20       ; 8-bit A (preserves B in native mode)
                PHA
-               JSL KBD_IRQ_CAPTURE_FAR
                LDA long:IFR
                AND #0x02       ; Bit 1 = CA1 interrupt flag
                BNE IRQV3_SD_CD
@@ -525,6 +525,8 @@ COMIN:         CLC
                XCE             ; Restore 65C816 Native Mode (E=0)
                SEP #0x30       ; Enforce 8-bit A, X, Y (M=1, X=1)
                CLD             ; Clear Decimal Mode
+               PHK
+               PLB             ; Guarantee DBR = $00 on abort from Bank $20
                JSR DU11        ; Close SD output file if open
                JSR DU13        ; Close SD input file if open
                JSR LL          ; Print Newline/Reset Output Device
@@ -2478,28 +2480,7 @@ UART_WAIT$     LDA UART_A,Y        ; Read Line Status Register (Offset 5)
 OUTTTY_DONE$:  PLA
                RTS
 
-; ============================================================================
-; SUBROUTINE: GETTTY
-; Description: Reads one character from UART Channel A using Polling.
-;              Waits indefinitely until data is available in the RHR/FIFO.
-; Input: None
-; Output: A = Received Character
-; Preserves: X, Y
-; Note: Assumes INIT_UART has been called.
-;       Hardware Flow Control (Auto RTS) is managed by the UART chip.
-; ============================================================================
-GETTTY:       JSL GETTTY_FAR
-              RTS
-;
-; ============================================================================
-; SUBROUTINE: GETKY - NON-BLOCKING UART KEY CHECK ($FFD4 TRAMPOLINE)
-; ----------------------------------------------------------------------------
-; DESCRIPTION: Polls UART_A once without blocking.
-;              Returns A = 0 (Z = 1) if no byte is waiting, or A = char (Z = 0).
-; PRESERVES:   X, Y
-; ============================================================================
-GETKY:          JSL     GETKY_FAR
-                RTS
+; GETTTY and GETKY are resident in Bank $00 MonitorROM (src/AIM-65-KBD.s)
 
 ; ============================================================================
 ; SUBROUTINE: INALL - GET A CHAR FORM CURRENT INPUT DEVICE (SET ON INFL)
@@ -2745,6 +2726,32 @@ REGQ:           LDA REGF        ; Check register display flag
                 JSR REG1        ; Display 65C816 saved registers
                 JSR CRLF
 DISASM:         JSL DISASM_ENTRY
+                RTS
+
+MNEENT:         JSL MNEENT_ENTRY
+                RTS
+
+EDIT:           JSL LINE_EDIT_ENTRY
+                RTS
+
+REENTR:         JSL LINE_REENTR_ENTRY
+                RTS
+
+; Resident Bank $00 helpers used by Emulation-mode Language ROMs (ASM, PL/65) & INALL
+TOPNO:          JSL long:editor_mread_rewind
+                LDA dp:TEXT
+                LDX dp:TEXT+1
+                STA dp:NOWLN
+                STX dp:NOWLN+1
+                RTS
+
+MREAD:          JSL long:editor_mread_getc
+                RTS
+
+ADDRS1:         LDA ADDR
+                LDX ADDR+1
+                STA S1
+                STX S1+1
                 RTS
 
 VIEW_DIR:       JSL VIEW_DIR_ENTRY
@@ -4038,10 +4045,11 @@ IRQV3_DISPATCH_FAR:
 
                LDA ##0x0000
                TCD             ; D = $0000
-               SEP #0x20
+               SEP #0x30       ; 8-bit A, X, Y for Bank $00 KBD capture
                PHA             ; Push $00
                PLB             ; DBR = $00
-               REP #0x20       ; Restore 16-bit A (M=0, X=0)
+               JSL KBD_IRQ_CAPTURE_NAT ; Drain CH9350 RX ($00:A080) -> $00:A500 ring
+               REP #0x30       ; Restore 16-bit A, X, Y (M=0, X=0) for IRQV4_FAR
 
                ; Synthesized JSL [IRQV4_FAR] (reads 24-bit pointer from Bank $00:$A4EA)
                PHK             ; Push return bank ($20)

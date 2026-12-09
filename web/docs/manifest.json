@@ -13,7 +13,7 @@
   ],
   "sections": [
     {
-      "name": "C",
+      "name": "C_Runtime",
       "md": [
         "C_headers_API_reference.md",
         "C_runtime_and_drivers.md"
@@ -23,15 +23,16 @@
     {
       "name": "CPLD",
       "md": [
-        "aim_65_neo_cpld_architecture_capabilities_specification.md",
+        "AIM_65_NEO_CPLD_Specification.md",
         "RP2040_CPLD_Programmer_Spec.md"
       ],
       "pdf": []
     },
     {
-      "name": "Display",
+      "name": "Display_Keyboard",
       "md": [
-        "RP2040_SPI_Terminal_Display_Spec.md"
+        "CH9350_USB_Keyboard_Spec.md",
+        "RP2040_SPI_Display_Spec.md"
       ],
       "pdf": []
     },
@@ -55,14 +56,7 @@
       "pdf": []
     },
     {
-      "name": "Keyboard",
-      "md": [
-        "CH9350_USB_Keyboard_Spec.md"
-      ],
-      "pdf": []
-    },
-    {
-      "name": "Math_ROM",
+      "name": "Math_ROM_&_FPU",
       "md": [
         "Math-ROM Dev Guide.md",
         "Math_ROM_Specification.md",

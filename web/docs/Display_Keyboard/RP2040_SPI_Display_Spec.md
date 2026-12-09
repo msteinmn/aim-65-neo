@@ -2,6 +2,8 @@
 
 ## 1. Overview & System Architecture
 
+> **Memory & Bank `$00` Alignment:** Bank `$00` peripheral decoding (`$00:A000–$00:AFFF`, `A13`) and the CH9350 keyboard driver/ring (`$00:A500–$00:A61B`) are resident in Bank `$00`.
+
 This specification defines an alphanumeric terminal display for the **AIM-65 NEO** that mirrors the Monitor's primary serial console (`UART Channel A` / USB bridge) in parallel, without consuming a UART channel or VIA port.
 
 The **Adafruit Feather RP2040 with USB Type A Host**—already present on the board as the on-board CPLD JTAG programmer—acts as a dedicated **I2C-to-SPI Smart Terminal Controller**:

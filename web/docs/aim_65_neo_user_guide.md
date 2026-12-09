@@ -16,8 +16,8 @@ The AIM-65 NEO pairs classic, transparent 6502/65C816 architecture with modern m
   * **512 KB Flash (`$200000–$27FFFF`):** Non-volatile storage housing the Monitor kernel, SD-DOS, full-screen editor, 65C816 disassembler, classic Language ROMs (BASIC, NMOS 6502 Assembler, Forth + Mathpack, PL/65, and Instant Pascal), and the **16 KB Shared Math ROM (`Math_ROM.raw` at `$25:0000–$25:3FFF`)**.
 * **Bus Signal LEDs:** Dedicated LEDs across all address, data, and control bus signals provide immediate, real-time visual feedback during single-stepping, slow-clock tracing, and hardware debugging.
 * **Programmable Glue Logic (CPLD):** An onboard Altera MAX II (`EPM570T100C5`) CPLD handles address decoding, bank switching, shadow-RAM write protection, single-step/BRK-trap/slow-clock softswitches, and the hardware FIFO SD-Card SPI controller via open-source Verilog.
-* **Teensy 4.1 NE:** High-speed (600 MHz) ARM-based co-processor (`$00:A840–$00:A87F`) offering real-time bus logging, bus mastering, Flash programming, and future DMA / hardware FPU co-processor acceleration.
-* **Adafruit RP2040:** Dual-core co-processor providing CPLD programming, SPI display output (via I2C), and expansion flexibility.
+* **Teensy 4.1 Hardware FPU:** High-speed (600 MHz) ARM-based co-processor (`$00:A840–$00:A87F`) acting as a hardware FPU co-processor (modeled in the simulator alongside bus/FPU tests), bus logger/master, and Flash programmer.
+* **Adafruit RP2040:** Dual-core co-processor serving as an on-board CPLD JTAG programmer and display driver (via I2C/SPI), with corresponding hardware/simulator test coverage.
 * **Real-Time Clock (DS3231M RTC):** Battery-backed hardware RTC accessible from the Monitor (`T` / `0`), SD-DOS, and standard C `time()` APIs.
 * **Expansion Connectors:** 80-pin expansion, SPI Display, PMOD Connector, CPLD Programming connector, VIA port connector, Reset button, clock selector switch, connector for CH9350 USB for e.g. keyboard
 
@@ -42,7 +42,7 @@ From the repository root, run:
 * The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img`, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000`).
 * The simulator runs interactively inside your current terminal window. Once booted, you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
 
-Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 351-test regression suite.
+Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 476-test regression suite.
 
 ```bash
 ./run_sim.sh --help

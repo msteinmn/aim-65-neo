@@ -11,13 +11,13 @@ Paired with the on-board **RP2040 I2C-to-SPI VT100 Terminal Display** (`0x42`), 
                         ▼  KBD_RX (CPLD PIN_78, 8 MHz OSCIN oversampled UART)
                      MAX II EPM570T100C5 CPLD ($00:A080-$00:A0BF, 1-byte buffer + IRQ4B_N PIN_77)
                         │
-                        ▼  IRQ-driven byte capture (or tight burst drain) -> 256-byte Bank $1F RX ring
-                     Bank $20 Keyboard Driver (monitor_api_far: KBD_ISR_POLL / GETKY_FAR / GETTTY_FAR)
+                        ▼  IRQ-driven byte capture (or tight burst drain) -> 256-byte Bank $00 SRAM ring ($00:A500-$00:A61B)
+                     Bank $00 Keyboard Driver (src/AIM-65-KBD.s in MonitorROM, $00:A500-$00:A61B state/ring)
                         ├── Drains CH9350 frames ──► HID-to-ASCII + ANSI Arrow Queue (KBD_Q)
                         └── Multiplexes with UART_A ($00:A900)
                                 │
                                 ▼
-                     Monitor GETTTY / GETKY (5-byte JSL trampolines in Bank $00 MonitorROM)
+                     Monitor GETTTY / GETKY (resident in Bank $00 MonitorROM)
 
 ---
 
@@ -80,7 +80,7 @@ Because `kbd_data_reg` in `AIM65_CPLD.v` is a 1-byte register and CH9350L transm
 
 ### 4.1 Primary Mechanism: `IRQ4B_N` Capture in `IRQV3` & `IRQV3_EMU`
 In `src/AIM-65-Monitor-RevB.s`, both `IRQV3` (Native Mode) and `IRQV3_EMU` (Emulation Mode, used by BASIC/Forth/Assembler/Pascal/PL65) currently check VIA `IFR` Bit 1 (`CA1` SD Card Detect) and then dispatch or `RTI`.
-* Adding a fast check of `$00:A080` (`LDA long:KBD_READ` / `CMP #$FF` / `BEQ ...`) inside `IRQV3` and `IRQV3_EMU` (only when `SD_STAT_CTL` `$00:A0E1` is idle or unconditionally since `$00:A080` is independent of SD FIFOs!) captures every incoming CH9350 UART byte in **`< 10 µs`**—over `8×` faster than the `86.8 µs` byte period—and pushes it into a **256-byte raw ring buffer in Bank `$1F` (`sd_dos_bss`)**.
+* Adding a fast check of `$00:A080` (`LDA long:KBD_READ` / `CMP #$FF` / `BEQ ...`) inside `IRQV3` and `IRQV3_EMU` (only when `SD_STAT_CTL` `$00:A0E1` is idle or unconditionally since `$00:A080` is independent of SD FIFOs!) captures every incoming CH9350 UART byte in **`< 10 µs`**—over `8×` faster than the `86.8 µs` byte period—and pushes it into a **256-byte raw ring buffer and driver state in Bank `$00` SRAM (`$00:A500–$00:A61B`)**.
 * Even while the CPU is busy mirroring characters over I2C (`~430 µs`) or running BASIC/MicroPython loops, **zero CH9350 bytes are ever dropped**.
 * *(Note on `SEI` sections: Only `CALYPSI_FLASH_BURN` masks interrupts with `SEI`, during which the user is not typing.)*
 

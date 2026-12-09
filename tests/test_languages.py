@@ -94,7 +94,7 @@ def test_basic_save_and_reload_round_trip(aim65, sd_integrity_guard, tmp_path: P
 
     # 3. Verify console echo & command execution work immediately after SAVE
     aim65.send("PRINT 1+1\r")
-    aim65.expect("2", max_steps=500_000)
+    aim65.expect("2 \r\n\r\n", max_steps=500_000)
 
     # 4. Wipe BASIC program in RAM, LOAD from SD card, and RUN
     aim65.send("NEW\r")

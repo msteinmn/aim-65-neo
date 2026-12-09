@@ -26,6 +26,19 @@
                 .public MON_FAR_OUTPUT, MON_FAR_GETTTY, MON_FAR_GETKY
                 .public MON_FAR_RTC_READ, MON_FAR_RTC_WRITE
                 .extern OUTPUT, GETTTY, GETKY, RTC_READ_REG, RTC_WRITE_REG
+                .public MON_FAR_CRLF, MON_FAR_BLANK, MON_FAR_BLANK2, MON_FAR_WRITAZ, MON_FAR_READ_RUB
+                .public MON_FAR_HEX, MON_FAR_PACK, MON_FAR_SADDR, MON_FAR_CLR, MON_FAR_LDAY
+                .public MON_FAR_ADDIN, MON_FAR_CGPC1, MON_FAR_NUMA, MON_FAR_NXTADD, MON_FAR_OUTALL
+                .public MON_FAR_WRAX, MON_FAR_FROM, MON_FAR_TO, MON_FAR_PROMPT, MON_FAR_WHEREO
+                .public MON_FAR_WHEREI, MON_FAR_RCHTTY, MON_FAR_DU11, MON_FAR_DU13, MON_FAR_LL
+                .public MON_FAR_READ, MON_FAR_QM, MON_FAR_EQUAL, MON_FAR_PSL, MON_FAR_DONE
+                .public MON_FAR_GCNT, MON_FAR_ED_GETC, MON_FAR_BSNEW_BASIC, MON_FAR_TOPNO
+                .extern CRLF, BLANK, BLANK2, WRITAZ, READ_RUB, HEX
+                .extern PACK, SADDR, CLR, LDAY, ADDIN, CGPC1
+                .extern NUMA, NXTADD, OUTALL, WRAX, FROM, TO
+                .extern PROMPT, WHEREO, WHEREI, RCHTTY, DU11, DU13
+                .extern LL, READ, QM, EQUAL, PSL, DONE
+                .extern GCNT, ED_GETC, BSNEW_BASIC, TOPNO
 
                 ; =============================================================
                 ; SECTION: monitor_bridge ($00E000 - $00FF7F)
@@ -224,6 +237,74 @@ MON_FAR_GETKY:     jsr GETKY
 MON_FAR_RTC_READ:  jsr RTC_READ_REG
                    rtl
 MON_FAR_RTC_WRITE: jsr RTC_WRITE_REG
+                   rtl
+MON_FAR_CRLF:        jsr CRLF
+                   rtl
+MON_FAR_BLANK:       jsr BLANK
+                   rtl
+MON_FAR_BLANK2:      jsr BLANK2
+                   rtl
+MON_FAR_WRITAZ:      jsr WRITAZ
+                   rtl
+MON_FAR_READ_RUB:    jsr READ_RUB
+                   rtl
+MON_FAR_HEX:         jsr HEX
+                   rtl
+MON_FAR_PACK:        jsr PACK
+                   rtl
+MON_FAR_SADDR:       jsr SADDR
+                   rtl
+MON_FAR_CLR:         jsr CLR
+                   rtl
+MON_FAR_LDAY:        jsr LDAY
+                   rtl
+MON_FAR_ADDIN:       jsr ADDIN
+                   rtl
+MON_FAR_CGPC1:       jsr CGPC1
+                   rtl
+MON_FAR_NUMA:        jsr NUMA
+                   rtl
+MON_FAR_NXTADD:      jsr NXTADD
+                   rtl
+MON_FAR_OUTALL:      jsr OUTALL
+                   rtl
+MON_FAR_WRAX:        jsr WRAX
+                   rtl
+MON_FAR_FROM:        jsr FROM
+                   rtl
+MON_FAR_TO:          jsr TO
+                   rtl
+MON_FAR_PROMPT:      jsr PROMPT
+                   rtl
+MON_FAR_WHEREO:      jsr WHEREO
+                   rtl
+MON_FAR_WHEREI:      jsr WHEREI
+                   rtl
+MON_FAR_RCHTTY:      jsr RCHTTY
+                   rtl
+MON_FAR_DU11:        jsr DU11
+                   rtl
+MON_FAR_DU13:        jsr DU13
+                   rtl
+MON_FAR_LL:          jsr LL
+                   rtl
+MON_FAR_READ:        jsr READ
+                   rtl
+MON_FAR_QM:          jsr QM
+                   rtl
+MON_FAR_EQUAL:       jsr EQUAL
+                   rtl
+MON_FAR_PSL:         jsr PSL
+                   rtl
+MON_FAR_DONE:        jsr DONE
+                   rtl
+MON_FAR_GCNT:        jsr GCNT
+                   rtl
+MON_FAR_ED_GETC:     jsr ED_GETC
+                   rtl
+MON_FAR_BSNEW_BASIC: jsr BSNEW_BASIC
+                   rtl
+MON_FAR_TOPNO:       jsr TOPNO
                    rtl
 
                 ; =============================================================
