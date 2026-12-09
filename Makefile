@@ -66,7 +66,8 @@ BANK20_SRCS := \
 	$(SRC_DIR)/AIM-65-EDITOR.s \
 	$(SRC_DIR)/AIM-65-Mnemonic_Entry.s \
 	$(SRC_DIR)/AIM-65-RTC.s \
-	$(SRC_DIR)/AIM-65-UART.s
+	$(SRC_DIR)/AIM-65-UART.s \
+	$(SRC_DIR)/AIM-65-KBD.s
 
 BANK21_SRCS := \
 	$(SRC_DIR)/AIM-65-SD-DOS.s \

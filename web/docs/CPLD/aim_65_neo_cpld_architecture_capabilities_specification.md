@@ -135,6 +135,7 @@ The CPLD supports external Flash programming (via the Teensy 4.1) using an open-
 - **Serial Parameters:** `115200` baud, 8N1, LSB-first, sampled on `8 MHz` `OSCIN` (`KBD_HALF_TICKS = 34` for start-bit centering, `KBD_FULL_TICKS = 69` per bit).
 - **Clock-Domain Crossing (CDC):** Received bytes are latched into `kbd_payload_oscin` and transferred to the `sys_clk` domain via a 2-FF toggle/acknowledge handshake (`kbd_new_toggle` / `kbd_ack_toggle_cpu`).
 - **CPU Interface:** Arriving bytes set `kbd_irq_flag` (asserting shared `IRQ4B_N`). Reading `$00:A080–$00:A0BF` drives `kbd_data_reg` onto `D[7:0]` (or `$FF` if no byte is pending) and clears `kbd_irq_flag`.
+- **Software Driver & Protocol:** Decoded in Bank `$20` (`monitor_api_far`); see `Keyboard/CH9350_USB_Keyboard_Spec.md` for CH9350L frame parsing, `IRQ4B_N` buffering, and `J7` (`PIN_78`) wiring.
 
 ---
 

@@ -13,7 +13,7 @@
 
         .extern SD_CARD_PRESENT, SD_MEDIA_CHANGED, FAT_MOUNTED
         .extern FAT_FREE_VALID, FAT_WIN_DIRTY, FAT_CUR_DIR_CLUS, FAT_WIN_SEC
-                .extern INIT_UART, OUTTTY_B, GETTTY_B
+                .extern INIT_UART, OUTTTY_B, GETTTY_B, GETTTY_FAR, GETKY_FAR, KBD_IRQ_CAPTURE_FAR
                 .extern RTC_READ_REG, RTC_WRITE_REG
                 .extern SD_API_OPEN_IN, SD_API_OPEN_OUT, SD_API_READ_BYTE
                 .extern SD_API_UNLINK, SD_API_RENAME, SD_API_FREE
@@ -385,9 +385,10 @@ INTAB3:        .word NMIV3         ; NMI Vector
 ;=============================================================================
 ; HARDWARE IRQ ENTRY POINT (Vector $FFEE -> IRQ_BOOT -> IRQV1 -> IRQV2)
 ;=============================================================================
-IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: service VIA CA1 only, else safe RTI
+IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: capture IRQ4B CH9350 & service VIA CA1
                PHP
                PHA
+               JSL KBD_IRQ_CAPTURE_FAR
                LDA long:IFR
                AND #0x02       ; Bit 1 = CA1 interrupt flag
                BNE IRQV3_SD_CD
@@ -395,10 +396,11 @@ IRQV3_EMU:     ; Emulation Mode (E=1) IRQ: service VIA CA1 only, else safe RTI
                PLP
                RTI
 
-IRQV3:         ; Native Mode (E=0) IRQ: service VIA CA1, else JML to Bank $20 dispatcher
+IRQV3:         ; Native Mode (E=0) IRQ: capture IRQ4B CH9350, service VIA CA1, else IRQV4_FAR
                PHP
                SEP #0x20       ; 8-bit A (preserves B in native mode)
                PHA
+               JSL KBD_IRQ_CAPTURE_FAR
                LDA long:IFR
                AND #0x02       ; Bit 1 = CA1 interrupt flag
                BNE IRQV3_SD_CD
@@ -2409,7 +2411,7 @@ OUTDIS:        PHA              ; Save Accumulator (Character)
 
                ; --- Normal Printable Character ---
                PLA              ; Restore Character into A
-               LDX #RP2040_ADDR_W ; Load Target I2C Address (Write Mode)
+               LDX #RP2040_ADDR_7B ; Load 7-bit Target I2C Address
                JSR I2C_WRITE_BYTE ; Send character to RP2040
 
                JMP MCOUT_DONE$  ; Skip to cleanup
@@ -2462,7 +2464,19 @@ UART_WAIT$     LDA UART_A,Y        ; Read Line Status Register (Offset 5)
                PLA                 ; Retrieve saved data byte from stack
                LDY #REG_THR_RHR
                STA UART_A,Y        ; Write to Transmit Holding Register (Offset 0)
-               JMP PLXY            ; Pull X & Y from RAM (restore context)
+               JSR PLXY            ; Restore X & Y before optional I2C mirror
+
+               PHA                 ; Preserve A across display mirror check
+               LDA DISP_EN         ; Mirror to RP2040 SPI display if present
+               BEQ OUTTTY_DONE$
+               PLA                 ; Restore char in A
+               PHX
+               LDX #RP2040_ADDR_7B
+               JSR I2C_WRITE_BYTE  ; Stack-safe: preserves A, X, Y
+               PLX
+               RTS
+OUTTTY_DONE$:  PLA
+               RTS
 
 ; ============================================================================
 ; SUBROUTINE: GETTTY
@@ -2474,18 +2488,7 @@ UART_WAIT$     LDA UART_A,Y        ; Read Line Status Register (Offset 5)
 ; Note: Assumes INIT_UART has been called.
 ;       Hardware Flow Control (Auto RTS) is managed by the UART chip.
 ; ============================================================================
-GETTTY:       JSR PHXY
-Wait_For_Data$
-              LDY #REG_LSR
-              LDA UART_A,Y            ; Read Line Status Register (Offset 5)
-              AND #0x01               ; Bit 0 = 1 means data ready
-              BEQ Wait_For_Data$
-
-              LDY #REG_THR_RHR
-              LDA UART_A,Y            ; Read character into A
-              PHA                     ; Push character to stack
-              JSR PLXY                ; Restore X & Y
-              PLA                     ; Restore character in A
+GETTTY:       JSL GETTTY_FAR
               RTS
 ;
 ; ============================================================================
@@ -2495,21 +2498,7 @@ Wait_For_Data$
 ;              Returns A = 0 (Z = 1) if no byte is waiting, or A = char (Z = 0).
 ; PRESERVES:   X, Y
 ; ============================================================================
-GETKY:          JSR     PHXY
-                LDY     #REG_LSR
-                LDA     UART_A,Y        ; Read Line Status Register (Offset 5)
-                AND     #0x01           ; Bit 0 = 1 means data ready
-                BEQ     GETKY_NONE$     ; Nothing waiting -> return A = 0 (Z = 1)
-
-                LDY     #REG_THR_RHR
-                LDA     UART_A,Y        ; Read character into A
-                PHA
-                JSR     PLXY
-                PLA                     ; Restore character in A (Z = 0 if non-zero)
-                RTS
-
-GETKY_NONE$:    JSR     PLXY
-                LDA     #0x00           ; Return 0 with Z = 1 (no key pressed)
+GETKY:          JSL     GETKY_FAR
                 RTS
 
 ; ============================================================================

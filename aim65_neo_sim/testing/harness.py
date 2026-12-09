@@ -14,6 +14,7 @@ from ..hal.neo.via_6522 import VIA6522
 from ..hal.neo import setup_neo
 from ..hal.neo.teensy_fpu import TeensyFPUDevice
 from ..hal.neo.uart_xr68m752 import MemoryConsoleAdapter, XR68M752
+from ..hal.neo.ch9350_kbd import CH9350KeyboardDevice
 from ..memory import MemoryBus
 
 # Standard AIM-65 NEO Flash ROM layout ($200000 - $25FFFF)
@@ -71,7 +72,8 @@ class AIM65TestHarness:
             teensy_busy_cycles=teensy_busy_cycles,
         )
         self.via: VIA6522 = self.hal["via"]  # type: ignore[assignment]
-        self.cpu.irq_check = lambda: self.via.irq_active
+        self.kbd: CH9350KeyboardDevice = self.hal["kbd"]  # type: ignore[assignment]
+        self.cpu.irq_check = lambda: bool(self.via.irq_active or self.kbd.irq_active)
         self.uart: XR68M752 = self.hal["uart"]  # type: ignore[assignment]
         self.sd = self.hal["sd"]
         self.teensy_fpu: Optional[TeensyFPUDevice] = self.hal.get("teensy_fpu")  # type: ignore[assignment]
@@ -114,6 +116,10 @@ class AIM65TestHarness:
         out = self.expect("<", max_steps=max_steps)
         self._booted = True
         return out
+
+    def send_kbd(self, keys: Union[str, bytes], state0_mode: bool = False) -> None:
+        """Enqueue USB HID keyboard frames into the CH9350 device ($00A080)."""
+        self.kbd.send_text(keys, state0_mode=state0_mode)
 
     def send(self, keys: Union[str, bytes]) -> None:
         """Enqueue ASCII keystrokes into UART Channel A ('\\n' normalized to '\\r')."""

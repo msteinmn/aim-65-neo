@@ -1,4 +1,7 @@
 #include "../djtag_core.h"
+#include "../term_ring.h"
+#include "../term_vt100.h"
+#include "../spi_tft_dma.h"
 
 #include <cassert>
 #include <cstdio>
@@ -188,7 +191,100 @@ int main() {
     assert(io.all_hiz());
   }
 
-  std::printf("[PASS] RP2040 DirtyJTAG v2 host simulation (IDCODE=0x%08X, Hi-Z idle & unmount verified)\n",
+
+  // 8. Terminal 4 KB SPSC ring buffer (I2C Slave 0x42 RX path)
+  {
+    term::RingBuffer<4096> rb;
+    assert(rb.available() == 0);
+    assert(rb.free_space() == 4096);
+    assert(rb.free_units_16() == 0xFF);
+
+    // Fill to exact capacity and verify overflow drop accounting
+    for (uint32_t i = 0; i < 4096; ++i) {
+      assert(rb.push(static_cast<uint8_t>(i & 0xFF)));
+    }
+    assert(rb.available() == 4096);
+    assert(rb.free_space() == 0);
+    assert(rb.free_units_16() == 0x00);
+    assert(!rb.push(0xAA));
+    assert(rb.dropped() == 1);
+
+    // Drain half, push another 2048 bytes to exercise wrap-around
+    uint8_t ch = 0;
+    for (uint32_t i = 0; i < 2048; ++i) {
+      assert(rb.pop(ch));
+      assert(ch == static_cast<uint8_t>(i & 0xFF));
+    }
+    assert(rb.available() == 2048);
+    assert(rb.free_units_16() == 128);
+
+    for (uint32_t i = 0; i < 2048; ++i) {
+      assert(rb.push(static_cast<uint8_t>((i + 0x55) & 0xFF)));
+    }
+    assert(rb.available() == 4096);
+    for (uint32_t i = 2048; i < 4096; ++i) {
+      assert(rb.pop(ch));
+      assert(ch == static_cast<uint8_t>(i & 0xFF));
+    }
+    for (uint32_t i = 0; i < 2048; ++i) {
+      assert(rb.pop(ch));
+      assert(ch == static_cast<uint8_t>((i + 0x55) & 0xFF));
+    }
+    assert(rb.available() == 0);
+    assert(!rb.pop(ch));
+  }
+
+
+  // 9. VT100 80x24 ring-scrolled grid, BS/CR/FF, CSI sequences & host renderer stub
+  {
+    term::Vt100Grid<80, 24> grid;
+    tft::SpiDmaDisplay disp;
+    assert(disp.begin());
+
+    auto feed_str = [&](const char *s) {
+      for (size_t i = 0; s[i] != '\0'; ++i) {
+        grid.feed(static_cast<uint8_t>(s[i]));
+      }
+    };
+
+    feed_str("HELLO\r\nWORLD");
+    assert(grid.cell(0, 0).ch == 'H');
+    assert(grid.cell(0, 4).ch == 'O');
+    assert(grid.cell(1, 0).ch == 'W');
+    assert(grid.cell(1, 4).ch == 'D');
+    assert(grid.cursor_row() == 1);
+    assert(grid.cursor_col() == 5);
+
+    // Backspace & reverse video CSI sequence
+    feed_str("\x08\x1b[7mX\x1b[0m");
+    assert(grid.cell(1, 4).ch == 'X');
+    assert(grid.cell(1, 4).inverse);
+    assert(!grid.inverse());
+
+    // Direct cursor positioning CSI [3;10f
+    feed_str("\x1b[3;10fZ");
+    assert(grid.cell(2, 9).ch == 'Z');
+
+    // Ring scroll up when writing past row 23 (O(Cols) physical row recycle)
+    feed_str("\x1b[24;1HBOT");
+    feed_str("\r\nNEW");
+    assert(grid.top_phys_row() == 1);
+    assert(grid.cell(22, 0).ch == 'B');
+    assert(grid.cell(23, 0).ch == 'N');
+    assert(grid.cell(0, 0).ch == 'W');  // former row 1 shifted to row 0
+
+    disp.render_screen(grid, 80 * 24);
+    assert(!grid.cell(23, 0).dirty);
+
+    // Clear screen via Form Feed
+    grid.feed(0x0C);
+    assert(grid.top_phys_row() == 0);
+    assert(grid.cursor_row() == 0);
+    assert(grid.cursor_col() == 0);
+    assert(grid.cell(23, 0).ch == ' ');
+  }
+
+  std::printf("[PASS] RP2040 DirtyJTAG v2 host simulation (IDCODE=0x%08X, Hi-Z idle/unmount & 4KB I2C ring buffer & VT100 grid verified)\n",
               VirtualJtagTap::CPLD_IDCODE);
   return 0;
 }

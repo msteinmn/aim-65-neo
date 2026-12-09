@@ -8,6 +8,7 @@ from .via_6522 import VIA6522
 from .uart_xr68m752 import XR68M752, ConsoleAdapter
 from .sd_card import SDControllerCPLD
 from .teensy_fpu import TeensyFPUDevice, OpenBusDevice, FPU_BASE, FPU_SIZE
+from .ch9350_kbd import CH9350KeyboardDevice
 
 if TYPE_CHECKING:
     from ...memory import MemoryBus
@@ -39,6 +40,10 @@ def setup_neo(
     sd_ctrl = SDControllerCPLD(base=0xA0E0, image_path=sd_image, name="SD_CARD_SPI")
     mem.register_device(sd_ctrl)
     devices["sd"] = sd_ctrl
+
+    kbd = CH9350KeyboardDevice(base=0xA080, size=0x40, name="CH9350_KBD")
+    mem.register_device(kbd)
+    devices["kbd"] = kbd
 
     # 4. Teensy 4.1 NE Math Co-Processor at $A840-$A87F (CPLD T_CS_N / PIN_69)
     if enable_teensy_fpu:

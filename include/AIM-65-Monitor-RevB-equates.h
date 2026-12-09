@@ -220,6 +220,15 @@ SAVXH           .equlab MONRAM+0xD7         ; 1 byte: Saved X Register High Byte
 SAVYH           .equlab MONRAM+0xD8         ; 1 byte: Saved Y Register High Byte (YH) (+0xD9 written as 16-bit high byte)
 HIST            .equlab MONRAM+0xE0         ; 10 bytes (0xE0..0xE9): Single-step trace PC history (5 x 2B)
 IRQV4_FAR       .equlab MONRAM+0xEA         ; 3 bytes (0xEA..0xEC) + pad (0xED): 24-bit Native User IRQ vector
+DISP_EN         .equlab MONRAM+0xEE         ; 1 byte: 1=RP2040 I2C display active, 0=absent
+KBD_MODS        .equlab MONRAM+0xEF         ; 1 byte: active HID modifier mask
+KBD_FLAGS       .equlab MONRAM+0xF0         ; 1 byte: bit0=CapsLock, bits3..1=frame state
+KBD_PKT_LEN     .equlab MONRAM+0xF1         ; 1 byte: expected payload length
+KBD_PKT_IDX     .equlab MONRAM+0xF2         ; 1 byte: current index in frame
+KBD_DEV_KIND    .equlab MONRAM+0xF3         ; 1 byte: State 0/1 device kind byte
+KBD_Q_LEN       .equlab MONRAM+0xF4         ; 1 byte: queued output ASCII/VT100 bytes (0..4)
+KBD_PREV_KEYS   .equlab MONRAM+0xF5         ; 6 bytes (0xF5..0xFA): previous HID key slots
+KBD_ASCII_Q     .equlab MONRAM+0xFB         ; 4 bytes (0xFB..0xFE): pending multi-byte sequence
 
 ;=============================================================================
 ; SECTION 7 - 6522 VIA REGISTERS ($00A800 - $00A80F)
@@ -283,8 +292,17 @@ BAUD_DLM_VAL    .equ 0x00
 ; ============================================================================
 ; SECTION 10 — CONSTANTS FOR SC18IM704 (UART) & DS3231M (RTC)
 ; ============================================================================
-RP2040_ADDR_W   .equ 0x06           ; Example: RP2040 at 0x03 -> Write Address 0x06
-RP2040_ADDR_R   .equ 0x07           ; Read Address 0x07
+RP2040_ADDR_7B  .equ 0x42           ; RP2040 I2C Slave 7-bit address
+RP2040_ADDR_W   .equ 0x84           ; Write Address (0x42 << 1)
+RP2040_ADDR_R   .equ 0x85           ; Read Address  ((0x42 << 1) | 1)
+
+; SC18IM704 Internal Registers & Status
+SC18_REG_BRG0   .equ 0x00
+SC18_REG_BRG1   .equ 0x01
+SC18_REG_I2CCLKL .equ 0x07
+SC18_REG_I2CCLKH .equ 0x08
+SC18_REG_I2CSTAT .equ 0x0A
+SC18_STAT_OK    .equ 0xF0
 DS3231_ADDR_W   .equ 0xD0           ; RTC Slave Address 0x68 -> Write 0xD0
 DS3231_ADDR_R   .equ 0xD1           ; Read 0xD1
 

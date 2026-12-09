@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     elif system_type == "neo":
         print("[INFO] Loading AIM-65 NEO Hardware (VIA 65C22, Dual UART, SD SPI)...", file=sys.stderr)
         hal_devices = setup_neo(mem, sd_image=args.sd_image, enable_teensy_fpu=args.teensy_fpu)
-        cpu.irq_check = lambda: hal_devices["via"].irq_active
+        cpu.irq_check = lambda: bool(hal_devices["via"].irq_active or (hal_devices.get("kbd") is not None and hal_devices["kbd"].irq_active))
 
     riot_kb = hal_devices.get("riot")
     display = hal_devices.get("display")

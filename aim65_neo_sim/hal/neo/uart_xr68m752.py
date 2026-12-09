@@ -213,6 +213,46 @@ class DS3231MDevice(I2CSlaveDevice):
         return out
 
 
+class RP2040DisplayDevice(I2CSlaveDevice):
+    """
+    Simulates the Feather RP2040 I2C-to-SPI Terminal Controller at 7-bit address 0x42.
+    Captures raw ASCII/VT100 bytes written to 0x42 ($84) and returns 16-byte free
+    ring-buffer units on status reads from 0x42 ($85).
+    """
+
+    I2C_ADDR = 0x42
+
+    def __init__(self, ring_capacity: int = 4096) -> None:
+        self.ring_capacity = ring_capacity
+        self.rx_bytes: bytearray = bytearray()
+        self.transactions: list[bytes] = []
+        self.clear_count: int = 0
+
+    def i2c_write(self, data: list[int]) -> None:
+        if not data:
+            return
+        chunk = bytes(b & 0xFF for b in data)
+        self.transactions.append(chunk)
+        for b in chunk:
+            if b == 0x0C:
+                self.clear_count += 1
+            self.rx_bytes.append(b)
+
+    def i2c_read(self, count: int) -> list[int]:
+        used = min(self.ring_capacity, len(self.rx_bytes))
+        free_units = min(0xFF, (self.ring_capacity - used) >> 4)
+        return [free_units] * count
+
+    def text(self, strip_ff: bool = True) -> str:
+        raw = bytes(b for b in self.rx_bytes if not (strip_ff and b == 0x0C))
+        return raw.decode("ascii", errors="replace")
+
+    def reset(self) -> None:
+        self.rx_bytes.clear()
+        self.transactions.clear()
+        self.clear_count = 0
+
+
 class SC18IM704Bridge:
     """
     Simulates an NXP SC18IM704 UART-to-I2C Master Bridge behind UART Channel B.
@@ -566,8 +606,24 @@ class XR68M752(HALDevice):
 
         self.i2c_bridge = SC18IM704Bridge()
         self.rtc = DS3231MDevice()
+        self.display: RP2040DisplayDevice | None = None
         self.i2c_bridge.attach_i2c_device(0x68, self.rtc)  # DS3231M ($D0 write / $D1 read)
         self.chan_b.tx_sink = self.i2c_bridge.on_tx_byte
+
+    def attach_rp2040_display(
+        self, device: RP2040DisplayDevice | None = None
+    ) -> RP2040DisplayDevice:
+        """Attach a simulated RP2040 I2C terminal slave at 0x42."""
+        if device is None:
+            device = RP2040DisplayDevice()
+        self.display = device
+        self.i2c_bridge.attach_i2c_device(RP2040DisplayDevice.I2C_ADDR, device)
+        return device
+
+    def detach_rp2040_display(self) -> None:
+        """Detach the simulated RP2040 I2C terminal slave at 0x42."""
+        self.display = None
+        self.i2c_bridge.detach_i2c_device(RP2040DisplayDevice.I2C_ADDR)
 
     def read(self, addr: int) -> int:
         offset = addr - self.base
@@ -589,6 +645,8 @@ class XR68M752(HALDevice):
         self.chan_a.reset()
         self.chan_b.reset()
         self.i2c_bridge.reset()
+        if self.display is not None:
+            self.display.reset()
 
 
 # Backward-compatibility alias

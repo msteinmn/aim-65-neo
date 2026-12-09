@@ -29,6 +29,13 @@
       "pdf": []
     },
     {
+      "name": "Display",
+      "md": [
+        "RP2040_SPI_Terminal_Display_Spec.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Fortran",
       "md": [
         "Fortran 77 Compliance.md",
@@ -44,6 +51,13 @@
       "md": [
         "Go-Specification.md",
         "Go-User-Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Keyboard",
+      "md": [
+        "CH9350_USB_Keyboard_Spec.md"
       ],
       "pdf": []
     },
