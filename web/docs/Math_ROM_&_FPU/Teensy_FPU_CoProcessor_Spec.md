@@ -89,6 +89,28 @@ Pins **`0`, `2–12`, and `30–32`** (15 pins total: `/T_RDY`, `VPA`, `VDA`, `E
 
 ---
 
+### 2.3 Bus Arbitration FSM (`BUS_REQ_N` / `BUS_ACK_N`) & Mode Boundaries
+
+`AIM65_control_4D` implements a 6-state bus arbitration FSM clocked by the 8 MHz `OSCIN` (125 ns/tick) so the Teensy 4.1 NE can take over the bus as a **bus master** (e.g., for in-system SST39VF040 Flash programming). `BUS_REQ_N` (`PIN_43`, Teensy Pin 11 `PROG_REQ`, active-low) passes through a 2-FF synchronizer (`bus_req_sync_reg`) before entering the FSM.
+
+| State | Duration (`OSCIN`) | `BUS_ACK_N` | `SYS_PH2` / `RESB` / `CPU_BE` | Flash Lines (`ROM_CS`, `OEB`, `WEB`, `FLASH_A16..18`) | Purpose |
+|---|---|---|---|---|---|
+| `PROG_NORMAL` | — | `1` (idle) | Running / `1` / `1` | Normal CPU decode | Standard 65C816 operation (FPU slave & passive bus tracing) |
+| `PROG_SAFE` | 16 ticks (2 µs) | `1` | `0` / `0` / `0` | Driven inactive (`1`, `A16..18 = 0`) | Halts clock, resets CPU, tri-states 65C816 (`CPU_BE = 0`), parks Flash safely |
+| `PROG_TRI` | 16 ticks (2 µs) | `1` | `0` / `0` / `0` | Hi-Z (`1'bz`) | Break-before-make tri-state window before granting bus |
+| `PROG_ACK` | While `BUS_REQ_N == 0` | `0` (granted) | `0` / `0` / `0` | Hi-Z (`1'bz`) | Teensy owns Flash bus (`A0–A15`, `D0–D7`, `FLASH_A16..18`, `/ROM_CS`, `/OEB`, `/WEB`) |
+| `PROG_RELEASE` | 32 ticks (4 µs) | `1` | `0` / `0` / `0` | Hi-Z (`1'bz`) | Release guard window: Teensy must tri-state its drivers within 4 µs of `BUS_ACK_N` rising |
+| `PROG_RST_HOLD` | 63 ticks (~7.9 µs) | `1` | `0` / `0` / `0` | Hi-Z (`1'bz`) | Power-on/reset hold; stays held if `BUS_REQ_N` is low during reset (never asserts `BUS_ACK_N`) |
+
+#### Operational Scope & Safety Rules
+
+* **Bus-Master Operations Only (Not Bus Debugging):** Because `in_reset = rst_btn | (prog_state != PROG_NORMAL)` and `RESB = ~in_reset`, asserting `BUS_REQ_N` **always resets the 65C816** and clears all CPLD configuration registers (`ram_en_e000`, `mon_wp`, `flash_wr_en`, etc.). Do **not** assert `BUS_REQ_N` for passive bus monitoring, tracing, or pause-and-resume debugging—keep `PROG_REQ` high/Hi-Z in both FPU and Bus Tracer modes.
+* **Peripheral Isolation During `prog_active`:** `T_CS_N`, `VIA_CS_N`, `UART_CS`, `IRQ4B_N`, and `NMIB` are forced high (`1'b1`), and the CPLD data bus driver (`D`) is tri-stated (`8'hzz`).
+* **`RAM_CS0` Must Remain Hi-Z on Teensy:** During `prog_active`, `AIM65_control_4D` drives `RAM_CS0..3` **HIGH (`1'b1`)**, not Hi-Z (`1'bz`). Teensy firmware must keep its `RAM_CS0` pin strictly configured as `INPUT` (Hi-Z) to prevent bus contention against the CPLD output pin.
+* **Reset Startup Discipline:** Teensy firmware must keep `PROG_REQ` (`BUS_REQ_N`) high or Hi-Z during power-on and system reset so the CPLD can exit `PROG_RST_HOLD` cleanly (> 10 µs after `/RESB` releases) before requesting bus ownership.
+
+---
+
 ## 3. MMIO Register Map (`$00:A840–$00:A87F`)
 
 All multi-byte registers are **little-endian** to match the 65C816 and the `MATH_REG_*` Direct Page layout (`$00:1020–$00:102B`), enabling fast 16-bit `LDA`/`STA` transfers in native mode.

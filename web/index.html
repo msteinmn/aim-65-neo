@@ -227,6 +227,23 @@ a{color:inherit}
 .handoff-in h2{font-size:clamp(26px,4.4vw,42px);font-weight:800;letter-spacing:-.025em;margin-bottom:14px}
 .handoff-in p{color:var(--dim);max-width:62ch;margin:0 auto 30px;font-size:15.5px}
 
+/* logic analyzer */
+.analyzer{background:linear-gradient(180deg,var(--ink),#070c14 50%,var(--ink))}
+.la-stage{position:relative;border:1px solid var(--line2);border-radius:18px;overflow:hidden;background:#03060a;box-shadow:0 0 80px rgba(76,159,255,.10),0 34px 80px rgba(0,0,0,.72);transition:.25s}
+.la-stage:hover{border-color:rgba(63,251,140,.45);box-shadow:0 0 96px rgba(63,251,140,.14),0 38px 90px rgba(0,0,0,.78)}
+.la-bar{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--ink2);flex-wrap:wrap}
+.la-bar .led{width:8px;height:8px}
+.la-bar>span{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.la-bar .la-hint{margin-left:auto;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--phos)}
+.la-shot{position:relative;padding:18px;background:radial-gradient(85% 75% at 50% 0%,rgba(76,159,255,.12),transparent 65%),#05090f;cursor:zoom-in}
+.la-shot img{width:100%;height:auto;border-radius:10px;margin:0 auto;box-shadow:0 18px 50px rgba(0,0,0,.65)}
+.la-feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:22px}
+.la-feat{border:1px solid var(--line);border-radius:13px;background:linear-gradient(155deg,var(--surface),var(--ink2));padding:18px 20px;transition:.2s}
+.la-feat:hover{border-color:var(--c,var(--phos));transform:translateY(-2px)}
+.la-feat b{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--c,var(--phos));margin-bottom:7px}
+.la-feat h3{font-size:15.5px;font-weight:700;margin-bottom:6px}
+.la-feat p{font-size:13.2px;color:var(--dim);line-height:1.55}
+
 /* footer */
 footer{position:relative;z-index:1;border-top:1px solid var(--line);background:var(--ink2);padding:34px 0}
 .f-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
@@ -274,6 +291,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       <a href="#machine" data-sec="machine">Machine</a>
       <a href="#story" data-sec="story">Story</a>
       <a href="#motivation" data-sec="motivation">Motivation</a>
+      <a href="#analyzer" data-sec="analyzer">Analyzer</a>
       <a href="docs.html" class="keep">Docs</a>
       <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer" class="ext">GitHub ↗</a>
       <a href="technical.html" class="cta">Technical →</a>
@@ -702,6 +720,53 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
     </div>
   </section>
 
+  <!-- LOGIC ANALYZER -->
+  <section class="sec analyzer" id="analyzer">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Real-time bus inspection</div>
+        <h2>The AIM-65 NEO Logic Analyzer</h2>
+        <p>Watch the W65C816S execute cycle by cycle in your browser. Trigger on any label or 24-bit address,
+           inspect hardware control lines alongside live 65C816 disassembly, and interact with the running
+           Monitor or SD-DOS terminal without halting the CPU.</p>
+      </div>
+
+      <figure class="la-stage rv">
+        <div class="la-bar">
+          <span class="led"></span>
+          <span>AIM-65 NEO · Logic Analyzer &amp; 65C816 Bus Decoder</span>
+          <span class="la-hint">CLICK TO ENLARGE ⤢</span>
+        </div>
+        <div class="la-shot" id="laShot" role="button" tabindex="0" aria-label="View AIM-65 NEO Logic Analyzer screenshot full size">
+          <img id="laImg" src="assets/img/AIM-65 NEO Logic Analyzer.jpg" alt="AIM-65 NEO Logic Analyzer showing 65C816 bus waveforms, subroutine flamegraph, symbol-resolved disassembly, and live terminal">
+        </div>
+      </figure>
+
+      <div class="la-feats">
+        <div class="la-feat rv" style="--c:var(--phos)">
+          <b>WAVEFORMS</b>
+          <h3>Cycle-accurate bus view</h3>
+          <p>Tracks SYS_PH2, RWB, E-Flag, /ROM_CS, /RAM_CS, 24-bit addresses, data bytes, and VPA/VDA cycle types.</p>
+        </div>
+        <div class="la-feat rv" style="--c:var(--blue)">
+          <b>DISASSEMBLY</b>
+          <h3>Symbol-resolved 65C816 trace</h3>
+          <p>Automatically resolves Monitor, SD-DOS, Math ROM, and Calypsi symbols with full 8/16-bit M/X tracking.</p>
+        </div>
+        <div class="la-feat rv" style="--c:var(--violet)">
+          <b>TIMELINE</b>
+          <h3>Subroutine flamegraph</h3>
+          <p>Visualizes nested JSR/JSL calls and RTS/RTL returns so you can jump straight to any routine in the capture.</p>
+        </div>
+        <div class="la-feat rv" style="--c:var(--amber)">
+          <b>INTERACTIVE</b>
+          <h3>Live terminal &amp; triggers</h3>
+          <p>Arm opcode, read, or write triggers while typing directly into the AIM-65 NEO terminal — in simulation or via Teensy 4.1.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div class="handoff">
     <div class="wrap">
       <div class="handoff-in rv">
@@ -713,6 +778,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       </div>
     </div>
   </div>
+
 </main>
 
 <footer>
@@ -848,10 +914,18 @@ if("IntersectionObserver" in window){
 
 /* ── lightbox ── */
 var lb=$("lb"),lbX=$("lbX"),last=null;
-function openLb(){
-  if(!photoURL) return;
+function openLb(src,alt){
+  var targetSrc=typeof src==="string"?src:photoURL;
+  if(!targetSrc) return;
+  lbImg.src=targetSrc;
+  lbImg.alt=typeof alt==="string"?alt:"The AIM-65 NEO system, full size";
   last=document.activeElement; lb.hidden=false; document.body.classList.add("lock");
   requestAnimationFrame(function(){lb.classList.add("on");}); lbX.focus();
+}
+var laShot=$("laShot"),laImg=$("laImg");
+if(laShot&&laImg){
+  laShot.addEventListener("click",function(){openLb(laImg.src,laImg.alt);});
+  laShot.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();openLb(laImg.src,laImg.alt);}});
 }
 function closeLb(){
   if(lb.hidden) return;
