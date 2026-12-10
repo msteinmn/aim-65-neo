@@ -27,7 +27,12 @@ int main(int argc, char **argv) {
             len += got;
             if (got < want) break;
         }
+        int overflow = (len == GOZ_FILE_MAX) ? (fgetc(fp) != EOF) : 0;
         fclose(fp);
+        if (overflow) {
+            printf("GO: %s exceeds 64KB limit\n", argv[1]);
+            return 2;
+        }
         if (len < 32) {
             printf("GO: invalid or empty file %s\n", argv[1]);
             return 2;

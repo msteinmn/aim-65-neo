@@ -21,7 +21,7 @@ inPath := flag.Arg(0)
 
 var mod *GozModule
 var err error
-if strings.HasSuffix(inPath, ".goz") {
+if strings.HasSuffix(strings.ToLower(inPath), ".goz") {
 raw, err := os.ReadFile(inPath)
 if err != nil {
 log.Fatal(err)

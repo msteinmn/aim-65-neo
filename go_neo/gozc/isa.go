@@ -91,6 +91,34 @@ OpPrintStr     uint8 = 0x6D // [op][Ra]
 	OpPanic        uint8 = 0x82 // [op][valSlot][0]
 	OpRecover      uint8 = 0x83 // [op][dstSlot][0]
 	OpUnwind       uint8 = 0x84 // [op][0][0]
+	OpYield        uint8 = 0x85 // [op][0][0]
+
+	// Phase 9: Slices, io.EOF, and Standard "os" File I/O
+	OpMakeSlice    uint8 = 0x86 // [op][dst][lenSlot][elemSize]
+	OpSubSlice     uint8 = 0x87 // [op][dst][srcSlot][hiSlot]
+	OpSubSliceLo   uint8 = 0x88 // [op][dst][srcSlot][loSlot]
+	OpLoadEOF      uint8 = 0x89 // [op][dst]
+
+	OpOsReadFile   uint8 = 0x90 // [op][dst][pathSlot][0]
+	OpOsWriteFile  uint8 = 0x91 // [op][dst][pathSlot][dataSlot]
+	OpOsOpenFile   uint8 = 0x92 // [op][dst][pathSlot][flagSlot]
+	OpOsFileRead   uint8 = 0x93 // [op][dst][fdSlot][bufSlot]
+	OpOsFileWrite  uint8 = 0x94 // [op][dst][fdSlot][bufOrStrSlot]
+	OpOsFileClose  uint8 = 0x95 // [op][dst][fdSlot][0]
+	OpOsRemove     uint8 = 0x96 // [op][dst][pathSlot][0]
+	OpOsRename     uint8 = 0x97 // [op][dst][oldSlot][newSlot]
+	OpOsMkdir      uint8 = 0x98 // [op][dst][pathSlot][0]
+	OpOsChdir      uint8 = 0x99 // [op][dst][pathSlot][0]
+	OpOsGetwd      uint8 = 0x9A // [op][dst]
+)
+
+// Portable Go-NEO os.OpenFile flag bits (host-independent)
+const (
+	NeoFlagWronly uint32 = 0x01
+	NeoFlagRdwr   uint32 = 0x02
+	NeoFlagCreate uint32 = 0x04
+	NeoFlagTrunc  uint32 = 0x08
+	NeoFlagAppend uint32 = 0x10
 )
 
 const (
@@ -130,6 +158,10 @@ cpool.Write(c.Payload)
 }
 
 const headerSize = 32
+totalSize := headerSize + cpool.Len() + len(m.Funcs)*16 + len(m.Bytecode)
+if totalSize > 65535 {
+	return nil, fmt.Errorf("GOZ module size %d bytes exceeds 65535-byte Bank 1 limit", totalSize)
+}
 constPoolOff := uint16(headerSize)
 constPoolSize := uint16(cpool.Len())
 funcTableOff := constPoolOff + constPoolSize

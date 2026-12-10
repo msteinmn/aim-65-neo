@@ -140,3 +140,65 @@ def test_go_pgz_via_sddos(aim65, sd_integrity_guard) -> None:
 
     aim65.send("\x1b")
     aim65.expect("<", max_steps=5_000_000)
+
+
+def test_go_os_file_io_3way_and_sddos(aim65, sd_integrity_guard, tmp_path) -> None:
+    """3-way test of standard Go 'os' file I/O: go run vs. gozc -run vs. 65C816 SD-DOS."""
+    pgz_path = REPO_ROOT / "build" / "cmd" / "GO.PGZ"
+    go_src = GO_NEO / "tests" / "phase9" / "01_os_file_io.go"
+    if not pgz_path.is_file() or not GOZC_BIN.is_file():
+        pytest.skip("GO.PGZ not built; run 'make go-vm os-sd'")
+
+    goz_path = tmp_path / "FILEIO.GOZ"
+    _run_cmd([str(GOZC_BIN), "-o", str(goz_path), str(go_src)])
+
+    # 1. Ground truth: real 'go run' in an isolated temp directory
+    dir_go = tmp_path / "run_go"
+    dir_go.mkdir()
+    p_go = subprocess.run(["go", "run", str(go_src)], cwd=str(dir_go), capture_output=True, text=True)
+    assert p_go.returncode == 0, f"go run failed:\n{p_go.stdout}\n{p_go.stderr}"
+    expected = (p_go.stdout + p_go.stderr).strip()
+
+    # 2. Go Reference VM ('gozc -run') in an isolated temp directory
+    dir_ref = tmp_path / "run_ref"
+    dir_ref.mkdir()
+    p_ref = subprocess.run([str(GOZC_BIN), "-run", str(goz_path)], cwd=str(dir_ref), capture_output=True, text=True)
+    assert p_ref.returncode == 0, f"gozc -run failed:\n{p_ref.stdout}\n{p_ref.stderr}"
+    ref_out = (p_ref.stdout + p_ref.stderr).strip()
+    assert ref_out == expected, f"Ref VM mismatch:\nexpected:\n{expected}\ngot:\n{ref_out}"
+
+    # 3. 65C816 AIM-65 NEO SD-DOS execution
+    aim65.boot()
+    for fname, payload in (("GO.PGZ", pgz_path.read_bytes()), ("FILEIO.GOZ", goz_path.read_bytes())):
+        aim65.write_mem(0x010000, payload)
+        end_addr = 0x010000 + len(payload) - 1
+        aim65.send("D")
+        aim65.expect("FROM=", max_steps=5_000_000)
+        aim65.send("01:0000\r")
+        aim65.expect("TO=", max_steps=5_000_000)
+        aim65.send(f"{end_addr >> 16:02X}:{end_addr & 0xFFFF:04X}\r")
+        aim65.expect("F=", max_steps=5_000_000)
+        aim65.send(fname + "\r")
+        aim65.expect("<", max_steps=10_000_000)
+
+    aim65.send(">")
+    aim65.expect("SD> ", max_steps=5_000_000)
+
+    aim65.send("GO FILEIO.GOZ\r")
+    out_neo = aim65.expect("SD> ", max_steps=60_000_000)
+    norm_neo = out_neo.replace("\r\n", "\n").replace("\r", "\n")
+    for line in expected.splitlines():
+        assert line in norm_neo, f"Missing {line!r} in 65C816 output:\n{norm_neo}"
+
+    aim65.send("\x1b")
+    aim65.expect("<", max_steps=5_000_000)
+
+    # 4. Compile-time diagnostic for unsupported os.O_RDWR
+    bad_src = tmp_path / "bad_rdwr.go"
+    bad_src.write_text(
+        'package main\nimport "os"\nfunc main() { _, _ = os.OpenFile("X.TXT", os.O_RDWR|os.O_CREATE, 0644) }\n',
+        encoding="utf-8",
+    )
+    p_bad = subprocess.run([str(GOZC_BIN), "-o", str(tmp_path / "bad.goz"), str(bad_src)], capture_output=True, text=True)
+    assert p_bad.returncode != 0
+    assert "O_RDWR" in (p_bad.stdout + p_bad.stderr)

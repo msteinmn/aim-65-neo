@@ -1099,3 +1099,22 @@ optab:
               .word   .word0 op_sched_3b ; 0x82 OP_PANIC
               .word   .word0 op_sched_3b ; 0x83 OP_RECOVER
               .word   .word0 op_sched_3b ; 0x84 OP_UNWIND
+              .word   .word0 op_halt     ; 0x85 OP_YIELD
+              .word   .word0 op_slow_4b  ; 0x86 OP_MAKE_SLICE
+              .word   .word0 op_slow_4b  ; 0x87 OP_SUBSLICE
+              .word   .word0 op_slow_4b  ; 0x88 OP_SUBSLICE_LO
+              .word   .word0 op_slow_2b  ; 0x89 OP_LOAD_EOF
+              .word   .word0 op_halt, .word0 op_halt ; 0x8A..0x8B
+              .word   .word0 op_halt, .word0 op_halt, .word0 op_halt, .word0 op_halt ; 0x8C..0x8F
+
+              .word   .word0 op_slow_4b  ; 0x90 OP_OS_READ_FILE
+              .word   .word0 op_slow_4b  ; 0x91 OP_OS_WRITE_FILE
+              .word   .word0 op_slow_4b  ; 0x92 OP_OS_OPEN_FILE
+              .word   .word0 op_slow_4b  ; 0x93 OP_OS_FILE_READ
+              .word   .word0 op_slow_4b  ; 0x94 OP_OS_FILE_WRITE
+              .word   .word0 op_slow_4b  ; 0x95 OP_OS_FILE_CLOSE
+              .word   .word0 op_slow_4b  ; 0x96 OP_OS_REMOVE
+              .word   .word0 op_slow_4b  ; 0x97 OP_OS_RENAME
+              .word   .word0 op_slow_4b  ; 0x98 OP_OS_MKDIR
+              .word   .word0 op_slow_4b  ; 0x99 OP_OS_CHDIR
+              .word   .word0 op_slow_2b  ; 0x9A OP_OS_GETWD

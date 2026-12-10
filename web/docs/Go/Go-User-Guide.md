@@ -41,7 +41,8 @@ func main() {
 The `gozc` compiler and 65C816 VM support a practical subset of Go:
 * **Types & Control Flow:** `int` (32-bit signed), `float32`, `bool`, `string`, `byte`, arrays, slices, structs, pointers, `if`/`else`, `for`, `switch`, recursion, multiple return values.
 * **Concurrency:** `go` goroutines (up to **8 concurrent goroutines**), buffered and unbuffered `chan` channels (up to **16 channels**), hardware VIA Timer 1 preemption (8.2 ms quantum).
-* **Advanced Features:** `map` (up to **32 active maps**), closures, interfaces & type assertions, `defer`, `panic`, `recover`, and BiBOP mark-and-sweep garbage collection (256 KB heap in Banks `$08-$0B`).
+* **Advanced Features:** `map` (up to **32 active maps**), closures, interfaces & type assertions, `defer`, `panic`, `recover`, `make([]T, n)` / sub-slicing (`buf[:n]`), and BiBOP mark-and-sweep garbage collection (256 KB heap in Banks `$08-$0B`, max single allocation **4,096 bytes**).
+* **Standard File I/O (`"os"`, `"io"`):** `os.ReadFile`, `os.WriteFile`, `os.Open`, `os.Create`, `os.OpenFile` (including `os.O_APPEND`), `f.Read`, `f.Write`, `f.WriteString`, `f.Close` (including `defer f.Close()`), `io.EOF`, `err.Error()`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.Chdir`, and `os.Getwd` (up to **4 open files** simultaneously).
 * **Built-in Output:** Use `print(...)` and `println(...)` (standard `fmt` is not required).
 * **Limits:** Max `.GOZ` size **64 KB** (streamed directly into Bank `$01`), **60 local slots/frame**, **128 functions**, **256 constants**, **128 call frames**, **32 active defers**.
 
@@ -59,6 +60,50 @@ You can verify your program against both standard Go and the host C VM before mo
 go run hello.go
 ./go_neo/build/phase2/goz_vm_host HELLO.GOZ
 ```
+
+---
+
+### 2.5 Standard `"os"` File I/O on SD-DOS
+Standard Go `"os"` file I/O compiles directly to SD-DOS calls and runs identically with `go run` on macOS and `/BIN/GO.PGZ` on the AIM-65 NEO:
+
+```go
+package main
+
+import (
+    "io"
+    "os"
+)
+
+func main() {
+    _ = os.WriteFile("LOG.TXT", []byte("BOOT\n"), 0644)
+
+    f, err := os.OpenFile("LOG.TXT", os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+    if err == nil {
+        _, _ = f.WriteString("OK\n")
+        f.Close()
+    }
+
+    r, err := os.Open("LOG.TXT")
+    if err != nil {
+        println(err.Error())
+        return
+    }
+    defer r.Close()
+
+    buf := make([]byte, 32)
+    for {
+        n, err := r.Read(buf)
+        if n > 0 {
+            println(string(buf[:n]))
+        }
+        if err == io.EOF {
+            break
+        }
+    }
+}
+```
+
+* **SD-DOS Notes:** Use **8.3 uppercase filenames** (e.g., `DATA.TXT`, `SUBD/LOG.TXT`). `os.ReadFile` supports files up to **4,096 bytes**; for larger files, stream in chunks with `os.Open` + `f.Read`. `os.O_RDWR` is not supported on FAT16 SD-DOS (use `os.O_RDONLY` or `os.O_WRONLY` with optional `os.O_CREATE|os.O_TRUNC|os.O_APPEND`).
 
 ---
 

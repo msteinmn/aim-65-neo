@@ -5,6 +5,7 @@ import (
 "fmt"
 "io"
 "math"
+"os"
 )
 
 type deferRec struct {
@@ -82,6 +83,55 @@ sz = (sz + 3) &^ 3
 ptr := heapBase + uint32(len(heap))
 heap = append(heap, make([]byte, sz)...)
 return ptr
+}
+
+var osFiles [4]*os.File
+defer func() {
+	for i := range osFiles {
+		if osFiles[i] != nil {
+			_ = osFiles[i].Close()
+			osFiles[i] = nil
+		}
+	}
+}()
+var eofErrHandle uint32
+
+makeStrObj := func(s string) uint32 {
+	dp := heapAlloc(len(s))
+	copy(heap[dp-heapBase:], s)
+	hdr := heapAlloc(12)
+	off := hdr - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], dp)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], uint32(len(s)))
+	binary.LittleEndian.PutUint32(heap[off+8:off+12], uint32(len(s)))
+	return hdr
+}
+makeErrObj := func(msg string) uint32 {
+	sh := makeStrObj(msg)
+	ih := heapAlloc(8)
+	off := ih - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], 0xFFFE)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], sh)
+	return ih
+}
+getEOF := func() uint32 {
+	if eofErrHandle == 0 {
+		eofErrHandle = makeErrObj("EOF")
+	}
+	return eofErrHandle
+}
+readStrObj := func(h uint32) string {
+	hdr := h - heapBase
+	dp := binary.LittleEndian.Uint32(heap[hdr:hdr+4]) - heapBase
+	ln := binary.LittleEndian.Uint32(heap[hdr+4 : hdr+8])
+	return string(heap[dp : dp+ln])
+}
+makeTuple := func(a, b uint32) uint32 {
+	tup := heapAlloc(8)
+	off := tup - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], a)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], b)
+	return tup
 }
 
 getU32 := func(f *frame, s uint8) uint32 { return binary.LittleEndian.Uint32(f.slots[s : s+4]) }
@@ -536,6 +586,13 @@ mnameID := binary.LittleEndian.Uint16(code[ip+3 : ip+5])
 argc := int(code[ip+5])
 tid := binary.LittleEndian.Uint32(heap[ifPtr : ifPtr+4])
 recvVal := binary.LittleEndian.Uint32(heap[ifPtr+4 : ifPtr+8])
+if tid == 0xFFFE && m.ConstString(mnameID) == "Error" {
+	if dst != 0 {
+		setU32(f, dst, recvVal)
+	}
+	g.ip = ip + uint16(6+argc)
+	continue
+}
 td := m.Consts[tid].Payload
 mcnt := int(binary.LittleEndian.Uint16(td[0:2]))
 fid := uint16(0xFFFF)
@@ -695,6 +752,166 @@ return fmt.Errorf("unrecovered panic: %d", g.panicVal)
 g.stack = g.stack[:len(g.stack)-1]
 g.ip = uint16(len(code) - 3)
 }
+// Phase 9: Slices, io.EOF, and Standard "os" File I/O
+case OpMakeSlice:
+	ln := int(getI32(f, code[ip+2]))
+	elemSz := int(code[ip+3])
+	if ln < 0 { ln = 0 }
+	dp := heapAlloc(ln * elemSz)
+	hdr := heapAlloc(12)
+	off := hdr - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], dp)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], uint32(ln))
+	binary.LittleEndian.PutUint32(heap[off+8:off+12], uint32(ln))
+	setU32(f, code[ip+1], hdr)
+	g.ip = ip + 4
+case OpSubSlice:
+	srcHdr := getU32(f, code[ip+2]) - heapBase
+	dp := binary.LittleEndian.Uint32(heap[srcHdr : srcHdr+4])
+	capVal := binary.LittleEndian.Uint32(heap[srcHdr+8 : srcHdr+12])
+	hi := uint32(getI32(f, code[ip+3]))
+	hdr := heapAlloc(12)
+	off := hdr - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], dp)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], hi)
+	binary.LittleEndian.PutUint32(heap[off+8:off+12], capVal)
+	setU32(f, code[ip+1], hdr)
+	g.ip = ip + 4
+case OpSubSliceLo:
+	srcHdr := getU32(f, code[ip+2]) - heapBase
+	dp := binary.LittleEndian.Uint32(heap[srcHdr : srcHdr+4])
+	ln := binary.LittleEndian.Uint32(heap[srcHdr+4 : srcHdr+8])
+	capVal := binary.LittleEndian.Uint32(heap[srcHdr+8 : srcHdr+12])
+	lo := uint32(getI32(f, code[ip+3]))
+	hdr := heapAlloc(12)
+	off := hdr - heapBase
+	binary.LittleEndian.PutUint32(heap[off:off+4], dp+lo)
+	binary.LittleEndian.PutUint32(heap[off+4:off+8], ln-lo)
+	binary.LittleEndian.PutUint32(heap[off+8:off+12], capVal-lo)
+	setU32(f, code[ip+1], hdr)
+	g.ip = ip + 4
+case OpLoadEOF:
+	setU32(f, code[ip+1], getEOF())
+	g.ip = ip + 2
+case OpOsReadFile:
+	path := readStrObj(getU32(f, code[ip+2]))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj(err.Error())))
+	} else if len(data) > 4096 {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj("file exceeds 4096-byte ReadFile limit")))
+	} else {
+		setU32(f, code[ip+1], makeTuple(makeStrObj(string(data)), 0))
+	}
+	g.ip = ip + 4
+case OpOsWriteFile:
+	path := readStrObj(getU32(f, code[ip+2]))
+	data := []byte(readStrObj(getU32(f, code[ip+3])))
+	err := os.WriteFile(path, data, 0644)
+	if code[ip+1] != 0 {
+		if err != nil { setU32(f, code[ip+1], makeErrObj(err.Error())) } else { setU32(f, code[ip+1], 0) }
+	}
+	g.ip = ip + 4
+case OpOsOpenFile:
+	path := readStrObj(getU32(f, code[ip+2]))
+	nf := getU32(f, code[ip+3])
+	var hflag int
+	if (nf & NeoFlagWronly) != 0 { hflag |= os.O_WRONLY } else { hflag |= os.O_RDONLY }
+	if (nf & NeoFlagCreate) != 0 { hflag |= os.O_CREATE }
+	if (nf & NeoFlagTrunc)  != 0 { hflag |= os.O_TRUNC }
+	if (nf & NeoFlagAppend) != 0 { hflag |= os.O_APPEND }
+	slot := -1
+	for i := range osFiles {
+		if osFiles[i] == nil { slot = i; break }
+	}
+	if slot < 0 {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj("too many open files")))
+	} else {
+		fp, err := os.OpenFile(path, hflag, 0644)
+		if err != nil {
+			setU32(f, code[ip+1], makeTuple(0, makeErrObj(err.Error())))
+		} else {
+			osFiles[slot] = fp
+			setU32(f, code[ip+1], makeTuple(uint32(slot+1), 0))
+		}
+	}
+	g.ip = ip + 4
+case OpOsFileRead:
+	fd := int(getU32(f, code[ip+2])) - 1
+	bufHdr := getU32(f, code[ip+3]) - heapBase
+	dp := binary.LittleEndian.Uint32(heap[bufHdr : bufHdr+4]) - heapBase
+	ln := binary.LittleEndian.Uint32(heap[bufHdr+4 : bufHdr+8])
+	if fd < 0 || fd >= len(osFiles) || osFiles[fd] == nil {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj("invalid file descriptor")))
+	} else {
+		n, err := osFiles[fd].Read(heap[dp : dp+ln])
+		var eh uint32
+		if err == io.EOF {
+			eh = getEOF()
+		} else if err != nil {
+			eh = makeErrObj(err.Error())
+		}
+		setU32(f, code[ip+1], makeTuple(uint32(n), eh))
+	}
+	g.ip = ip + 4
+case OpOsFileWrite:
+	fd := int(getU32(f, code[ip+2])) - 1
+	data := []byte(readStrObj(getU32(f, code[ip+3])))
+	if fd < 0 || fd >= len(osFiles) || osFiles[fd] == nil {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj("invalid file descriptor")))
+	} else {
+		n, err := osFiles[fd].Write(data)
+		var eh uint32
+		if err != nil { eh = makeErrObj(err.Error()) }
+		if code[ip+1] != 0 {
+			setU32(f, code[ip+1], makeTuple(uint32(n), eh))
+		}
+	}
+	g.ip = ip + 4
+case OpOsFileClose:
+	fd := int(getU32(f, code[ip+2])) - 1
+	var eh uint32
+	if fd < 0 || fd >= len(osFiles) || osFiles[fd] == nil {
+		eh = makeErrObj("invalid file descriptor")
+	} else {
+		err := osFiles[fd].Close()
+		osFiles[fd] = nil
+		if err != nil { eh = makeErrObj(err.Error()) }
+	}
+	if code[ip+1] != 0 { setU32(f, code[ip+1], eh) }
+	g.ip = ip + 4
+case OpOsRemove:
+	err := os.Remove(readStrObj(getU32(f, code[ip+2])))
+	if code[ip+1] != 0 {
+		if err != nil { setU32(f, code[ip+1], makeErrObj(err.Error())) } else { setU32(f, code[ip+1], 0) }
+	}
+	g.ip = ip + 4
+case OpOsRename:
+	err := os.Rename(readStrObj(getU32(f, code[ip+2])), readStrObj(getU32(f, code[ip+3])))
+	if code[ip+1] != 0 {
+		if err != nil { setU32(f, code[ip+1], makeErrObj(err.Error())) } else { setU32(f, code[ip+1], 0) }
+	}
+	g.ip = ip + 4
+case OpOsMkdir:
+	err := os.Mkdir(readStrObj(getU32(f, code[ip+2])), 0755)
+	if code[ip+1] != 0 {
+		if err != nil { setU32(f, code[ip+1], makeErrObj(err.Error())) } else { setU32(f, code[ip+1], 0) }
+	}
+	g.ip = ip + 4
+case OpOsChdir:
+	err := os.Chdir(readStrObj(getU32(f, code[ip+2])))
+	if code[ip+1] != 0 {
+		if err != nil { setU32(f, code[ip+1], makeErrObj(err.Error())) } else { setU32(f, code[ip+1], 0) }
+	}
+	g.ip = ip + 4
+case OpOsGetwd:
+	wd, err := os.Getwd()
+	if err != nil {
+		setU32(f, code[ip+1], makeTuple(0, makeErrObj(err.Error())))
+	} else {
+		setU32(f, code[ip+1], makeTuple(makeStrObj(wd), 0))
+	}
+	g.ip = ip + 2
 default:
 return fmt.Errorf("unknown opcode 0x%02X at $%04X", op, ip)
 }

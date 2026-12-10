@@ -8,6 +8,7 @@ import (
 "go/token"
 "go/types"
 "math"
+"os"
 "sort"
 
 "golang.org/x/tools/go/packages"
@@ -16,19 +17,20 @@ import (
 )
 
 type compiler struct {
-	prog      *ssa.Program
-	typeIDs   map[string]uint16
-mod       *GozModule
-funcIDs   map[*ssa.Function]uint16
-strConsts map[string]uint16
-i32Consts map[int32]uint16
-f32Consts map[uint32]uint16
+	prog          *ssa.Program
+	typeIDs       map[string]uint16
+	mod           *GozModule
+	funcIDs       map[*ssa.Function]uint16
+	strConsts     map[string]uint16
+	i32Consts     map[int32]uint16
+	f32Consts     map[uint32]uint16
+	deferCloseFID int32
 }
 
 func CompileFile(path string) (*GozModule, error) {
 cfg := &packages.Config{
 Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
-packages.NeedTypes | packages.NeedTypesInfo | packages.NeedDeps,
+packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps,
 }
 pkgs, err := packages.Load(cfg, path)
 if err != nil {
@@ -39,8 +41,8 @@ return nil, fmt.Errorf("type-check errors in %s", path)
 }
 
 prog, ssaPkgs := ssautil.AllPackages(pkgs, ssa.SanityCheckFunctions)
-prog.Build()
 mainPkg := ssaPkgs[0]
+mainPkg.Build()
 
 c := &compiler{
 		prog:      prog,
@@ -49,7 +51,8 @@ mod:       &GozModule{},
 funcIDs:   make(map[*ssa.Function]uint16),
 strConsts: make(map[string]uint16),
 i32Consts: make(map[int32]uint16),
-f32Consts: make(map[uint32]uint16),
+f32Consts:     make(map[uint32]uint16),
+	deferCloseFID: -1,
 }
 
 seen := make(map[*ssa.Function]bool)
@@ -102,6 +105,12 @@ seen := make(map[*ssa.Function]bool)
 if err := c.compileFunc(i, fn); err != nil {
 return nil, err
 }
+}
+if c.deferCloseFID >= 0 {
+	c.mod.Funcs[c.deferCloseFID].CodeOffset = uint16(len(c.mod.Bytecode))
+	c.mod.Funcs[c.deferCloseFID].FrameBytes = 4
+	c.mod.Funcs[c.deferCloseFID].PtrMask = 0
+	c.mod.Bytecode = append(c.mod.Bytecode, OpOsFileClose, 0, 0x10, 0, OpRet, 0)
 }
 c.mod.Bytecode = append(c.mod.Bytecode, OpUnwind, 0, 0)
 return c.mod, nil
@@ -214,7 +223,7 @@ return ok && isByteType(sl.Elem())
 
 func isPointerLike(t types.Type) bool {
 switch u := t.Underlying().(type) {
-case *types.Pointer, *types.Slice, *types.Map, *types.Chan, *types.Signature, *types.Interface, *types.Struct:
+case *types.Pointer, *types.Slice, *types.Map, *types.Chan, *types.Signature, *types.Interface, *types.Struct, *types.Tuple:
 return true
 case *types.Basic:
 return u.Kind() == types.String
@@ -402,6 +411,16 @@ if fnVal, ok := v.(*ssa.Function); ok {
 			emit(0)
 			return s, nil
 		}
+		if g, ok := v.(*ssa.Global); ok {
+			if g.Pkg != nil && g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
+				s, err := getConstScratch(true)
+				if err != nil {
+					return 0, err
+				}
+				emit(OpLoadEOF, s)
+				return s, nil
+			}
+		}
 		return 0, fmt.Errorf("unresolved SSA value %T (%s)", v, v.String())
 }
 
@@ -510,14 +529,61 @@ emit(OpIndexAddr1, dst, baseSlot, idxSlot)
 emit(OpIndexAddr4, dst, baseSlot, idxSlot)
 }
 
+case *ssa.MakeSlice:
+dst := slots[ins]
+lenSlot, err := resolveVal(ins.Len)
+if err != nil {
+return err
+}
+sl := ins.Type().Underlying().(*types.Slice)
+elemSz := uint8(sizeOfType(sl.Elem()))
+emit(OpMakeSlice, dst, lenSlot, elemSz)
+
 case *ssa.Slice:
 dst := slots[ins]
 base, err := resolveVal(ins.X)
 if err != nil {
 return err
 }
-arr := ins.X.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+if ptr, ok := ins.X.Type().Underlying().(*types.Pointer); ok {
+arr := ptr.Elem().Underlying().(*types.Array)
 emit(OpSliceFromArr, dst, base, uint8(arr.Len()))
+} else {
+curSlot := base
+if ins.Low != nil {
+loSlot, err := resolveVal(ins.Low)
+if err != nil {
+return err
+}
+tmp, err := getConstScratch(true)
+if err != nil {
+return err
+}
+emit(OpSubSliceLo, tmp, curSlot, loSlot)
+curSlot = tmp
+}
+if ins.High != nil {
+hiSlot, err := resolveVal(ins.High)
+if err != nil {
+return err
+}
+if ins.Low != nil {
+loSlot, err := resolveVal(ins.Low)
+if err != nil {
+return err
+}
+diffSlot, err := getConstScratch(false)
+if err != nil {
+return err
+}
+emit(OpSubI32, diffSlot, hiSlot, loSlot)
+hiSlot = diffSlot
+}
+emit(OpSubSlice, dst, curSlot, hiSlot)
+} else if curSlot != dst {
+emit(OpMov32, dst, curSlot)
+}
+}
 
 case *ssa.Store:
 addr, err := resolveVal(ins.Addr)
@@ -680,6 +746,17 @@ sz := sizeOfType(ins.Val.Type())
 				}
 				if callee, ok := ins.Call.Value.(*ssa.Function); ok && len(callee.FreeVars) == 0 {
 					fid, exists := c.funcIDs[callee]
+					if !exists && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "os" && callee.Name() == "Close" {
+						if c.deferCloseFID < 0 {
+							c.deferCloseFID = int32(len(c.mod.Funcs))
+							c.mod.Funcs = append(c.mod.Funcs, FuncEntry{
+								ParamCount:  1,
+								NameConstID: c.addStringConst("__os_file_close_defer"),
+							})
+						}
+						fid = uint16(c.deferCloseFID)
+						exists = true
+					}
 					if !exists {
 						return fmt.Errorf("unknown defer callee %s", callee.Name())
 					}
@@ -752,6 +829,10 @@ emit(OpNegF32, dst, x)
 emit(OpNegI32, dst, x)
 }
 case token.MUL:
+					if g, ok := ins.X.(*ssa.Global); ok && g.Pkg != nil && g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
+						emit(OpLoadEOF, dst)
+						continue
+					}
 					if !isScalarValue(ins.Type()) {
 						sz := sizeOfType(ins.Type())
 						emit(OpAlloc, dst)
@@ -909,6 +990,75 @@ argSlots := make([]uint8, len(ins.Call.Args))
 					dst = slots[ins]
 				}
 				if callee, ok := ins.Call.Value.(*ssa.Function); ok && len(callee.FreeVars) == 0 {
+					if callee.Pkg != nil && callee.Pkg.Pkg.Path() == "os" {
+						switch callee.Name() {
+						case "ReadFile":
+							emit(OpOsReadFile, dst, argSlots[0], 0)
+							continue
+						case "WriteFile":
+							emit(OpOsWriteFile, dst, argSlots[0], argSlots[1])
+							continue
+						case "Open":
+							flagSlot, err := getConstScratch(false)
+							if err != nil { return err }
+							emit(OpLoadI16, flagSlot, 0, 0)
+							emit(OpOsOpenFile, dst, argSlots[0], flagSlot)
+							continue
+						case "Create":
+							flagSlot, err := getConstScratch(false)
+							if err != nil { return err }
+							fl := uint16(NeoFlagWronly | NeoFlagCreate | NeoFlagTrunc)
+							emit(OpLoadI16, flagSlot, byte(fl), byte(fl>>8))
+							emit(OpOsOpenFile, dst, argSlots[0], flagSlot)
+							continue
+						case "OpenFile":
+							flagArg := ins.Call.Args[1]
+							k, isConst := flagArg.(*ssa.Const)
+							if !isConst {
+								return fmt.Errorf("os.OpenFile flag must be a compile-time constant expression")
+							}
+							hostFlags, _ := constant.Int64Val(k.Value)
+							var neoFlags uint32
+							if (int(hostFlags) & os.O_RDWR) == os.O_RDWR && os.O_RDWR != 0 {
+								return fmt.Errorf("os.OpenFile: os.O_RDWR is not supported on SD-DOS; use O_RDONLY or O_WRONLY")
+							}
+							if (int(hostFlags) & os.O_WRONLY) != 0 { neoFlags |= NeoFlagWronly }
+							if (int(hostFlags) & os.O_CREATE) != 0 { neoFlags |= NeoFlagCreate }
+							if (int(hostFlags) & os.O_TRUNC)  != 0 { neoFlags |= NeoFlagTrunc }
+							if (int(hostFlags) & os.O_APPEND) != 0 { neoFlags |= NeoFlagAppend }
+							flagSlot, err := getConstScratch(false)
+							if err != nil { return err }
+							emit(OpLoadI16, flagSlot, byte(neoFlags), byte(neoFlags>>8))
+							emit(OpOsOpenFile, dst, argSlots[0], flagSlot)
+							continue
+						case "Read":
+							emit(OpOsFileRead, dst, argSlots[0], argSlots[1])
+							continue
+						case "Write", "WriteString":
+							emit(OpOsFileWrite, dst, argSlots[0], argSlots[1])
+							continue
+						case "Close":
+							emit(OpOsFileClose, dst, argSlots[0], 0)
+							continue
+						case "Remove":
+							emit(OpOsRemove, dst, argSlots[0], 0)
+							continue
+						case "Rename":
+							emit(OpOsRename, dst, argSlots[0], argSlots[1])
+							continue
+						case "Mkdir":
+							emit(OpOsMkdir, dst, argSlots[0], 0)
+							continue
+						case "Chdir":
+							emit(OpOsChdir, dst, argSlots[0], 0)
+							continue
+						case "Getwd":
+							emit(OpOsGetwd, dst)
+							continue
+						default:
+							return fmt.Errorf("unsupported os.%s on AIM-65 NEO SD-DOS", callee.Name())
+						}
+					}
 					fid, exists := c.funcIDs[callee]
 					if !exists {
 						return fmt.Errorf("unknown callee %s", callee.Name())

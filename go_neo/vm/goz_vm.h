@@ -96,8 +96,30 @@ enum {
     OP_PANIC          = 0x82,
     OP_RECOVER        = 0x83,
     OP_UNWIND         = 0x84,
-    OP_YIELD          = 0x85
+    OP_YIELD          = 0x85,
+    OP_MAKE_SLICE     = 0x86,
+    OP_SUBSLICE       = 0x87,
+    OP_SUBSLICE_LO    = 0x88,
+    OP_LOAD_EOF       = 0x89,
+    OP_OS_READ_FILE   = 0x90,
+    OP_OS_WRITE_FILE  = 0x91,
+    OP_OS_OPEN_FILE   = 0x92,
+    OP_OS_FILE_READ   = 0x93,
+    OP_OS_FILE_WRITE  = 0x94,
+    OP_OS_FILE_CLOSE  = 0x95,
+    OP_OS_REMOVE      = 0x96,
+    OP_OS_RENAME      = 0x97,
+    OP_OS_MKDIR       = 0x98,
+    OP_OS_CHDIR       = 0x99,
+    OP_OS_GETWD       = 0x9A
 };
+
+#define GOZ_MAX_FILES     4
+#define NEO_FLAG_WRONLY   0x01U
+#define NEO_FLAG_RDWR     0x02U
+#define NEO_FLAG_CREATE   0x04U
+#define NEO_FLAG_TRUNC    0x08U
+#define NEO_FLAG_APPEND   0x10U
 
 typedef struct {
     uint16_t slot_size; /* 0 = free page, else 16, 32, 64, 128, 256, 512 */
@@ -175,6 +197,8 @@ typedef struct goz_vm_s {
     uint8_t        chan_count;
     goz_defer_t    defers[GOZ_MAX_DEFERS];
     uint8_t        defer_top;
+    void          *files[GOZ_MAX_FILES];
+    uint32_t       eof_err_handle;
     uint8_t        trace;
 } goz_vm_t;
 

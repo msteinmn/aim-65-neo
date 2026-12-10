@@ -348,6 +348,7 @@ All eight phases of the Go-on-65C816 blueprint are **complete and verified** via
 | **Phase 6** | SD-DOS Integration | Native `/BIN/GO.PGZ` (40,991 bytes) packaged in `build/os_sd.img`; `SD> GO <file.goz>` | Passed (`test_go_pgz_via_sddos`) |
 | **Phase 7** | Extended Go Features | Open-addressing hash maps (`maps.c`), heap closures, interface type descriptors + method dispatch, `defer`/`panic`/`recover` | Passed (`09_maps`-`12_defer_panic`) |
 | **Phase 8** | Hardening & Documentation | Expanded to **57 automated tests** (56 3-way differential + 1 SD-DOS end-to-end), ISA & benchmark documentation | **57/57 Passed (0 regressions)** |
+| **Phase 9** | Standard `"os"` File I/O & Slices | Standard Go `"os"` intrinsics (`ReadFile`, `WriteFile`, `Open`, `Create`, `OpenFile` + `O_APPEND`, `Read`/`Write`/`WriteString`/`Close`, `defer f.Close()`, `Remove`, `Rename`, `Mkdir`, `Chdir`, `Getwd`), `io.EOF`, `err.Error()`, `make([]T, n)`, sub-slicing, 4 KB BiBOP slots, 64 KB `.GOZ` bounds checks | **59/59 Passed (3-way + SD-DOS)** |
 
 ---
 
@@ -372,6 +373,9 @@ All register operands (`Rd`, `Ra`, `Rb`) are pre-scaled Direct Page byte offsets
 | `0x74-0x78` | `OP_MAKE_MAP`, `OP_MAP_SET`, `OP_MAP_GET`, `OP_MAP_GET_OK`, `OP_MAP_DELETE` | C Slow-Op (`maps.c`) | Open-addressing hash maps (`int` & `string` keys, power-of-two growth) |
 | `0x79-0x7E` | `OP_MAKE_CLOSURE`, `OP_CALL_CLOSURE`, `OP_MAKE_IFACE`, `OP_CALL_IFACE`, `OP_TYPE_ASSERT`, `OP_TYPE_ASSERT_OK` | C Scheduler Trampoline | Heap-allocated closure environments, interface boxing, dynamic method dispatch, type assertions |
 | `0x80-0x84` | `OP_DEFER`, `OP_RUN_DEFERS`, `OP_PANIC`, `OP_RECOVER`, `OP_UNWIND` | C Scheduler Trampoline | Per-frame LIFO defer chains, panic unwinding, and `recover()` |
+| `0x85` | `OP_YIELD` | C Scheduler Trampoline | Cooperative/preemptive goroutine yield (VIA Timer 1 safepoint) |
+| `0x86-0x89` | `OP_MAKE_SLICE`, `OP_SUBSLICE`, `OP_SUBSLICE_LO`, `OP_LOAD_EOF` | C Slow-Op | Dynamic `make([]T, n)`, slice/string sub-slicing (`s[lo:hi]`), canonical `io.EOF` error handle |
+| `0x90-0x9A` | `OP_OS_READ_FILE`, `OP_OS_WRITE_FILE`, `OP_OS_OPEN_FILE`, `OP_OS_FILE_READ`, `OP_OS_FILE_WRITE`, `OP_OS_FILE_CLOSE`, `OP_OS_REMOVE`, `OP_OS_RENAME`, `OP_OS_MKDIR`, `OP_OS_CHDIR`, `OP_OS_GETWD` | C Slow-Op (`libaim65neo.a`) | Standard Go `"os"` file & directory intrinsics backed by SD-DOS (`fopen`/`fread`/`fwrite`/`fclose`, `sd_*`) |
 
 ---
 
@@ -398,12 +402,13 @@ SD> GO PROG.GOZ
 | Resource | Implemented Limit | Notes |
 | :--- | :--- | :--- |
 | **`/BIN/GO.PGZ` Binary Size** | **42,534 bytes** | Fits in a single 64 KB SRAM bank (`Bank2_RAM`) or Flash Bank `$26` |
-| **Max `.GOZ` File Size** | **Up to 64 KB** | Streamed directly into Bank `$01` (`$01:0000-$01:FFFF`) with no BSS staging buffer |
+| **Max `.GOZ` File Size** | **Up to 64 KB (65,535 B)** | Enforced at compile time (`gozc`) and load time (`GO.PGZ`); streamed directly into Bank `$01` (`$01:0000-$01:FFFF`) |
 | **Direct Page Slots / Frame** | **60 slots** (240 B, `$10-$FC`) | 4 bytes per slot; statically typed with 64-bit `ptrMask` |
 | **Max Frames / Consts / Funcs** | **128 / 256 / 128** | `GOZ_MAX_FRAMES`, `GOZ_MAX_CONSTS`, `GOZ_MAX_FUNCS` |
 | **Concurrent Goroutines** | **8 x 16 frames** | `GOZ_MAX_GOROUTINES = 8`; partitioned in Bank 0 (`$00:2000-$00:9F00`) |
 | **Channels & Defers** | **16 channels / 32 defers** | `GOZ_MAX_CHANS = 16`, `GOZ_MAX_DEFERS = 32` |
-| **BiBOP GC Heap** | **256 KB** (64 x 4 KB pages) | Mapped in Banks `$08-$0B` (`$08:0000-$0B:FFFF`), unzeroed at startup |
+| **BiBOP GC Heap** | **256 KB** (64 x 4 KB pages) | Mapped in Banks `$08-$0B` (`$08:0000-$0B:FFFF`), size classes 16 B–4,096 B, unzeroed at startup |
+| **Open Files (`*os.File`)** | **4 concurrent handles** | `GOZ_MAX_FILES = 4`; auto-closed on VM exit; `os.ReadFile` max 4,096 B |
 | **Hash Maps** | **32 active maps** | `GOZ_MAX_MAPS = 32`; dynamic power-of-two bucket arrays |
 ---
 
@@ -470,3 +475,8 @@ Benchmark            GOZ Bytes   65C816 Steps  Est ms @ 8MHz
 ```bash
 make go-vm && python3 go_neo/bench_neo.py
 ```
+
+### 8.6 Standard `"os"` File I/O Intrinsics & Error Model (`0x86–0x9A`)
+* **Zero-Cost `error` & `io.EOF` Integration:** `nil` errors are represented as `0`; non-nil runtime errors use a built-in interface header `[tid = 0xFFFE][str_hdr_handle]`. `OP_CALL_IFACE` short-circuits `Error()` on `tid == 0xFFFE` directly to the string handle without pushing a call frame. `io.EOF` is interned as a GC-rooted singleton error handle (`OP_LOAD_EOF`) so `err == io.EOF`, `err != nil`, and `err.Error()` match standard Go.
+* **Host-Independent `os.OpenFile` Flags:** `gozc` normalizes compile-time `os.O_*` constants into portable Go-NEO flag bits (`NEO_FLAG_WRONLY`, `NEO_FLAG_CREATE`, `NEO_FLAG_TRUNC`, `NEO_FLAG_APPEND`) and rejects unsupported `os.O_RDWR` at compile time.
+* **`defer f.Close()` Trampoline:** `compiler.go` synthesizes a 1-instruction `__os_file_close_defer` function whenever `defer f.Close()` is used, ensuring files flush and close cleanly during both normal returns and panic unwinding. Any remaining open handles in the 4-slot `vm->files[]` table are automatically closed on VM exit.
