@@ -172,6 +172,20 @@ print("LABS_15_17_OK")
     assert "LABS_15_17_OK" in stdout
 
 
+
+def test_lab_18_sd_append(python_repl: RawReplSession) -> None:
+    code = r"""
+import LAB18
+
+lines, vals = LAB18.run()
+assert lines == ["seq,event", "1,BOOT", "2,SAMPLE", "3,DONE"], lines
+assert vals == (100, 200, 300, 400), vals
+print("LAB18_OK")
+"""
+    stdout, stderr = python_repl.exec_raw(code)
+    assert stderr == "", f"Unexpected stderr: {stderr}"
+    assert "LAB18_OK" in stdout
+
 def test_student_guide_core_examples(python_repl: RawReplSession) -> None:
     code = r"""
 import math, struct, gc, time

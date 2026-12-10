@@ -12,10 +12,11 @@ This directory provides the C runtime library (`libaim65neo.a`), hardware/OS dri
   * `aim65neo/via.h` — Bank `$00` configuration/keyboard registers, 65C22 VIA (`$00:A800–$00:A80F`), and XR16M752 DUART Channel A (`$00:A900`, `$00:A905`)
   * `aim65neo/math32.h` — Shared Flash Math ROM (`$25:0000`) 32-bit integer and IEEE-754 `float` math API (`neo_*`)
 * `include/macros.h` — Assembler control-flow and code-model macros (`call`, `return`, `jump`, `libcode`) and `.rtmodel` directives
-* `drivers/` — Assembly bindings (`monitor_api.s`, `sddos_api.s`, `rtc_api.s`, `math32_api.s`, `irq_api.s`) targeting the Monitor `calypsi_api_table` (`$00:FF00–$00:FFE3`) and Shared Math ROM (`$25:0000`)
+* `drivers/` — Assembly bindings (`monitor_api.s`, `sddos_api.s`, `rtc_api.s`, `math32_api.s`, `irq_api.s`) targeting the Monitor `calypsi_api_table` (`$00:FF84–$00:FFE3`), `calypsi_api_ext` (`$00:FF7C`), and Shared Math ROM (`$25:0000`)
 * `runtime/` — Startup code (`aim65-startup.s`), stack setup (`initial-stack.c`), argument/context initialization (`_neo_init_args`, `_neo_argv`, `_neo_exit_restore`), and Calypsi `libc` stubs (`stub_io.c`, `stub_time.c`, `stub_assert.c`, `stub_exit.c`) wiring `<stdio.h>`, `<time.h>`, `<assert.h>`, and `exit()` to the Monitor and SD-DOS
 * `linker/aim65-neo.scm` — 24-bit memory map for `ln65816`
-* `examples/` — Reference programs (`hello_sddos.c`, `test_rtc_sddos.c`, `test_paths_sddos.c`, `test_dirs_sddos.c`, `test_irq_sddos.c`)
+* `examples/` — Reference programs (`hello_sddos.c`, `args_sddos.c`, `copy_sddos.c`, `ls_sddos.c`)
+* `tests/` — C runtime & SD-DOS verification programs (`test_rtc_sddos.c`, `test_paths_sddos.c`, `test_dirs_sddos.c`, `test_irq_sddos.c`, `test_append_sddos.c`)
 
 ## Toolchain Flags
 
@@ -53,7 +54,7 @@ When `__program_start` (`$02:0000`) runs:
 
 * **`<aim65neo/irq.h>`:** `IRQV4_FAR` (`$00:A4EA`) C interrupt wrapper (`neo_irq_install`, `neo_irq_uninstall`, `neo_irq_disable`, `neo_irq_restore`) using a dedicated `$00:1100–$00:11FF` ISR DirectPage.
 * **`<aim65neo/monitor.h>`:** Non-prompting UART Channel A primitives (`uart_putc`, `uart_getc`, `uart_kbhit`, `uart_poll`, `uart_puts`), RAM bank count (`neo_sys_info`, returning `32` for 2 MB), and `neo_warm_start`.
-* **`<aim65neo/sddos.h>`:** Non-interactive file I/O (`sd_set_active_fd`, `sd_open_in`, `sd_open_out`, `sd_read_byte`, `sd_read_block`, `sd_write_block`, `sd_write_byte`, `sd_close_in`, `sd_close_out`, `_sd_seek_raw`), file/disk utilities (`sd_unlink`, `sd_rename`, `sd_total_clusters`), directory APIs (`sd_mkdir`, `sd_rmdir`, `sd_chdir`, `sd_getcwd`, `sd_opendir`, `sd_readdir`, `sd_closedir`), and `sd_dirent_t` (`SD_ATTR_DIR = 0x10u`).
+* **`<aim65neo/sddos.h>`:** Non-interactive file I/O (`sd_set_active_fd`, `sd_open_in`, `sd_open_out`, `sd_open_append`, `sd_get_out_pos`, `sd_read_byte`, `sd_read_block`, `sd_write_block`, `sd_write_byte`, `sd_close_in`, `sd_close_out`, `_sd_seek_raw`; `O_APPEND` / `fopen(..., "a")` routed automatically in `stub_io.c`), file/disk utilities (`sd_unlink`, `sd_rename`, `sd_total_clusters`), directory APIs (`sd_mkdir`, `sd_rmdir`, `sd_chdir`, `sd_getcwd`, `sd_opendir`, `sd_readdir`, `sd_closedir`), and `sd_dirent_t` (`SD_ATTR_DIR = 0x10u`).
 * **`<aim65neo/rtc.h>`:** `neo_rtc_t` (`second`, `minute`, `hour`, `day`, `date`, `month`, `year` for `2000..2099`) with `neo_rtc_get` and `neo_rtc_set`.
 * **`<aim65neo/via.h>`:** Memory-mapped `volatile uint8_t __far *` registers for `NEO_CONFIG_REG_1`, `NEO_CONFIG_REG_2`, `NEO_KBD_READ`, 65C22 VIA (`VIA_DRB` through `VIA_DRA`), and XR16M752 DUART Channel A (`UART_A_THR_RHR`, `UART_A_LSR`).
 * **`<aim65neo/math32.h>`:** Bank `$25` (`$25:0000`) 32-bit signed integer (`neo_i32_*`) and IEEE-754 single-precision `float` (`neo_faddf`, `neo_fsubf`, `neo_fmulf`, `neo_fdivf`, `neo_fcmpf`, `neo_sqrtf`, `neo_fpowif`, `neo_sinf`, `neo_cosf`, `neo_tanf`, `neo_expf`, `neo_logf`, `neo_log10f`, `neo_atanf`, `neo_atan2f`) functions.

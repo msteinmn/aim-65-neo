@@ -30,8 +30,8 @@ From the AIM-65 NEO Monitor prompt (`<`), several single-keystroke commands inte
 |---|---|---|---|
 | **`>`** | `SD_CMD_ENTRY` | `SD> ` | Enters the interactive **SD-DOS Command Shell** (stays in `SD>` loop until `ESC` is pressed). |
 | **`7`** | `VIEW_DIR_ENTRY` | *(immediate)* | Lists the current working directory on the SD card (`FILENAME EXT     SIZE   SECT`). |
-| **`L`** | `LOAD_ENTRY` | `LOAD FILE: <path>` -> `FROM=<24-bit addr>` | Loads a raw binary file (`< 64 KB`) from any FAT16 path into 24-bit SRAM (`Bank $00` enforces `< $A000` protection; Banks `$01+` allow full 64 KB). |
-| **`D`** | `DUMP_ENTRY` | `FROM=<addr> TO=<addr>` -> `F=<path>` | Dumps an inclusive memory range (`[FROM..TO]`, `1..65535` bytes) to a new binary file on the SD card. Fails with `EXISTS` if the file already exists. |
+| **`L`** | `LOAD_ENTRY` | `LOAD FILE: <path>` -> `FROM=<24-bit addr>` | Loads a raw binary file (including `> 64 KB` multi-bank files up to 1,920 KB) from any FAT16 path into 24-bit SRAM. Enforces `PGZ_VALIDATE_RANGE` protection (`$00:0200–$00:9FFF` in Bank `$00`, `$01:0000–$1E:FFFF` in extended SRAM; rejects Bank `$00 < $0200` / `>= $A000` and Bank `>= $1F` with `PROT ERR`). |
+| **`D`** | `DUMP_ENTRY` | `FROM=<addr> TO=<addr>` -> `F=<path>` | Dumps an inclusive 24-bit memory range (`[FROM..TO]`, `> 64 KB` multi-bank capable up to 1,920 KB) to a new binary file on the SD card. Enforces `$00:0200–$00:9FFF` and `$01:0000–$1E:FFFF` bounds (`PROT ERR` outside), and fails with `EXISTS` if the file already exists. |
 | **`I`** | `INIT_DISK_ENTRY` | `ERASE ALL? ` (`Y` to confirm) | Formats the SD card with a standard MBR (LBA 0) + FAT16B partition at LBA 2048 (`AIM-65 NEO` volume label, auto-sized up to 4 GiB). |
 
 ### Monitor Character Stream Redirection (Paper-Tape / BASIC / Assembler I/O)

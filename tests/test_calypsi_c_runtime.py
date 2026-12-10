@@ -111,3 +111,19 @@ def test_calypsi_directory_apis_end_to_end(aim65, sd_integrity_guard) -> None:
     assert "CHDIR_NEST=0 CWD=0:/CDIR/NEST" in output
     assert "UP=0:/CDIR READ=Dir API OK NONEMPTY_REJECT=1" in output
     assert "CLEANUP=0,0,0 ROOT=/ RM_CDIR=0 GONE=1" in output
+
+
+def test_calypsi_append_end_to_end(aim65, sd_integrity_guard) -> None:
+    hex_path = Path(__file__).resolve().parent.parent / "build" / "calypsi" / "apps" / "test_append_sddos.hex"
+    if not hex_path.is_file():
+        pytest.skip("test_append_sddos.hex not built; run 'make -C calypsi'")
+
+    aim65.boot()
+    _load_intel_hex(aim65, hex_path)
+
+    aim65.send("*02:0000\r")
+    aim65.expect("<")
+
+    output = aim65.send_command("G/", append_cr=False, max_steps=30_000_000)
+    assert "APPEND_OK=18:Line1\r\nLine2\r\nLine3\r\n" in output or "APPEND_OK=18:Line1" in output
+    assert "Line2" in output and "Line3" in output

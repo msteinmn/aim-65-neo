@@ -37,7 +37,7 @@ MPOPT    ?= -O1 --no-cross-call
 LEXER_OPT       ?= -O0
 VM_SWITCH_FLAGS ?= --force-switch if-else
 
-MP_INC   := -I$(PORT) -I$(MPTOP) -I$(BUILD) -I$(NEO_INC)
+MP_INC   := -I$(PORT) -I$(MPTOP) -I$(BUILD) -I$(NEO_INC) -I../build/calypsi
 CFLAGS    = --core=65816 $(MODEL) $(MPOPT) -DNDEBUG             -Wno-unknown-attributes $(MP_INC) --list-file=$(@:.o=.lst)
 AFLAGS   := --core=65816 $(MODEL)
 NEO_CMD_DIR ?= ../build/cmd
@@ -80,7 +80,7 @@ $(GENHDR)/mpversion.h: | $(GENHDR)
 	$(PYTHON) $(MPTOP)/py/makeversionhdr.py $@
 
 $(GENHDR)/qstr.i.last: $(SRC_QSTR) $(PORT)/mpconfigport.h | $(GENHDR)/mpversion.h
-	$(PYTHON) $(MPTOP)/py/makeqstrdefs.py pp $(QCPP) output $@ 	  cflags -I$(PORT) -I$(MPTOP) -I$(BUILD) -DNO_QSTR -DMICROPY_PREVIEW_VERSION_2=0 	  cxxflags sources $(SRC_QSTR) dependencies $(PORT)/mpconfigport.h 	  changed_sources $?
+	$(PYTHON) $(MPTOP)/py/makeqstrdefs.py pp $(QCPP) output $@ 	  cflags -I$(PORT) -I$(MPTOP) -I$(BUILD) -I../build/calypsi -DNO_QSTR -DMICROPY_PREVIEW_VERSION_2=0 	  cxxflags sources $(SRC_QSTR) dependencies $(PORT)/mpconfigport.h 	  changed_sources $?
 
 $(GENHDR)/qstrdefs.collected.h: $(GENHDR)/qstr.i.last
 	$(PYTHON) $(MPTOP)/py/makeqstrdefs.py split qstr $< $(GENHDR)/qstr _
@@ -130,16 +130,18 @@ $(BUILD)/shared/%.o: $(MPTOP)/shared/%.c $(PORT)/mpconfigport.h $(PORT)/mphalpor
 	@mkdir -p $(dir $@)
 	$(CC) -o $@ $< $(CFLAGS)
 
+$(BUILD)/port/modneo.o: ../build/calypsi/rom_syms.h
+
 $(BUILD)/port/%.o: $(PORT)/%.c $(PORT)/mpconfigport.h $(PORT)/mphalport.h $(GENERATED)
 	@mkdir -p $(dir $@)
 	$(CC) -o $@ $< $(CFLAGS)
 
 # ---- Link step ---------------------------------------------------------------
 
-$(BUILD)/mpy.raw: $(ALL_OBJS) $(LINKER)
+$(BUILD)/mpy.raw: $(ALL_OBJS) $(LINKER) $(NEO_LIBS)
 	$(LN) -o $@ $(LNFLAGS) $(ALL_OBJS) $(NEO_LIBS)
 
-$(PGZ_OUT): $(ALL_OBJS) $(LINKER)
+$(PGZ_OUT): $(ALL_OBJS) $(LINKER) $(NEO_LIBS)
 	@mkdir -p $(dir $@)
 	$(LN) -o $@ $(LNFLAGS_PGZ) $(ALL_OBJS) $(NEO_LIBS)
 

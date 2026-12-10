@@ -61,7 +61,7 @@
         "Math-ROM Dev Guide.md",
         "Math_ROM_Specification.md",
         "MathROM_Improvements.md",
-        "Teensy_Firmware_Architecture_Spec.md",
+        "Teensy_Firmware_Spec.md",
         "Teensy_FPU_CoProcessor_Spec.md"
       ],
       "pdf": []

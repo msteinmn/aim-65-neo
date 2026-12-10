@@ -160,8 +160,8 @@ Returns the current `CPLD_SHADOW` (`$00:A482`) byte (read-only).
 The Monitor's `IRQV3_SD_CD$` handler services VIA `CA1` hot-swap interrupts
 and updates Bank `$1F` flags automatically.
 
-- `neo.sd_present()` -> `bool` (reads `SD_CARD_PRESENT` at `$1F:6D9A`; matches `Pin("PA6", Pin.IN).value()`).
-- `neo.sd_media_changed()` -> `bool` (reads `SD_MEDIA_CHANGED` at `$1F:6D9B`).
+- `neo.sd_present()` -> `bool` (reads `SD_CARD_PRESENT` resolved via `rom_syms.h`, currently `$1F:6D9C`; matches `Pin("PA6", Pin.IN).value()`).
+- `neo.sd_media_changed()` -> `bool` (reads `SD_MEDIA_CHANGED` resolved via `rom_syms.h`, currently `$1F:6D9D`).
 
 ---
 
@@ -242,11 +242,12 @@ flags are **bit masks** (matching `AIM-65-Monitor-RevB-equates.h`).
 - **`Python/port/modneo.c`**: Implements `neo` module (`MP_REGISTER_MODULE(MP_QSTR_neo, neo_module)`), with `MICROPY_OBJ_BASE_ALIGNMENT` (`aligned(4)`) on `neo_module` so `REPR_B` never decodes the module pointer as a QSTR/immediate.
 - **`Python/port/main.c`**: Checks `neo_exit_requested` after REPL unwind to return `neo_exit_code` to SD-DOS instead of soft-rebooting the VM.
 - **`Python/Makefile`**: Builds `modneo.c` into `PYTHON.PGZ`.
-- **`tests/test_python_machine_m6.py`** (4/4 passing):
+- **`tests/test_python_machine_m6.py`** (5/5 passing):
   - `test_neo_info_constants_and_sd_flags` — verifies `sys_info()`, `mem_info()`, all register/bit-mask constants, and `sd_present()` / `sd_media_changed()`.
   - `test_neo_cpld_shadow_and_freq_integration` — verifies atomic `slow_mode()` / `brk_trap()` shadow RMW, `machine.freq()` switching to `1` Hz in slow mode, and `neo.exit(300)` `ValueError` validation.
   - `test_neo_exit_returns_to_sddos` — verifies `neo.exit(0)` cleanly returns to `SD>`.
   - `test_neo_monitor_returns_to_monitor_prompt` — verifies `neo.monitor()` drops cleanly to the Monitor `<` prompt.
+  - `test_python_file_append_text_and_binary` — verifies `open(..., "a")` and `"ab"` end-to-end via `O_APPEND` / `$00FF7C`.
 
 ---
 

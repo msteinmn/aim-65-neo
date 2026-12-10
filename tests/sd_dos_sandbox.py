@@ -218,7 +218,7 @@ class DriverSandbox:
         """
         if isinstance(target, str):
             addr24 = self.sym(target)
-            is_far = target.endswith("_ENTRY") if far is None else far
+            is_far = (target.endswith("_ENTRY") or target.startswith("SD_API_")) if far is None else far
         else:
             addr24 = target & 0xFFFFFF
             is_far = bool(far)

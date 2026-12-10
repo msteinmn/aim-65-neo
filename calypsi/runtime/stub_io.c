@@ -40,17 +40,21 @@ int _Stub_open(const char *path, int oflag, ...) {
   }
 
   int acc = oflag & (O_RDONLY | O_WRONLY | O_RDWR);
-  if (acc == O_WRONLY || acc == O_RDWR || (oflag & O_CREAT)) {
+  if (acc == O_WRONLY || acc == O_RDWR || (oflag & (O_CREAT | O_APPEND))) {
     for (slot = 0; slot < NUM_SD_SLOTS; slot++) {
       if (!sd_out_active[slot]) {
         int rc;
         sd_set_active_fd((uint8_t)slot);
-        rc = sd_open_out(path);
+        if (oflag & O_APPEND) {
+          rc = sd_open_append(path);
+        } else {
+          rc = sd_open_out(path);
+        }
         if (rc < 0) {
           return -EIO;
         }
         sd_out_active[slot] = true;
-        sd_out_pos[slot] = 0;
+        sd_out_pos[slot] = (oflag & O_APPEND) ? (long)sd_get_out_pos() : 0;
         return FD_SD_OUT_BASE + slot;
       }
     }
@@ -205,6 +209,17 @@ int _Stub_rename(const char *oldpath, const char *newpath) {
 
 int _Stub_remove(const char *path) {
   return (sd_unlink(path) < 0) ? -ENOENT : 0;
+}
+
+extern void _sd_get_out_pos_raw(unsigned char *buf4);
+
+uint32_t sd_get_out_pos(void) {
+  unsigned char buf[4];
+  _sd_get_out_pos_raw(buf);
+  return ((uint32_t)buf[0])
+       | ((uint32_t)buf[1] << 8)
+       | ((uint32_t)buf[2] << 16)
+       | ((uint32_t)buf[3] << 24);
 }
 
 extern int _flash_burn_raw(const unsigned char *buf12);

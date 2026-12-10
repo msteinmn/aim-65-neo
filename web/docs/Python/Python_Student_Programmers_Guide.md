@@ -813,7 +813,7 @@ more. Use uppercase by convention: `BLINK.PY`, `LOG001.TXT`.
 | Rule | Consequence |
 |---|---|
 | Only 4 files open at once (2 read + 2 write) | A 5th `open()` raises `OSError` |
-| Modes: `"r"`, `"rb"`, `"w"`, `"wb"` only | `"a"`, `"r+"`, `"w+"` raise `ValueError` |
+| Modes: `"r"`, `"rb"`, `"w"`, `"wb"`, `"a"`, `"ab"` | `"a"`/`"ab"` append to end-of-file (or create if missing); mixed `"+"` modes are unsupported |
 | `"w"` **truncates** an existing file | Back up first if you care |
 | Seeking works on read files only | `f.seek()` on a write file raises `OSError` |
 
@@ -854,9 +854,16 @@ os.chdir("..")
 print(os.listdir())
 ```
 
-### 10.5 `"w"` truncates — keep history instead
+### 10.5 Appending vs. numbered files
 
-Because appending is not supported, use numbered files:
+Use `"a"` (text) or `"ab"` (binary) to append new records to an existing file without erasing previous contents (if the file does not exist, it is created automatically):
+
+```python
+with open("LOG.TXT", "a") as f:
+    f.write("another session\n")
+```
+
+When you want a separate file per run instead of one growing log, use numbered files:
 
 ```python
 import os
@@ -908,8 +915,8 @@ That is a hardware/firmware budget, not an arbitrary restriction.
 
 **Exercises**
 1. Write a list of squares to `SQUARES.TXT`, read it back, verify.
-2. Try `open("X.TXT", "a")`. Read the error. Why is refusing better than
-   silently truncating?
+2. Open `"X.TXT"` with `"w"`, write one line, then reopen it with `"a"` and
+   write a second line. Read it back and confirm both lines are present.
 3. Write a `save(name, text)` helper that copies the old file to `name.BAK`
    before writing the new one.
 
@@ -1132,7 +1139,7 @@ immediately after reset.
 
 ## 14. Labs
 
-Seventeen labs, roughly in order. All lab files are pre-loaded on the OS SD card under `/PYLABS/LAB01.PY` through `/PYLABS/LAB17.PY`. Labs 1–9, 11–14, 16, and 17 need **no wiring at all**.
+Eighteen labs, roughly in order. All lab files are pre-loaded on the OS SD card under `/PYLABS/LAB01.PY` through `/PYLABS/LAB18.PY`. Labs 1–9, 11–14, 16, 17, and 18 need **no wiring at all**.
 
 ---
 
@@ -1673,6 +1680,39 @@ print("Normal freq:", machine.freq(), "Hz")
 
 ---
 
+### Lab 18 — Appending to SD-card log files (`LAB18.PY`)
+
+**Goal:** grow persistent text and binary log files across multiple opens using `"a"` and `"ab"` mode.
+
+```python
+import struct
+
+with open("APPLOG.TXT", "w") as f:
+    f.write("seq,event\n")
+
+for seq, label in ((1, "BOOT"), (2, "SAMPLE"), (3, "DONE")):
+    with open("APPLOG.TXT", "a") as f:
+        f.write("%d,%s\n" % (seq, label))
+
+with open("APPLOG.TXT", "r") as f:
+    print([line.rstrip() for line in f])
+
+with open("APPBIN.BIN", "wb") as f:
+    f.write(struct.pack("<HH", 100, 200))
+with open("APPBIN.BIN", "ab") as f:
+    f.write(struct.pack("<HH", 300, 400))
+with open("APPBIN.BIN", "rb") as f:
+    print("BIN:", struct.unpack("<HHHH", f.read()))
+```
+
+**Under the hood.** Opening with `"a"` or `"ab"` routes through the C runtime's `O_APPEND` stub to SD-DOS `SD_API_APPEND_OUT` (`$00FF7C`), which walks the FAT16 cluster chain to the last byte, preloads a partial tail sector (or advances across 512-byte/4 KB boundaries), and updates the 32-bit file size on close.
+
+**Exercises**
+(a) Re-run only the `"a"` loop without the initial `"w"` and confirm the file keeps growing.
+(b) Combine Lab 12's RTC timestamp with `"a"` mode to maintain a single multi-session `EVENTS.CSV` log.
+
+---
+
 ### Further project ideas
 
 Traffic-light controller with a pedestrian interrupt · Morse-code sender on the
@@ -1697,7 +1737,7 @@ using Lab 13 · a stopwatch started by a CA2 interrupt.
 | `ValueError` on `mem8` write | Guard rail — system region | See §6.5 |
 | Crash with no traceback | Poked interpreter RAM | Reset; check the memory map |
 | `OSError` opening a 5th file | 4-file limit | Close one first |
-| `ValueError` on `open(..., "a")` | Append unsupported | Numbered files (§10.5) |
+| Unexpected output on `open(..., "r+")` | Mixed read/write (`+`) unsupported | Open separately with `"r"`, `"w"`, or `"a"` (§10.2) |
 | `OSError` on `f.seek()` | Write files are not seekable | Reopen for reading |
 | `MemoryError` | Heap full or fragmented | Preallocate; `gc.collect()` |
 | Callback events dropped | Scheduler queue is 8 deep | Shorten the callback |
@@ -1796,7 +1836,7 @@ time.ticks_diff(time.ticks_ms(), t0)
 import os
 os.listdir(); os.stat(n); os.remove(n)
 os.mkdir(d); os.chdir(d); os.getcwd()
-with open(n, "w") as f: f.write(s)
+with open(n, "w") as f: f.write(s)   # or "a" / "ab" to append
 
 # Memory hygiene
 import gc, micropython

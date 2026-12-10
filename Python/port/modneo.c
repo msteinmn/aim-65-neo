@@ -24,8 +24,9 @@
 #define NEO_ADDR_IRQV4_FAR      (0x00A4EAUL)
 
 // Bank $1F SD-DOS IRQ-maintained media status flags (build/rom/aim65_neo.txt)
-#define NEO_ADDR_SD_CARD_PRESENT  (0x1F6D9AUL)
-#define NEO_ADDR_SD_MEDIA_CHANGED (0x1F6D9BUL)
+#include "rom_syms.h"
+#define NEO_ADDR_SD_CARD_PRESENT  (NEO_SD_CARD_PRESENT_ADDR)
+#define NEO_ADDR_SD_MEDIA_CHANGED (NEO_SD_MEDIA_CHANGED_ADDR)
 
 // CONFIG_REG_2 bit masks
 #define NEO_BIT_FLASH_WR        (0x01u)
@@ -33,7 +34,9 @@
 #define NEO_BIT_BRK_TRAP        (0x04u)
 #define NEO_BIT_SLOW_MODE       (0x08u)
 
+#ifndef NEO_CONFIG_REG_2
 #define NEO_CONFIG_REG_2        (*(volatile uint8_t __far *)NEO_ADDR_CONFIG_REG_2)
+#endif
 #define NEO_CPLD_SHADOW         (*(volatile uint8_t __far *)NEO_ADDR_CPLD_SHADOW)
 #define NEO_SD_CARD_PRESENT     (*(volatile uint8_t __far *)NEO_ADDR_SD_CARD_PRESENT)
 #define NEO_SD_MEDIA_CHANGED    (*(volatile uint8_t __far *)NEO_ADDR_SD_MEDIA_CHANGED)

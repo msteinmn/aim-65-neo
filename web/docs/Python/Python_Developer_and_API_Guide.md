@@ -761,13 +761,12 @@ DEFERRED.
 |---|---|
 | 2 read + 2 write streams (`NUM_SD_SLOTS 2`, separate bases) | Cap 4 open files; raise `OSError(EMFILE)` beyond |
 | `O_RDWR` falls into the output branch | `"r+"`, `"w+"`, `"a+"` raise `ValueError` |
-| `sd_open_out` creates/truncates | `"a"` unsupported |
+| `sd_open_out` truncates; `sd_open_append` (`$00FF7C`) appends | `"a"` and `"ab"` supported natively via `O_APPEND` in `_Stub_open()` (creates if missing) |
 | Seek is input-only; output honours only `SEEK_CUR, 0` | `f.seek()` on a write file raises `OSError(ESPIPE)` |
 | `SD_CMD_BUF` is one shared 80-byte buffer in bank `$1F` | Paths, seek args, flash params, readdir records share it — no interleaving |
 | `sd_total_clusters()` returns **total**, not free | `os.statvfs()` cannot report free space accurately — OPEN |
 
-**Supported modes: `"r"`, `"rb"`, `"w"`, `"wb"` only.** Everything else raises
-explicitly.
+**Supported modes: `"r"`, `"rb"`, `"w"`, `"wb"`, `"a"`, `"ab"`.** Mixed read/write (`+`) modes are unsupported.
 
 ### 9.3 Implementation strategy
 
@@ -950,6 +949,7 @@ ready*.
 | `$00FFD8` | `CALYPSI_SD_READDIR` |
 | `$00FFDC` | `CALYPSI_SD_SEEK` |
 | `$00FFE0` | `CALYPSI_FLASH_BURN` |
+| `$00FF7C` | `CALYPSI_SD_OPEN_APPEND` *(extension slot below `$00FF80`)* |
 
 ---
 
@@ -965,7 +965,7 @@ Implemented in `Python/port/modneo.c` (`MICROPY_OBJ_BASE_ALIGNMENT` on `neo_modu
 | `neo.step_mode([enable])` | Atomic `CPLD_SHADOW` RMW for `STEP_NMI` (`0x02`) |
 | `neo.brk_trap([enable])` | Atomic `CPLD_SHADOW` RMW for `BRK_TRAP` (`0x04`) |
 | `neo.config2()` | Read-only current `CPLD_SHADOW` (`$00:A482`) byte |
-| `neo.sd_present()` / `neo.sd_media_changed()` | Read-only Bank `$1F` SD-DOS flags (`$1F:6D9A` / `$1F:6D9B`) |
+| `neo.sd_present()` / `neo.sd_media_changed()` | Read-only Bank `$1F` SD-DOS flags (resolved via `rom_syms.h`, currently `$1F:6D9C` / `$1F:6D9D`) |
 | `neo.exit([code=0])` | Clean teardown (`0..255`), returns to SD-DOS `SD>` prompt |
 | `neo.monitor()` | Releases `IRQV4_FAR`, calls `CALYPSI_WARM_START` to Monitor `<` |
 | Constants | `CONFIG_REG_1`, `CONFIG_REG_2`, `IRQV4_FAR`, `CPLD_SHADOW`, `CFG1_SHADOW`, `FLASH_WR`, `STEP_NMI`, `BRK_TRAP`, `SLOW_MODE` |
@@ -1015,7 +1015,7 @@ IEEE-754 NaN/Inf/±0.0 semantics.
 | `math32.h` comment says register block at `$00:0220` | **Stale** — it is `$00:1000` (`DPR=$1000`) |
 | Math ROM dispatch header size | FIXED — 32-byte header at `$25:1000–$25:101F`, 16 entries |
 | Math ROM section comments | FIXED — `math_opt_code` starts at `$25:1020` |
-| `sddos.h` `_sd_seek_raw` return doc | **Stale** — returns 0 on success; buffer carries the new position |
+| `sddos.h` `_sd_seek_raw` return doc | FIXED — returns 0 on success; buffer carries the new 32-bit position |
 | Earlier user-guide drafts | Filesystem described as flat / refuse-overwrite; platform is FAT16 with directories and truncating open |
 
 ---
@@ -1031,7 +1031,7 @@ IEEE-754 NaN/Inf/±0.0 semantics.
 | Dedicated GC arena in `$04+` | No contention with the 60 KB C heap |
 | Polled T1, no interrupt | Delta accumulation suffices; IRQ buys nothing during `SEI` |
 | Clock-domain time, RTC for wall time | Honest about a variable-clock machine |
-| VFS on existing stubs, modes `r/rb/w/wb` | Slot management already tested |
+| VFS on existing stubs, modes `r/rb/w/wb/a/ab` | Slot management and `O_APPEND` (`$00FF7C`) already tested |
 | Math ROM behind two boundaries | Speed, zero RAM cost, clean FPU upgrade path |
 | Only owned pins exposed, `PA6` input-only | Prevents corruption of monitor devices and SD detect |
 | Debug-build write guard rails | Turns crashes into teachable exceptions |

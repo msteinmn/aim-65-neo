@@ -38,6 +38,7 @@
       (address (#x00e000 . #x00ffff))
       (scatter-to flash_monitor)
       (section monitor_bridge monitor_code monitor_rodata rodata text)
+      (section (calypsi_api_ext         #x00ff7c))
       (section (calypsi_api_table       #x00ff84))
       (section (monitor_trampolines     #x00ff80))
       (section (monitor_native_vectors  #x00ffe4))

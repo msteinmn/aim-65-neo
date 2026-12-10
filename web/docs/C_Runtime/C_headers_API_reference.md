@@ -88,7 +88,11 @@ Provides non-interactive C bindings to SD-DOS on FAT16 volumes. Functions return
 * `int sd_open_in(const char *filename)`
   * **Behavior:** Opens an existing file `filename` for reading. Returns `0` on success or `-1` on error.
 * `int sd_open_out(const char *filename)`
-  * **Behavior:** Opens or creates `filename` for writing. Returns `0` on success or `-1` on error.
+  * **Behavior:** Opens or creates `filename` for writing (truncating any existing file). Returns `0` on success or `-1` on error.
+* `int sd_open_append(const char *filename)`
+  * **Behavior:** Opens an existing regular file at end-of-file for appending, or creates `filename` if missing (backed by Monitor vector `$00FF7C` `CALYPSI_SD_OPEN_APPEND` and automatically used by `fopen(..., "a")` / `"ab"` and `open(..., O_APPEND)`). Returns `0` on success or `-1` on error.
+* `uint32_t sd_get_out_pos(void)`
+  * **Behavior:** Returns the active output slot's current 32-bit byte position (`SD_OUT_LEN`), including the initial size after `sd_open_append()`.
 * `int sd_read_byte(void)`
   * **Behavior:** Reads the next byte from the open input file. Returns `0..255` on success, or `-1` on EOF/error.
 * `size_t sd_read_block(void *dst, size_t count)`
@@ -96,7 +100,7 @@ Provides non-interactive C bindings to SD-DOS on FAT16 volumes. Functions return
 * `size_t sd_write_block(const void *src, size_t count)`
   * **Behavior:** Writes up to `count` bytes from buffer `src` to the open output file and returns the number of bytes written.
 * `int _sd_seek_raw(unsigned char *buf5)`
-  * **Behavior:** Low-level seek helper taking a 5-byte parameter block (`buf5`). Returns `0..255` on success, or `-1` on EOF/error.
+  * **Behavior:** Low-level seek helper taking a 5-byte parameter block (`buf5[0..3]` = 32-bit little-endian offset, `buf5[4]` = whence `0`/`1`/`2`). Returns `0` on success (writing the new 32-bit position back into `buf5[0..3]`), or `-1` on error.
 * `int sd_write_byte(uint8_t byte)`
   * **Behavior:** Writes a single `byte` to the open output file. Returns `0` on success or `-1` on error.
 * `int sd_close_in(void)`

@@ -9,7 +9,7 @@ import pytest
 from conftest import AIM65TestHarness, DEFAULT_ROM_DIR, DEFAULT_SD_IMG
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES_DIR = REPO_ROOT / "calypsi" / "examples"
+EXAMPLES_DIR = REPO_ROOT / "calypsi" / "tests"
 
 
 def _build_example_pgz(tmp_path: Path, target_name: str) -> bytes:

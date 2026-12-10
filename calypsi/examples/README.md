@@ -5,11 +5,11 @@ This directory contains C example programs targeting **SD-DOS** on the AIM-65 NE
 | Source File | Output `.PGZ` (FAT16 8.3) | SD-DOS Command | Description |
 | :--- | :--- | :--- | :--- |
 | `hello_sddos.c` | `HELLO.PGZ` | `RUN HELLO` | Console `printf`, 64 KB heap `malloc`/`free`, and `stdio` file write/read (`CTEST.TXT`) |
-| `test_rtc_sddos.c` | `TESTRTC.PGZ` | `RUN TESTRTC` | DS3231M hardware RTC read/write, standard C `time()`, `sd_rename`, and `sd_unlink` |
-| `test_paths_sddos.c` | `PATHS.PGZ` | `RUN PATHS` | Nested path resolution (`..`), cross-directory `sd_rename`, and `sd_unlink` *(requires `/DIR1/SUB` and `/DIR2`)* |
-| `test_dirs_sddos.c` | `DIRS.PGZ` | `RUN DIRS` | Directory lifecycle (`sd_mkdir`, `sd_chdir`, `sd_getcwd`, non-empty `sd_rmdir` check, cleanup) |
 | `args_sddos.c` | `ARGS.PGZ` | `RUN ARGS ...` | Prints `argc`, `argv[0..N]`, and `argv[argc] == NULL` |
 | `copy_sddos.c` | `COPY.PGZ` | `RUN COPY <src> <dst>` | Copies `<src>` to `<dst>` using `argc`/`argv` and `stdio` |
+| `ls_sddos.c` | `LS.PGZ` | `RUN LS [path]` | Lists directory entries using `sd_opendir`/`sd_readdir` |
+
+*(C runtime verification harnesses — `test_rtc_sddos.c`, `test_paths_sddos.c`, `test_dirs_sddos.c`, `test_irq_sddos.c`, and `test_append_sddos.c` — live in `../tests/` and build via `make -C calypsi/tests`.)*
 
 ---
 
@@ -28,9 +28,9 @@ Ensure `cc65816`, `as65816`, `ln65816`, and `nlib` from the Calypsi toolchain ar
 
 2. Built `.PGZ` binaries and `.lst` linker maps are placed in `build/calypsi/pgz/`:
    * `build/calypsi/pgz/HELLO.PGZ`
-   * `build/calypsi/pgz/TESTRTC.PGZ`
-   * `build/calypsi/pgz/PATHS.PGZ`
-   * `build/calypsi/pgz/DIRS.PGZ`
+   * `build/calypsi/pgz/ARGS.PGZ`
+   * `build/calypsi/pgz/COPY.PGZ`
+   * `build/calypsi/pgz/LS.PGZ`
 
    Override `OUT_DIR` to write `.PGZ` files directly to a mounted SD card or custom folder:
    ```bash
@@ -77,7 +77,7 @@ You can mount either a virtual FAT16 SD image (`sdcard.img`) or a physical SD ca
 ### Physical SD Card (for Hardware)
 
 1. Insert the FAT16-formatted SD card into your Mac's SD card reader; it mounts automatically in **Finder** under **Locations**.
-2. Drag `HELLO.PGZ`, `TESTRTC.PGZ`, `PATHS.PGZ`, and `DIRS.PGZ` from `build/calypsi/pgz/` onto the SD card in Finder.
+2. Drag `HELLO.PGZ`, `ARGS.PGZ`, `COPY.PGZ`, and `LS.PGZ` from `build/calypsi/pgz/` onto the SD card in Finder.
 3. Run `dot_clean -m "/Volumes/<CARD_NAME>"` (optional, keeps `DIR` clean) and click **Eject** in Finder before removing the card.
 
 ---

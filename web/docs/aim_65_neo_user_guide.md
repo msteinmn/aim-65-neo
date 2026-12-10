@@ -164,8 +164,8 @@ At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prom
 | **`>`** | Enter the interactive **SD-DOS** shell (`SD>` prompt) for FAT16 file management and `.PGZ` execution |
 | **`7`** | View current SD-Card directory (`FILENAME EXT SIZE SECT`) |
 | **`8`** | Initialize / format SD-Card as MBR + FAT16 (`ERASE ALL?` confirmation) |
-| **`L`** | Load a binary file (`< 64 KB`) from SD-Card into 24-bit SRAM (`BB:AAAA`) |
-| **`D`** | Dump an inclusive 24-bit memory range (`FROM=`..`TO=`) to a new SD-Card file |
+| **`L`** | Load a binary file (`> 64 KB` multi-bank capable) from SD-Card into 24-bit SRAM (`$00:0200–$00:9FFF` or `$01:0000–$1E:FFFF`) |
+| **`D`** | Dump an inclusive 24-bit memory range (`FROM=`..`TO=`, `> 64 KB` multi-bank capable across `$00:0200–$00:9FFF` or `$01:0000–$1E:FFFF`) to a new SD-Card file |
 | **`T`** | Display current DS3231M RTC date & time *(Note: takes precedence over legacy line-editor re-entry `REENTR`)* |
 | **`0`** | Set current DS3231M RTC date & time |
 

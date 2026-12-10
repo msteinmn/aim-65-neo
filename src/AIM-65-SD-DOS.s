@@ -46,360 +46,6 @@ _se_cc$:        STA 2,S                 ; Write updated P back to stack
 
 
 ; ============================================================================
-; COMMAND: D - DUMP MEMORY TO SD CARD
-; ----------------------------------------------------------------------------
-; DESCRIPTION: Writes memory block (S1..ADDR) to SD card as a named binary file.
-;              1. Reads directory into RAM.
-;              2. Checks duplicate name & finds free slot.
-;              3. Allocates starting data sector.
-;              4. Computes 16-bit additive checksum.
-;              5. Populates directory entry in RAM (preserving true sector/size).
-;              6. Streams multi-sector file data to flash.
-;              7. Flushes modified directory sector back to SD card.
-; ============================================================================
-DUMP_RTS2:         SYS_EXIT               ; Macro, Restore caller DBR, RTL
-
-DUMP_ENTRY:        SYS_ENTER              ; Macro, Save caller DBR, switch DBR -> $1F
-                   JSR .kbank CRLF
-                   JSL FROM_ENTRY         ; Print FOM= using monitor routine
-                   BCS DUMP_RTS2
-                   JSR .kbank BLANK
-                   JSL ADDRS1_ENTRY
-                   LDA long:ADDR_BANK
-                   STA dp:SRC_PTR+2       ; Preserve FROM= bank across TO_ENTRY
-                   JSL TO_ENTRY           ; Print TO= using monitor routine
-                   BCS DUMP_RTS2
-                   JSR .kbank CRLF
-
-                   ; Prompt and parse path/filename into SD_CMD_BUF
-                   LDY #M_SDFILE-M_SDFILE
-                   JSR .kbank KEP
-                   JSR .kbank GET_PATH
-                   BCC DUMP_GN_OK$
-                   JSR .kbank CRLF
-                   JMP .kbank DUMP_RTS2
-DUMP_GN_OK$:
-
-                   ; --- 1. Calculate Inclusive File Length = (ADDR - S1) + 1 ---
-                   SEC
-                   LDA long:ADDR
-                   SBC long:S1
-                   STA .word0 SD_LEN
-                   LDA long:ADDR+1
-                   SBC long:S1+1
-                   STA .word0 (SD_LEN+1)
-                   BCS DUMP_LEN_SUB_OK$
-                   JMP .kbank DUMP_WR_ERR$     ; Reject if TO < FROM (underflow)
-DUMP_LEN_SUB_OK$:
-                   INC .word0 SD_LEN           ; +1 for inclusive range [S1..ADDR]
-                   BNE DUMP_LEN_OK$
-                   INC .word0 (SD_LEN+1)
-                   BNE DUMP_LEN_OK$
-                   JMP .kbank DUMP_WR_ERR$     ; Reject if 65536-byte wrap ($0000..$FFFF)
-DUMP_LEN_OK$:
-                   LDA .word0 SD_LEN
-                   STA .word0 SD_FILE_LEN
-                   LDA .word0 (SD_LEN+1)
-                   STA .word0 (SD_FILE_LEN+1)
-
-                   ; Check for zero length
-                   LDA .word0 SD_FILE_LEN
-                   ORA .word0 (SD_FILE_LEN+1)
-                   BNE DUMP_NORM$
-                   JMP .kbank DUMP_DONE$
-
-DUMP_NORM$:        ; --- 2. Mount FAT16 & Resolve Target Path ---
-                   JSR .kbank SD_ENSURE_MOUNTED
-                   BCC DUMP_MNT_OK$
-                   JMP .kbank DUMP_WR_ERR$
-DUMP_MNT_OK$:
-                   JSR .kbank SD_RESOLVE_FILE_PATH
-                   BCC DUMP_PATH_OK$
-                   JMP .kbank DUMP_WR_ERR$
-DUMP_PATH_OK$:
-                   REP #0x20
-                   LDA .word0 SD_PATH_CLUS
-                   STA .word0 SD_OUT_DIR_CLUS
-
-DUMP_CHK_DUP$:     ; --- 3. Reject Duplicate Entry in Target Directory ---
-                   JSR .kbank FAT_FIND_IN_A
-                   BCS DUMP_NO_DUP$
-                   JMP .kbank DUMP_EXISTS$     ; Carry Clear = file/dir already exists
-DUMP_NO_DUP$:
-
-                   ; --- 4. Calculate 16-bit Checksum Over Source Memory ---
-                   LDA long:S1
-                   STA dp:SRC_PTR
-                   LDA long:S1+1
-                   STA dp:SRC_PTR+1
-                   JSR .kbank SD_CALC_CKSUM
-
-                   ; --- 5. Allocate Initial FAT16 Cluster ---
-                   REP #0x20
-                   STZ .word0 FAT_PREV_CLUS
-                   SEP #0x20
-                   JSR .kbank FAT_ALLOC_CLUSTER
-                   BCC DUMP_INIT_CLUS_OK$
-                   JMP .kbank DUMP_DISK_FULL$
-DUMP_INIT_CLUS_OK$:
-
-                   REP #0x20
-                   LDA .word0 FAT_CLUS_ARG
-                   STA .word0 FAT_OUT_START_CLUS
-                   STA .word0 FAT_OUT_CUR_CLUS
-                   SEP #0x20
-                   STZ .word0 FAT_OUT_SEC_IN_CLUS
-
-                   ; --- 6. Stream Source Memory Across Cluster Chain ---
-                   LDA long:S1
-                   STA dp:SRC_PTR
-                   LDA long:S1+1
-                   STA dp:SRC_PTR+1
-                   LDA .word0 SD_FILE_LEN
-                   STA .word0 SD_LEN
-                   LDA .word0 (SD_FILE_LEN+1)
-                   STA .word0 (SD_LEN+1)
-
-DUMP_SEC_LOOP$:    ; Bulk MVN copy up to 512 bytes from [SRC_PTR] into SD_OUT_BUF (zero-padded)
-                   JSR .kbank SD_COPY_TO_OUTBUF
-
-                   ; Write SD_OUT_BUF to (FAT_OUT_CUR_CLUS, FAT_OUT_SEC_IN_CLUS)
-                   JSR .kbank FAT_WRITE_OUT_CUR_SEC
-                   BCS DUMP_WR_ERR$
-
-                   ; Check if more bytes remain to be written
-                   REP #0x20
-                   LDA .word0 SD_LEN
-                   SEP #0x20
-                   BEQ DUMP_WRITE_DIR$
-
-                   ; Advance sector within cluster; allocate/link new cluster on boundary
-                   INC .word0 FAT_OUT_SEC_IN_CLUS
-                   LDA .word0 FAT_OUT_SEC_IN_CLUS
-                   CMP .word0 FAT_SEC_PER_CLUS
-                   BNE DUMP_SEC_LOOP$
-
-                   STZ .word0 FAT_OUT_SEC_IN_CLUS
-                   REP #0x20
-                   LDA .word0 FAT_OUT_CUR_CLUS
-                   STA .word0 FAT_PREV_CLUS
-                   SEP #0x20
-                   JSR .kbank FAT_ALLOC_CLUSTER
-                   BCS DUMP_DISK_FULL$
-                   REP #0x20
-                   LDA .word0 FAT_CLUS_ARG
-                   STA .word0 FAT_OUT_CUR_CLUS
-                   SEP #0x20
-                   BRA DUMP_SEC_LOOP$
-
-DUMP_WRITE_DIR$:   ; --- 7. Create FAT16 Directory Entry ---
-                   LDA #0x20
-                   STA .word0 FAT_ENT_ATTR
-                   REP #0x20
-                   LDA .word0 FAT_OUT_START_CLUS
-                   STA .word0 FAT_ENT_CLUS
-                   LDA .word0 SD_FILE_LEN
-                   STA .word0 FAT_ENT_SIZE
-                   STZ .word0 (FAT_ENT_SIZE+2)
-                   LDA .word0 SD_OUT_DIR_CLUS
-                   JSR .kbank FAT_CREATE_IN_A
-                   BCS DUMP_DIR_FULL$
-
-                   JSR .kbank SD_DESELECT
-                   LDY #M_DONE-M_SDFILE
-                   JSR .kbank KEP
-                   BRA DUMP_EXIT$
-
-DUMP_WR_ERR$:      JSR .kbank SD_DESELECT
-                   LDY #M_SDERR-M_SDFILE
-                   JSR .kbank KEP
-                   BRA DUMP_EXIT$
-
-DUMP_EXISTS$:      JSR .kbank SD_DESELECT
-                   LDY #M_EXISTS-M_SDFILE
-                   JSR .kbank KEP
-                   BRA DUMP_EXIT$
-
-DUMP_DIR_FULL$:    JSR .kbank SD_DESELECT
-                   LDY #M_DIRFULL-M_SDFILE
-                   JSR .kbank KEP
-                   BRA DUMP_EXIT$
-
-DUMP_DISK_FULL$:   JSR .kbank SD_DESELECT
-                   LDY #M_DSKFULL-M_SDFILE
-                   JSR .kbank KEP
-                   BRA DUMP_EXIT$
-
-DUMP_DONE$:        JSR .kbank SD_DESELECT
-                   LDY #M_DONE-M_SDFILE
-                   JSR .kbank KEP
-
-DUMP_EXIT$:        JSR .kbank SD_DESELECT
-                   JSR .kbank CRLF
-                   JSL LL_ENTRY
-                   SYS_EXIT               ; Macro, Restore caller DBR, RTL
-
-
-; ============================================================================
-; COMMAND: L - LOAD FILE FROM SD CARD INTO MEMORY (FAT16)
-; ============================================================================
-LOAD_ENTRY:        SYS_ENTER              ; Macro, Save caller DBR, switch DBR -> $1F
-                   JSR .kbank CRLF
-                   LDY #M_LOAD_PROMPT-M_SDFILE   ; Prompt " LOAD FILE: "
-                   JSR .kbank KEP
-                   JSR .kbank GET_PATH
-                   BCC LOAD_GN_OK$
-                   JSR .kbank CRLF
-                   JMP .kbank LOAD_ABORT
-LOAD_GN_OK$:
-
-                   ; --- 1. Mount FAT16, Resolve Path & Locate Entry ---
-                   JSR .kbank SD_ENSURE_MOUNTED
-                   BCC LOAD_MNT_OK$
-                   JMP .kbank LOAD_IO_ERR
-LOAD_MNT_OK$:
-                   JSR .kbank SD_RESOLVE_FILE_PATH
-                   BCC LOAD_SEARCH$
-                   JMP .kbank LOAD_NOT_FOUND
-
-LOAD_SEARCH$:      JSR .kbank FAT_FIND_IN_PATH
-                   BCC LOAD_CHK_DIR$
-                   JMP .kbank LOAD_NOT_FOUND
-
-LOAD_CHK_DIR$:     ; Reject subdirectory entries ($10)
-                   LDA .word0 FAT_ENT_ATTR
-                   AND #0x10
-                   BEQ LOAD_NOT_DIR$
-                   JMP .kbank LOAD_NOT_FOUND
-LOAD_NOT_DIR$:
-
-                   ; Reject files >= 64KB (FAT_ENT_SIZE+2 != 0)
-                   REP #0x20
-                   LDA .word0 (FAT_ENT_SIZE+2)
-                   BNE LOAD_PROT_16$
-                   LDA .word0 FAT_ENT_SIZE
-                   STA .word0 SD_FILE_LEN
-                   LDA .word0 FAT_ENT_CLUS
-                   STA .word0 FAT_IN_CUR_CLUS
-                   SEP #0x20
-                   STZ .word0 FAT_IN_SEC_IN_CLUS
-                   JSR .kbank SD_DESELECT
-
-                   ; --- 2. Prompt for Destination Address ---
-                   JSR .kbank BLANK
-                   JSL FROM_ENTRY                    ; Gets 24-bit address into ADDR_BANK:ADDR
-                   BCC LOAD_GOT_ADDR$
-                   JMP .kbank LOAD_ABORT
-
-LOAD_PROT_16$:     SEP #0x20
-                   JSR .kbank SD_DESELECT
-                   JMP .kbank LOAD_PROT_ERR
-
-                   ; --- 3. Protection Checks (Bank $00 only: protect $A000-$FFFF ROM/IO) ---
-LOAD_GOT_ADDR$:    LDA long:ADDR_BANK
-                   BNE LOAD_ADDR_OK$                 ; Non-zero banks ($01..$7F) are flat 64KB SRAM
-
-                   ; Safety check 1: Bank $00 target start must be below $A000
-                   LDA long:ADDR+1
-                   CMP #0xA0
-                   BCC LOAD_CHK_END$
-                   JMP .kbank LOAD_PROT_ERR
-
-LOAD_CHK_END$:     ; Safety check 2: Bank $00 target end (ADDR + SD_FILE_LEN) must not cross into $A000
-                   LDA long:ADDR
-                   CLC
-                   ADC .word0 SD_FILE_LEN
-                   LDA long:ADDR+1
-                   ADC .word0 (SD_FILE_LEN+1)
-                   CMP #0xA0
-                   BCC LOAD_ADDR_OK$
-                   JMP .kbank LOAD_PROT_ERR
-LOAD_ADDR_OK$:
-
-                   ; --- 4. Setup 24-bit Destination Pointer ---
-                   LDA long:ADDR
-                   STA dp:SRC_PTR
-                   LDA long:ADDR+1
-                   STA dp:SRC_PTR+1
-                   LDA long:ADDR_BANK
-                   STA dp:SRC_PTR+2
-
-                   REP #0x20
-                   LDA .word0 SD_FILE_LEN
-                   STA .word0 SD_LEN
-                   SEP #0x20
-                   BEQ LOAD_CHK_HI$
-                   BRA LOAD_STREAM$
-LOAD_CHK_HI$:      LDA .word0 (SD_LEN+1)
-                   BEQ LOAD_SUCCESS$
-
-LOAD_STREAM$:      ; --- 5. Stream Cluster Chain Into 24-bit Memory ---
-                   JSR .kbank SD_SELECT
-
-LOAD_SEC_LOOP$:    ; Advance cluster chain if FAT_IN_SEC_IN_CLUS == FAT_SEC_PER_CLUS
-                   LDA .word0 FAT_IN_SEC_IN_CLUS
-                   CMP .word0 FAT_SEC_PER_CLUS
-                   BNE LOAD_READ_SEC$
-
-                   STZ .word0 FAT_IN_SEC_IN_CLUS
-                   REP #0x20
-                   LDA .word0 FAT_IN_CUR_CLUS
-                   STA .word0 FAT_CLUS_ARG
-                   SEP #0x20
-                   JSR .kbank FAT_GET_ENTRY
-                   BCS LOAD_IO_ERR
-
-                   REP #0x20
-                   LDA .word0 FAT_CLUS_VAL
-                   CMP ##2
-                   BCC LOAD_IO_ERR_16$
-                   CMP .word0 FAT_MAX_CLUSTER
-                   BEQ LOAD_SET_CLUS_16$
-                   BCS LOAD_IO_ERR_16$
-LOAD_SET_CLUS_16$: STA .word0 FAT_IN_CUR_CLUS
-                   SEP #0x20
-
-LOAD_READ_SEC$:    JSR .kbank FAT_READ_IN_CUR_SEC
-                   BCS LOAD_IO_ERR
-                   INC .word0 FAT_IN_SEC_IN_CLUS
-
-                   ; Bulk MVN copy min(512, SD_LEN) bytes from SD_IN_BUF to [SRC_PTR]
-                   JSR .kbank SD_COPY_FROM_INBUF
-                   REP #0x20
-                   LDA .word0 SD_LEN
-                   SEP #0x20
-                   BNE LOAD_SEC_LOOP$
-
-                   JSR .kbank SD_DESELECT
-                   CLC
-
-LOAD_SUCCESS$:     LDY #M_DONE-M_SDFILE
-                   JSR .kbank KEP
-                   BRA LOAD_EXIT
-
-LOAD_IO_ERR_16$:   SEP #0x20
-LOAD_IO_ERR:       JSR .kbank SD_DESELECT
-                   LDY #M_SDERR-M_SDFILE
-                   JSR .kbank KEP
-                   BRA LOAD_EXIT
-
-LOAD_NOT_FOUND:    JSR .kbank SD_DESELECT
-                   LDY #M_NOTFOUND-M_SDFILE
-                   JSR .kbank KEP
-                   BRA LOAD_EXIT
-
-LOAD_PROT_ERR:     LDY #M_PROT_ERR-M_SDFILE
-                   JSR .kbank KEP
-                   BRA LOAD_EXIT
-
-LOAD_ABORT:        JSR .kbank SD_DESELECT
-
-LOAD_EXIT:         JSR .kbank CRLF
-                   JSL LL_ENTRY
-                   SYS_EXIT               ; Macro, Restore caller DBR, RTL
-
-
-; ============================================================================
 ; FAT16 STREAM SECTOR I/O HELPERS (CS must be asserted by caller)
 ; ============================================================================
 
@@ -551,6 +197,7 @@ SOO_ALLOC$:    ; Allocate initial data cluster
                STA .word0 FAT_OUT_START_CLUS
                STA .word0 FAT_OUT_CUR_CLUS
                STZ .word0 SD_OUT_LEN
+               STZ .word0 (SD_OUT_LEN+2)
                STZ .word0 SD_CKSUM
                STZ .word0 SD_OUT_IDX
                SEP #0x20
@@ -605,7 +252,9 @@ SPU_WR_DN$:
                ADC .word0 SD_CKSUM
                STA .word0 SD_CKSUM
                INC .word0 SD_OUT_LEN
-               INX
+               BNE SPU_LEN_OK$
+               INC .word0 (SD_OUT_LEN+2)
+SPU_LEN_OK$:   INX
                STX .word0 SD_OUT_IDX
                CPX ##512
                BNE SPU_DONE_8$
@@ -664,7 +313,8 @@ SCO_DIR_16$:   ; Populate FAT16 directory entry metadata
                STA .word0 FAT_ENT_CLUS
                LDA .word0 SD_OUT_LEN
                STA .word0 FAT_ENT_SIZE
-               STZ .word0 (FAT_ENT_SIZE+2)
+               LDA .word0 (SD_OUT_LEN+2)
+               STA .word0 (FAT_ENT_SIZE+2)
                SEP #0x30              ; Restore 8-bit A, X, Y
 
                LDA #0x20
@@ -8277,7 +7927,7 @@ FPD_OUT$:      PHX
 ; NON-INTERACTIVE SD-DOS API ENTRY POINTS FOR CALYPSI C RUNTIME
 ; All entries use SYS_ENTER / SYS_EXIT (caller DBR preserved, DBR=$1F inside).
 ; ============================================================================
-                .public SD_API_OPEN_IN, SD_API_OPEN_OUT
+                .public SD_API_OPEN_IN, SD_API_OPEN_OUT, SD_API_APPEND_OUT
                 .public SD_API_UNLINK, SD_API_RENAME, SD_API_FREE
                 .public SD_API_MKDIR, SD_API_RMDIR, SD_API_CHDIR, SD_API_GETCWD
                 .public SD_API_OPENDIR, SD_API_READDIR, SD_API_SEEK
@@ -8386,6 +8036,7 @@ SAPI_OO_ALC$:   REP #0x20
                 STA .word0 FAT_OUT_START_CLUS
                 STA .word0 FAT_OUT_CUR_CLUS
                 STZ .word0 SD_OUT_LEN
+                STZ .word0 (SD_OUT_LEN+2)
                 STZ .word0 SD_CKSUM
                 STZ .word0 SD_OUT_IDX
                 SEP #0x20
@@ -9755,6 +9406,10 @@ SSOS_SWAP$:
                 LDX .word0 (SD_OUT2_META+18)
                 STX .word0 (SD_OUT_NAME+8)
                 STA .word0 (SD_OUT2_META+18)
+                LDA .word0 (SD_OUT_LEN+2)
+                LDX .word0 (SD_OUT2_META+22)
+                STX .word0 (SD_OUT_LEN+2)
+                STA .word0 (SD_OUT2_META+22)
                 SEP #0x20
                 LDA .word0 (SD_OUT_NAME+10)
                 XBA
@@ -10334,3 +9989,685 @@ UXC_NOXOR$:     DEY
                 BRA UXC_BYTE_L$
 UXC_DONE$:      PLP
                 RTS
+; ============================================================================
+; BANK $20 EXTENDED SD-DOS ROUTINES (Placed in Bank20_MonitorAPI, same PBR=$20)
+;   - 24-bit DUMP_ENTRY / LOAD_ENTRY (>64 KB, PGZ_VALIDATE_RANGE protection)
+;   - FAT_READ_OUT_CUR_SEC & SD_API_APPEND_OUT (FAT16 append stream open)
+; ============================================================================
+                .section monitor_api_far, text
+
+; ============================================================================
+; COMMAND: D - DUMP 24-BIT MEMORY RANGE TO SD CARD (>64 KB CAPABLE)
+;   Valid SRAM ranges (enforced via PGZ_VALIDATE_RANGE):
+;     - Bank $00: $00:0200 .. $00:9FFF
+;     - Banks $01 .. $1E: $01:0000 .. $1E:FFFF (up to 1,920 KB contiguous)
+; ============================================================================
+DUMP_RTS2:         SYS_EXIT
+
+DUMP_ENTRY:        SYS_ENTER
+                   STZ .word0 SD_ACTIVE_FD
+                   JSR .kbank SD_SYNC_OUT_SLOT
+                   JSR .kbank CRLF
+                   JSL FROM_ENTRY             ; 24-bit FROM= into ADDR_BANK:ADDR
+                   BCS DUMP_RTS2
+                   JSR .kbank BLANK
+                   JSL ADDRS1_ENTRY
+                   ; Save 24-bit start address in SD_PGZ_ADDR[0..2]
+                   LDA long:ADDR
+                   STA .word0 SD_PGZ_ADDR
+                   LDA long:ADDR+1
+                   STA .word0 (SD_PGZ_ADDR+1)
+                   LDA long:ADDR_BANK
+                   STA .word0 (SD_PGZ_ADDR+2)
+                   STZ .word0 (SD_PGZ_ADDR+3)
+
+                   JSL TO_ENTRY               ; 24-bit inclusive TO= into ADDR_BANK:ADDR
+                   BCS DUMP_RTS2
+                   JSR .kbank CRLF
+
+                   ; Prompt and parse path/filename into SD_CMD_BUF
+                   LDY #M_SDFILE-M_SDFILE
+                   JSR .kbank KEP
+                   JSR .kbank GET_PATH
+                   BCC DUMP_GN_OK$
+                   JSR .kbank CRLF
+                   JMP .kbank DUMP_RTS2
+DUMP_GN_OK$:
+
+                   ; --- 1. Calculate 24-bit Inclusive Length = (TO - FROM) + 1 ---
+                   REP #0x20
+                   SEC
+                   LDA long:ADDR
+                   SBC .word0 SD_PGZ_ADDR
+                   STA .word0 SD_PGZ_LEN
+                   SEP #0x20
+                   LDA long:ADDR_BANK
+                   SBC .word0 (SD_PGZ_ADDR+2)
+                   BCS DUMP_LEN_SUB_OK$
+                   JMP .kbank DUMP_WR_ERR$    ; Reject if TO < FROM
+DUMP_LEN_SUB_OK$:
+                   STA .word0 (SD_PGZ_LEN+2)
+                   STZ .word0 (SD_PGZ_LEN+3)
+
+                   ; +1 for inclusive range [FROM..TO]
+                   REP #0x20
+                   INC .word0 SD_PGZ_LEN
+                   BNE DUMP_LEN_OK$
+                   SEP #0x20
+                   INC .word0 (SD_PGZ_LEN+2)
+                   BNE DUMP_LEN_OK8$
+                   JMP .kbank DUMP_WR_ERR$    ; Reject 16 MB wrap
+DUMP_LEN_OK$:      SEP #0x20
+DUMP_LEN_OK8$:
+
+                   ; --- 2. Enforce SRAM Range Protection ($00:0200-$00:9FFF, $01-$1E) ---
+                   JSR .kbank PGZ_VALIDATE_RANGE
+                   BCC DUMP_RANGE_OK$
+                   JMP .kbank DUMP_PROT_ERR$
+DUMP_RANGE_OK$:
+                   ; Save full 32-bit total size in SD_MV_SIZE for final directory entry
+                   REP #0x20
+                   LDA .word0 SD_PGZ_LEN
+                   STA .word0 SD_MV_SIZE
+                   STA .word0 SD_FILE_LEN
+                   LDA .word0 (SD_PGZ_LEN+2)
+                   STA .word0 (SD_MV_SIZE+2)
+                   SEP #0x20
+
+                   ; --- 3. Mount FAT16 & Resolve Target Path ---
+                   JSR .kbank SD_ENSURE_MOUNTED
+                   BCC DUMP_MNT_OK$
+                   JMP .kbank DUMP_WR_ERR$
+DUMP_MNT_OK$:
+                   JSR .kbank SD_RESOLVE_FILE_PATH
+                   BCC DUMP_PATH_OK$
+                   JMP .kbank DUMP_WR_ERR$
+DUMP_PATH_OK$:
+                   REP #0x20
+                   LDA .word0 SD_PATH_CLUS
+                   STA .word0 SD_OUT_DIR_CLUS
+
+DUMP_CHK_DUP$:     ; --- 4. Reject Duplicate Entry in Target Directory ---
+                   JSR .kbank FAT_FIND_IN_A
+                   BCS DUMP_NO_DUP$
+                   JMP .kbank DUMP_EXISTS$
+DUMP_NO_DUP$:
+
+                   ; --- 5. Allocate Initial FAT16 Cluster ---
+                   REP #0x20
+                   STZ .word0 FAT_PREV_CLUS
+                   SEP #0x20
+                   JSR .kbank FAT_ALLOC_CLUSTER
+                   BCC DUMP_INIT_CLUS_OK$
+                   JMP .kbank DUMP_DISK_FULL$
+DUMP_INIT_CLUS_OK$:
+
+                   REP #0x20
+                   LDA .word0 FAT_CLUS_ARG
+                   STA .word0 FAT_OUT_START_CLUS
+                   STA .word0 FAT_OUT_CUR_CLUS
+                   SEP #0x20
+                   STZ .word0 FAT_OUT_SEC_IN_CLUS
+
+                   ; --- 6. Stream 24-bit Source Memory Across Cluster Chain ---
+                   LDA .word0 SD_PGZ_ADDR
+                   STA dp:SRC_PTR
+                   LDA .word0 (SD_PGZ_ADDR+1)
+                   STA dp:SRC_PTR+1
+                   LDA .word0 (SD_PGZ_ADDR+2)
+                   STA dp:SRC_PTR+2
+
+DUMP_SEC_LOOP$:    ; chunk = min(512, 24-bit SD_PGZ_LEN) -> SD_LEN, subtract from SD_PGZ_LEN
+                   REP #0x20
+                   LDA .word0 (SD_PGZ_LEN+2)
+                   AND ##0x00FF
+                   BNE DUMP_FULL512$
+                   LDA .word0 SD_PGZ_LEN
+                   CMP ##512
+                   BCC DUMP_SET_CHUNK$
+DUMP_FULL512$:     LDA ##512
+DUMP_SET_CHUNK$:   STA .word0 SD_LEN
+                   STA .word0 TMP_MUL
+                   LDA .word0 SD_PGZ_LEN
+                   SEC
+                   SBC .word0 TMP_MUL
+                   STA .word0 SD_PGZ_LEN
+                   BCS DUMP_SUB_OK$
+                   SEP #0x20
+                   DEC .word0 (SD_PGZ_LEN+2)
+                   REP #0x20
+DUMP_SUB_OK$:      SEP #0x20
+
+                   ; Bulk MVN copy SD_LEN (1..512) bytes from [SRC_PTR] into SD_OUT_BUF (zero-padded)
+                   JSR .kbank SD_COPY_TO_OUTBUF
+
+                   ; Write SD_OUT_BUF to (FAT_OUT_CUR_CLUS, FAT_OUT_SEC_IN_CLUS)
+                   JSR .kbank FAT_WRITE_OUT_CUR_SEC
+                   BCS DUMP_WR_ERR$
+
+                   ; Check if 24-bit SD_PGZ_LEN == 0
+                   REP #0x20
+                   LDA .word0 (SD_PGZ_LEN+2)
+                   AND ##0x00FF
+                   ORA .word0 SD_PGZ_LEN
+                   SEP #0x20
+                   BEQ DUMP_WRITE_DIR$
+
+                   ; Advance sector within cluster; allocate/link new cluster on boundary
+                   INC .word0 FAT_OUT_SEC_IN_CLUS
+                   LDA .word0 FAT_OUT_SEC_IN_CLUS
+                   CMP .word0 FAT_SEC_PER_CLUS
+                   BNE DUMP_SEC_LOOP$
+
+                   STZ .word0 FAT_OUT_SEC_IN_CLUS
+                   REP #0x20
+                   LDA .word0 FAT_OUT_CUR_CLUS
+                   STA .word0 FAT_PREV_CLUS
+                   SEP #0x20
+                   JSR .kbank FAT_ALLOC_CLUSTER
+                   BCS DUMP_DISK_FULL$
+                   REP #0x20
+                   LDA .word0 FAT_CLUS_ARG
+                   STA .word0 FAT_OUT_CUR_CLUS
+                   SEP #0x20
+                   BRA DUMP_SEC_LOOP$
+
+DUMP_WRITE_DIR$:   ; --- 7. Create FAT16 Directory Entry (full 32-bit size) ---
+                   LDA #0x20
+                   STA .word0 FAT_ENT_ATTR
+                   REP #0x20
+                   LDA .word0 FAT_OUT_START_CLUS
+                   STA .word0 FAT_ENT_CLUS
+                   LDA .word0 SD_MV_SIZE
+                   STA .word0 FAT_ENT_SIZE
+                   LDA .word0 (SD_MV_SIZE+2)
+                   STA .word0 (FAT_ENT_SIZE+2)
+                   LDA .word0 SD_OUT_DIR_CLUS
+                   JSR .kbank FAT_CREATE_IN_A
+                   BCS DUMP_DIR_FULL$
+
+                   JSR .kbank SD_DESELECT
+                   LDY #M_DONE-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_PROT_ERR$:    LDY #M_PROT_ERR-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_WR_ERR$:      JSR .kbank SD_DESELECT
+                   LDY #M_SDERR-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_EXISTS$:      JSR .kbank SD_DESELECT
+                   LDY #M_EXISTS-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_DIR_FULL$:    JSR .kbank SD_DESELECT
+                   LDY #M_DIRFULL-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_DISK_FULL$:   JSR .kbank SD_DESELECT
+                   LDY #M_DSKFULL-M_SDFILE
+                   JSR .kbank KEP
+                   BRA DUMP_EXIT$
+
+DUMP_EXIT$:        JSR .kbank SD_DESELECT
+                   JSR .kbank CRLF
+                   JSL LL_ENTRY
+                   SYS_EXIT
+
+; ============================================================================
+; COMMAND: L - LOAD FILE FROM SD CARD INTO 24-BIT SRAM (>64 KB CAPABLE)
+;   Valid SRAM targets (enforced via PGZ_VALIDATE_RANGE):
+;     - Bank $00: $00:0200 .. $00:9FFF
+;     - Banks $01 .. $1E: $01:0000 .. $1E:FFFF (up to 1,920 KB contiguous)
+; ============================================================================
+LOAD_ENTRY:        SYS_ENTER
+                   STZ .word0 SD_ACTIVE_FD
+                   JSR .kbank SD_SYNC_IN_SLOT
+                   JSR .kbank CRLF
+                   LDY #M_LOAD_PROMPT-M_SDFILE
+                   JSR .kbank KEP
+                   JSR .kbank GET_PATH
+                   BCC LOAD_GN_OK$
+                   JSR .kbank CRLF
+                   JMP .kbank LOAD_ABORT
+LOAD_GN_OK$:
+
+                   ; --- 1. Mount FAT16, Resolve Path & Locate Entry ---
+                   JSR .kbank SD_ENSURE_MOUNTED
+                   BCC LOAD_MNT_OK$
+                   JMP .kbank LOAD_IO_ERR
+LOAD_MNT_OK$:
+                   JSR .kbank SD_RESOLVE_FILE_PATH
+                   BCC LOAD_SEARCH$
+                   JMP .kbank LOAD_NOT_FOUND
+
+LOAD_SEARCH$:      JSR .kbank FAT_FIND_IN_PATH
+                   BCC LOAD_CHK_DIR$
+                   JMP .kbank LOAD_NOT_FOUND
+
+LOAD_CHK_DIR$:     ; Reject subdirectory entries ($10)
+                   LDA .word0 FAT_ENT_ATTR
+                   AND #0x10
+                   BEQ LOAD_NOT_DIR$
+                   JMP .kbank LOAD_NOT_FOUND
+LOAD_NOT_DIR$:
+
+                   ; Reject files >= 16 MB (FAT_ENT_SIZE+3 != 0)
+                   LDA .word0 (FAT_ENT_SIZE+3)
+                   BEQ LOAD_SZ_OK$
+                   JSR .kbank SD_DESELECT
+                   JMP .kbank LOAD_PROT_ERR
+LOAD_SZ_OK$:
+                   REP #0x20
+                   LDA .word0 FAT_ENT_SIZE
+                   STA .word0 SD_PGZ_LEN
+                   STA .word0 SD_FILE_LEN
+                   LDA .word0 (FAT_ENT_SIZE+2)
+                   STA .word0 (SD_PGZ_LEN+2)
+                   LDA .word0 FAT_ENT_CLUS
+                   STA .word0 FAT_IN_CUR_CLUS
+                   SEP #0x20
+                   STZ .word0 FAT_IN_SEC_IN_CLUS
+                   JSR .kbank SD_DESELECT
+
+                   ; --- 2. Prompt for 24-bit Destination Address ---
+                   JSR .kbank BLANK
+                   JSL FROM_ENTRY
+                   BCC LOAD_GOT_ADDR$
+                   JMP .kbank LOAD_ABORT
+
+                   ; --- 3. Enforce SRAM Protection via PGZ_VALIDATE_RANGE ---
+LOAD_GOT_ADDR$:    LDA long:ADDR
+                   STA .word0 SD_PGZ_ADDR
+                   LDA long:ADDR+1
+                   STA .word0 (SD_PGZ_ADDR+1)
+                   LDA long:ADDR_BANK
+                   STA .word0 (SD_PGZ_ADDR+2)
+                   STZ .word0 (SD_PGZ_ADDR+3)
+
+                   ; 0-byte file: validate target bank/offset only, then succeed
+                   LDA .word0 SD_PGZ_LEN
+                   ORA .word0 (SD_PGZ_LEN+1)
+                   ORA .word0 (SD_PGZ_LEN+2)
+                   BNE LOAD_VAL_RANGE$
+                   LDA .word0 (SD_PGZ_ADDR+2)
+                   CMP #0x1F
+                   BCC LOAD_Z_CHK0$
+                   JMP .kbank LOAD_PROT_ERR
+LOAD_Z_CHK0$:      BNE LOAD_Z_OK$
+                   LDA .word0 (SD_PGZ_ADDR+1)
+                   CMP #0x02
+                   BCC LOAD_Z_PROT$
+                   CMP #0xA0
+                   BCC LOAD_Z_OK$
+LOAD_Z_PROT$:      JMP .kbank LOAD_PROT_ERR
+LOAD_Z_OK$:        JMP .kbank LOAD_SUCCESS$
+
+LOAD_VAL_RANGE$:   JSR .kbank PGZ_VALIDATE_RANGE
+                   BCC LOAD_ADDR_OK$
+                   JMP .kbank LOAD_PROT_ERR
+LOAD_ADDR_OK$:
+
+                   ; --- 4. Setup 24-bit Destination Pointer ---
+                   LDA .word0 SD_PGZ_ADDR
+                   STA dp:SRC_PTR
+                   LDA .word0 (SD_PGZ_ADDR+1)
+                   STA dp:SRC_PTR+1
+                   LDA .word0 (SD_PGZ_ADDR+2)
+                   STA dp:SRC_PTR+2
+
+                   ; --- 5. Stream Cluster Chain Into 24-bit SRAM ---
+                   JSR .kbank SD_SELECT
+                   BCC LOAD_SEC_LOOP$
+                   JMP .kbank LOAD_IO_ERR
+
+LOAD_SEC_LOOP$:    LDA .word0 FAT_IN_SEC_IN_CLUS
+                   CMP .word0 FAT_SEC_PER_CLUS
+                   BNE LOAD_READ_SEC$
+
+                   STZ .word0 FAT_IN_SEC_IN_CLUS
+                   REP #0x20
+                   LDA .word0 FAT_IN_CUR_CLUS
+                   STA .word0 FAT_CLUS_ARG
+                   SEP #0x20
+                   JSR .kbank FAT_GET_ENTRY
+                   BCS LOAD_IO_ERR
+
+                   REP #0x20
+                   LDA .word0 FAT_CLUS_VAL
+                   CMP ##2
+                   BCC LOAD_IO_ERR_16$
+                   CMP .word0 FAT_MAX_CLUSTER
+                   BEQ LOAD_SET_CLUS_16$
+                   BCS LOAD_IO_ERR_16$
+LOAD_SET_CLUS_16$: STA .word0 FAT_IN_CUR_CLUS
+                   SEP #0x20
+
+LOAD_READ_SEC$:    JSR .kbank FAT_READ_IN_CUR_SEC
+                   BCS LOAD_IO_ERR
+                   INC .word0 FAT_IN_SEC_IN_CLUS
+
+                   ; chunk = min(512, 24-bit SD_PGZ_LEN) -> SD_LEN, subtract from SD_PGZ_LEN
+                   REP #0x20
+                   LDA .word0 (SD_PGZ_LEN+2)
+                   AND ##0x00FF
+                   BNE LOAD_FULL512$
+                   LDA .word0 SD_PGZ_LEN
+                   CMP ##512
+                   BCC LOAD_SET_CHUNK$
+LOAD_FULL512$:     LDA ##512
+LOAD_SET_CHUNK$:   STA .word0 SD_LEN
+                   STA .word0 TMP_MUL
+                   LDA .word0 SD_PGZ_LEN
+                   SEC
+                   SBC .word0 TMP_MUL
+                   STA .word0 SD_PGZ_LEN
+                   BCS LOAD_SUB_OK$
+                   SEP #0x20
+                   DEC .word0 (SD_PGZ_LEN+2)
+                   REP #0x20
+LOAD_SUB_OK$:      SEP #0x20
+
+                   ; Bulk MVN copy SD_LEN bytes from SD_IN_BUF to [SRC_PTR]
+                   JSR .kbank SD_COPY_FROM_INBUF
+
+                   REP #0x20
+                   LDA .word0 (SD_PGZ_LEN+2)
+                   AND ##0x00FF
+                   ORA .word0 SD_PGZ_LEN
+                   SEP #0x20
+                   BNE LOAD_SEC_LOOP$
+
+                   JSR .kbank SD_DESELECT
+                   CLC
+
+LOAD_SUCCESS$:     LDY #M_DONE-M_SDFILE
+                   JSR .kbank KEP
+                   BRA LOAD_EXIT
+
+LOAD_IO_ERR_16$:   SEP #0x20
+LOAD_IO_ERR:       JSR .kbank SD_DESELECT
+                   LDY #M_SDERR-M_SDFILE
+                   JSR .kbank KEP
+                   BRA LOAD_EXIT
+
+LOAD_NOT_FOUND:    JSR .kbank SD_DESELECT
+                   LDY #M_NOTFOUND-M_SDFILE
+                   JSR .kbank KEP
+                   BRA LOAD_EXIT
+
+LOAD_PROT_ERR:     LDY #M_PROT_ERR-M_SDFILE
+                   JSR .kbank KEP
+                   BRA LOAD_EXIT
+
+LOAD_ABORT:        JSR .kbank SD_DESELECT
+
+LOAD_EXIT:         JSR .kbank CRLF
+                   JSL LL_ENTRY
+                   SYS_EXIT
+
+; ----------------------------------------------------------------------------
+; FAT_READ_OUT_CUR_SEC: Read 512 bytes from (FAT_OUT_CUR_CLUS, FAT_OUT_SEC_IN_CLUS)
+;                       into active output buffer (SD_OUT_BUF or SD_OUT2_BUF).
+; ----------------------------------------------------------------------------
+FAT_READ_OUT_CUR_SEC:
+                REP #0x20
+                LDA .word0 FAT_OUT_CUR_CLUS
+                STA .word0 FAT_CLUS_ARG
+                SEP #0x20
+                JSR .kbank FAT_CLUSTER_TO_LBA
+                BCS FROCS_ERR$
+
+                REP #0x20
+                LDA .word0 FAT_OUT_SEC_IN_CLUS
+                AND ##0x00FF
+                CLC
+                ADC .word0 SD_LBA
+                STA .word0 SD_LBA
+                LDA .word0 (SD_LBA+2)
+                ADC ##0
+                STA .word0 (SD_LBA+2)
+                SEP #0x20
+
+                LDA .word0 SD_CUR_OUT_SLOT
+                BNE FROCS_BUF2$
+                LDA #.byte0 SD_OUT_BUF
+                STA dp:DST_PTR
+                LDA #.byte1 SD_OUT_BUF
+                STA dp:DST_PTR+1
+                BRA FROCS_RD$
+FROCS_BUF2$:    LDA #.byte0 SD_OUT2_BUF
+                STA dp:DST_PTR
+                LDA #.byte1 SD_OUT2_BUF
+                STA dp:DST_PTR+1
+FROCS_RD$:      JSR .kbank SD_READ_SECTOR_LBA
+                RTS
+FROCS_ERR$:     SEC
+                RTS
+
+; ----------------------------------------------------------------------------
+; SD_API_APPEND_OUT: Open existing file for append, or create if missing.
+; In:  SD_ACTIVE_FD = slot (0 or 1), SD_CMD_BUF = NUL-terminated path
+; Out: C=0 OK (SD_OUT_LEN holds initial 32-bit size), C=1 error
+; ----------------------------------------------------------------------------
+SD_API_APPEND_OUT:
+                SYS_ENTER
+                PHX
+                PHY
+                JSR .kbank SD_SAVE_DP
+                JSR .kbank SD_SYNC_OUT_SLOT
+                JSR .kbank SD_ENSURE_MOUNTED
+                BCS SAAO_ERR_TR$
+                LDX #0
+                JSR .kbank SD_RESOLVE_PATH
+                BCS SAAO_ERR_TR$
+                LDA .word0 SD_PATH_FLAGS
+                BEQ SAAO_PATH_OK$
+SAAO_ERR_TR$:   JMP .kbank SAAO_ERR$
+
+SAAO_PATH_OK$:  LDX #0
+SAAO_CPY_N$:    LDA .word0 FAT_NAME_BUF,X
+                STA .word0 SD_OUT_NAME,X
+                INX
+                CPX #11
+                BNE SAAO_CPY_N$
+
+                REP #0x20
+                LDA .word0 SD_PATH_CLUS
+                STA .word0 SD_OUT_DIR_CLUS
+                JSR .kbank FAT_FIND_IN_A
+                BCC SAAO_EXISTS$
+
+                ; File does not exist -> create new empty output stream
+SAAO_NEW_FILE$: REP #0x20
+                STZ .word0 FAT_PREV_CLUS
+                SEP #0x20
+                JSR .kbank FAT_ALLOC_CLUSTER
+                BCS SAAO_ERR_TR$
+                REP #0x20
+                LDA .word0 FAT_CLUS_ARG
+                STA .word0 FAT_OUT_START_CLUS
+                STA .word0 FAT_OUT_CUR_CLUS
+                STZ .word0 SD_OUT_LEN
+                STZ .word0 (SD_OUT_LEN+2)
+                STZ .word0 SD_CKSUM
+                STZ .word0 SD_OUT_IDX
+                SEP #0x20
+                STZ .word0 FAT_OUT_SEC_IN_CLUS
+                JMP .kbank SAAO_OK$
+
+SAAO_EXISTS$:   ; Reject subdirectories ($10)
+                LDA .word0 FAT_ENT_ATTR
+                AND #0x10
+                BNE SAAO_ERR_TR$
+
+                ; Check for existing 0-byte file
+                REP #0x20
+                LDA .word0 FAT_ENT_SIZE
+                ORA .word0 (FAT_ENT_SIZE+2)
+                BNE SAAO_NONZERO$
+
+                ; 0-byte file: reuse existing cluster if valid (>=2), else allocate one
+                LDA .word0 FAT_ENT_CLUS
+                CMP ##2
+                BCC SAAO_NEW_FILE$
+                CMP .word0 FAT_MAX_CLUSTER
+                BEQ SAAO_Z_REUSE$
+                BCS SAAO_NEW_FILE$
+SAAO_Z_REUSE$:  STA .word0 FAT_OUT_START_CLUS
+                STA .word0 FAT_OUT_CUR_CLUS
+                STZ .word0 SD_OUT_LEN
+                STZ .word0 (SD_OUT_LEN+2)
+                STZ .word0 SD_CKSUM
+                STZ .word0 SD_OUT_IDX
+                SEP #0x20
+                STZ .word0 FAT_OUT_SEC_IN_CLUS
+                JMP .kbank SAAO_OK$
+
+SAAO_NONZERO$:  ; Validate starting cluster (2..FAT_MAX_CLUSTER)
+                LDA .word0 FAT_ENT_CLUS
+                CMP ##2
+                BCS SAAO_C_MIN_OK$
+                JMP .kbank SAAO_ERR16$
+SAAO_C_MIN_OK$: CMP .word0 FAT_MAX_CLUSTER
+                BEQ SAAO_START_OK$
+                BCC SAAO_START_OK$
+                JMP .kbank SAAO_ERR16$
+SAAO_START_OK$: STA .word0 FAT_OUT_START_CLUS
+                STA .word0 FAT_OUT_CUR_CLUS
+
+                ; Preserve 32-bit existing size in SD_OUT_LEN[0..3]
+                LDA .word0 FAT_ENT_SIZE
+                STA .word0 SD_OUT_LEN
+                LDA .word0 (FAT_ENT_SIZE+2)
+                STA .word0 (SD_OUT_LEN+2)
+                STZ .word0 SD_CKSUM
+
+                ; tail_off = FAT_ENT_SIZE & 511 -> SD_CMD_BUF+14
+                LDA .word0 FAT_ENT_SIZE
+                AND ##0x01FF
+                STA .word0 (SD_CMD_BUF+14)
+
+                ; last_byte = FAT_ENT_SIZE - 1 -> SD_CMD_BUF+8..11
+                SEC
+                LDA .word0 FAT_ENT_SIZE
+                SBC ##1
+                STA .word0 (SD_CMD_BUF+8)
+                LDA .word0 (FAT_ENT_SIZE+2)
+                SBC ##0
+                STA .word0 (SD_CMD_BUF+10)
+
+                ; sec_rem = last_byte >> 9 -> SD_CMD_BUF+12 (16-bit, up to 32 MiB)
+                SEP #0x20
+                LDA .word0 (SD_CMD_BUF+11)
+                LSR A
+                REP #0x20
+                LDA .word0 (SD_CMD_BUF+9)
+                ROR A
+                STA .word0 (SD_CMD_BUF+12)
+
+                ; Zero-extend FAT_SEC_PER_CLUS into SD_CMD_BUF+16
+                LDA .word0 FAT_SEC_PER_CLUS
+                AND ##0x00FF
+                STA .word0 (SD_CMD_BUF+16)
+
+                ; Walk cluster chain while sec_rem >= FAT_SEC_PER_CLUS
+SAAO_CLOOP$:    SEC
+                LDA .word0 (SD_CMD_BUF+12)
+                SBC .word0 (SD_CMD_BUF+16)
+                BCC SAAO_AT_LAST$
+                STA .word0 (SD_CMD_BUF+12)
+
+                LDA .word0 FAT_OUT_CUR_CLUS
+                STA .word0 FAT_CLUS_ARG
+                SEP #0x20
+                JSR .kbank FAT_GET_ENTRY
+                BCC SAAO_FGET_OK$
+                JMP .kbank SAAO_ERR$
+SAAO_FGET_OK$:  REP #0x20
+                LDA .word0 FAT_CLUS_VAL
+                CMP ##2
+                BCS SAAO_C2_OK$
+                JMP .kbank SAAO_ERR16$
+SAAO_C2_OK$:    CMP .word0 FAT_MAX_CLUSTER
+                BEQ SAAO_NEXT_C$
+                BCC SAAO_NEXT_C$
+                JMP .kbank SAAO_ERR16$
+SAAO_NEXT_C$:   STA .word0 FAT_OUT_CUR_CLUS
+                BRA SAAO_CLOOP$
+
+SAAO_AT_LAST$:  ; SD_CMD_BUF+12 (lo) = sector index of last byte (0..SPC-1)
+                LDA .word0 (SD_CMD_BUF+14)
+                BEQ SAAO_ALIGNED$
+
+                ; Partial last sector: preload into active output buffer & set SD_OUT_IDX
+                STA .word0 SD_OUT_IDX
+                SEP #0x20
+                LDA .word0 (SD_CMD_BUF+12)
+                STA .word0 FAT_OUT_SEC_IN_CLUS
+                JSR .kbank FAT_READ_OUT_CUR_SEC
+                BCS SAAO_ERR$
+                BRA SAAO_OK$
+
+SAAO_ALIGNED$:  ; Exact 512-byte boundary: start new bytes at next sector offset 0
+                STZ .word0 SD_OUT_IDX
+                SEP #0x20
+                LDA .word0 (SD_CMD_BUF+12)
+                INC A
+                CMP .word0 FAT_SEC_PER_CLUS
+                BCC SAAO_SAME_CL$
+
+                ; Exact cluster boundary: reuse pre-allocated next cluster if present, else alloc
+                STZ .word0 FAT_OUT_SEC_IN_CLUS
+                REP #0x20
+                LDA .word0 FAT_OUT_CUR_CLUS
+                STA .word0 FAT_CLUS_ARG
+                SEP #0x20
+                JSR .kbank FAT_GET_ENTRY
+                BCS SAAO_ERR$
+                REP #0x20
+                LDA .word0 FAT_CLUS_VAL
+                CMP ##2
+                BCC SAAO_ALLOC_N$
+                CMP .word0 FAT_MAX_CLUSTER
+                BEQ SAAO_REUSE_N$
+                BCS SAAO_ALLOC_N$
+SAAO_REUSE_N$:  STA .word0 FAT_OUT_CUR_CLUS
+                SEP #0x20
+                BRA SAAO_OK$
+
+SAAO_ALLOC_N$:  LDA .word0 FAT_OUT_CUR_CLUS
+                STA .word0 FAT_PREV_CLUS
+                SEP #0x20
+                JSR .kbank FAT_ALLOC_CLUSTER
+                BCS SAAO_ERR$
+                JSR .kbank FAT_FLUSH_WIN
+                BCS SAAO_ERR$
+                REP #0x20
+                LDA .word0 FAT_CLUS_ARG
+                STA .word0 FAT_OUT_CUR_CLUS
+                SEP #0x20
+                BRA SAAO_OK$
+
+SAAO_SAME_CL$:  STA .word0 FAT_OUT_SEC_IN_CLUS
+
+SAAO_OK$:       JSR .kbank SD_DESELECT
+                JSR .kbank SD_RESTORE_DP
+                PLY
+                PLX
+                CLC
+                SYS_EXIT
+
+SAAO_ERR16$:    SEP #0x20
+SAAO_ERR$:      JSR .kbank SD_DESELECT
+                JSR .kbank SD_RESTORE_DP
+                PLY
+                PLX
+                SEC
+                SYS_EXIT

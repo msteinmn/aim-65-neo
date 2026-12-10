@@ -15,14 +15,14 @@
         .extern FAT_FREE_VALID, FAT_WIN_DIRTY, FAT_CUR_DIR_CLUS, FAT_WIN_SEC
                 .extern INIT_UART, OUTTTY_B, GETTTY_B, GETTTY, GETKY, KBD_IRQ_CAPTURE_EMU, KBD_IRQ_CAPTURE_NAT
                 .extern RTC_READ_REG, RTC_WRITE_REG
-                .extern SD_API_OPEN_IN, SD_API_OPEN_OUT, SD_API_READ_BYTE
+                .extern SD_API_OPEN_IN, SD_API_OPEN_OUT, SD_API_APPEND_OUT, SD_API_READ_BYTE
                 .extern SD_API_UNLINK, SD_API_RENAME, SD_API_FREE
                 .extern SD_API_MKDIR, SD_API_RMDIR, SD_API_CHDIR, SD_API_GETCWD
                 .extern SD_API_OPENDIR, SD_API_READDIR, SD_API_SEEK
                 .public CALYPSI_WARM_START, CALYPSI_SYS_INFO
                 .public CALYPSI_UART_PUTC, CALYPSI_UART_GETC, CALYPSI_UART_POLL
                 .public CALYPSI_RTC_GET, CALYPSI_RTC_SET
-                .public CALYPSI_SD_OPEN_IN, CALYPSI_SD_OPEN_OUT
+                .public CALYPSI_SD_OPEN_IN, CALYPSI_SD_OPEN_OUT, CALYPSI_SD_OPEN_APPEND
                 .public CALYPSI_SD_READ_BYTE, CALYPSI_SD_WRITE_BYTE
                 .public CALYPSI_SD_CLOSE_IN, CALYPSI_SD_CLOSE_OUT
                 .public CALYPSI_SD_UNLINK, CALYPSI_SD_RENAME, CALYPSI_SD_FREE
@@ -3446,6 +3446,33 @@ CALYPSI_SD_OPEN_OUT:
                 CLC
                 RTL
 CSOO_ERR$:      REP #0x30
+                PLB
+                PLD
+                LDA ##0xFFFF
+                SEC
+                RTL
+
+; Vector 24 ($00FF7C): Open/append SD file for writing (path in Bank $1F SD_CMD_BUF)
+CALYPSI_SD_OPEN_APPEND:
+                PHD
+                PHB
+                SEP #0x30
+                LDA #0x00
+                PHA
+                PLB
+                LDA #0x00
+                XBA
+                LDA #0x00
+                TCD
+                JSL SD_API_APPEND_OUT
+                BCS CSOA_ERR$
+                REP #0x30
+                PLB
+                PLD
+                LDA ##0x0000
+                CLC
+                RTL
+CSOA_ERR$:      REP #0x30
                 PLB
                 PLD
                 LDA ##0xFFFF

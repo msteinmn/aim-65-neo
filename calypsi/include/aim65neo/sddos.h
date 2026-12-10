@@ -12,6 +12,8 @@ extern "C" {
 void    sd_set_active_fd(uint8_t slot);
 int     sd_open_in(const char *filename);
 int     sd_open_out(const char *filename);
+int     sd_open_append(const char *filename);
+uint32_t sd_get_out_pos(void);
 int     sd_read_byte(void);
 size_t  sd_read_block(void *dst, size_t count);
 size_t  sd_write_block(const void *src, size_t count);

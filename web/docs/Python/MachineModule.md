@@ -485,13 +485,12 @@ or the CPU `IRQ` line? `CB1` would be the clean case (source identifiable from
 |---|---|
 | **2 read + 2 write** streams (`NUM_SD_SLOTS 2`, separate bases) | Cap open files at 4; raise `OSError(EMFILE)` beyond |
 | `O_RDWR` falls into the *output* branch | `"r+"`, `"w+"`, `"a+"` must raise `ValueError` |
-| `sd_open_out` creates/truncates | `"a"` unsupported, or implement as read-modify-rewrite |
+| `sd_open_out` truncates; `sd_open_append` (`$00FF7C`) appends | `"a"` and `"ab"` supported natively via `O_APPEND` in `_Stub_open()` |
 | Seek is input-only; output honours only `SEEK_CUR, 0` | `f.seek()` on a write file raises `OSError(ESPIPE)` |
 | `SD_CMD_BUF` is one shared 80-byte buffer in bank `$1F` | Paths, seek args, flash params and readdir records all share it. No interleaving |
 | `sd_total_clusters()` returns **total**, not free | `os.statvfs()` cannot report free space accurately — **OPEN** |
 
-**Supported modes: `"r"`, `"rb"`, `"w"`, `"wb"` only.** Everything else raises
-explicitly rather than silently misbehaving.
+**Supported modes: `"r"`, `"rb"`, `"w"`, `"wb"`, `"a"`, `"ab"`.** Mixed read/write (`+`) modes are unsupported.
 
 ### 7.3 Implementation strategy
 
@@ -783,9 +782,7 @@ Unrelated to this design, but each has already caused or could cause confusion:
    (32-byte header at `$25:1000–$25:101F`, 16 entries).
 3. **Math ROM section comments** — **FIXED** in `web/docs/Math_ROM/Math-ROM Dev Guide.md`
    (`math_opt_code` starts at `$25:1020`).
-4. **`sddos.h`** — `_sd_seek_raw` documented as "Returns 0..255 on success, or
-   -1 on EOF". The C runtime uses `== 0` as the success test and the buffer
-   carries the new position. The comment appears copied from `sd_read_byte`.
+4. **`sddos.h`** — **FIXED** in `C_headers_API_reference.md` (`_sd_seek_raw` returns `0` on success with the new 32-bit position written into `buf5[0..3]`).
 5. **User guide draft** — the filesystem section assumes a flat directory and
    refuse-to-overwrite. The platform is FAT16 with subdirectories and
    truncating open. Requires rewriting.
@@ -804,7 +801,7 @@ Unrelated to this design, but each has already caused or could cause confusion:
 | **Polled T1, no interrupt** | Delta accumulation is sufficient; IRQ buys nothing during `SEI` and costs a vector hook |
 | Cycle-domain time, RTC for wall time | Honest about a variable-clock machine |
 | RTC IRQ rejected for timebase | Too coarse; unserveable at 1 Hz; reintroduces IRQ complexity |
-| VFS on existing stubs, modes `r/rb/w/wb` | Slot management already tested; other modes unsupported by the platform |
+| VFS on existing stubs, modes `r/rb/w/wb/a/ab` | Slot management and `O_APPEND` (`$00FF7C`) already tested |
 | Math ROM adopted, register block hidden in the library | Speed, zero RAM cost, clean hardware co-processor upgrade path |
 | Only owned pins exposed as `Pin` (with `PA6` input-only) | Prevents silent corruption of monitor-owned devices and SD card detect |
 | Guard rails on memory writes in debug builds | Turns crashes into teachable exceptions |

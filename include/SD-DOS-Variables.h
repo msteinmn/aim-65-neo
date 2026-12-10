@@ -21,7 +21,7 @@ SD_DP_SAVE:     .space 7                    ; Saves DST_PTR (2), SRC_PTR (3), ZP
 
 ; --- Dedicated Output Stream State (SD_OPEN_OUT / SD_PUTC / SD_CLOSE_OUT) ---
 SD_OUT_NAME:    .space 11                   ; 11-byte normalized 8.3 output filename
-SD_OUT_LEN:     .space 2                    ; 2-byte total bytes written
+SD_OUT_LEN:     .space 4                    ; 4-byte (32-bit) total bytes written
 SD_OUT_BUF:     .space 512                  ; 512-byte write sector buffer
 SD_OUT_IDX:     .space 2                    ; 2-byte write offset (0..512)
 
@@ -140,7 +140,7 @@ SD_CUR_OUT_SLOT:.space 1                    ; Currently loaded output slot (0 or
 SD_IN2_BUF:     .space 512                  ; 512-byte read sector buffer for input slot 1
 SD_IN2_META:    .space 20                   ; 19-byte saved state for input slot 1
 SD_OUT2_BUF:    .space 512                  ; 512-byte write sector buffer for output slot 1
-SD_OUT2_META:   .space 24                   ; 22-byte saved state for output slot 1
+SD_OUT2_META:   .space 24                   ; 24-byte saved state for output slot 1
 
 ; --- Bi-Directional UART File Transfer State (Bank $1F BSS) ---
 UART_XFER_BUF:  .space 512                  ; 512-byte payload staging buffer

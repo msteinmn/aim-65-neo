@@ -910,3 +910,146 @@ def test_sd_sdsc_write_sector_byte_addressing(sd_sandbox) -> None:
     assert res_wr.carry is False
     assert res_wr.tx_bytes[:6] == [0x58, 0x00, 0x10, 0x00, 0x00, 0xFF]
     assert res_wr.tx_bytes[7] == 0xFE
+
+
+def test_sd_api_append_out_new_partial_sector_and_cluster_boundaries(sd_sandbox, sd_integrity_guard) -> None:
+    """
+    Verify SD_API_APPEND_OUT across:
+      1. Non-existent file (creates new file)
+      2. Existing 0-byte file
+      3. Partial last sector (100 B + 150 B -> 250 B)
+      4. Exact 512-byte sector boundary (512 B + 100 B -> 612 B)
+      5. Exact 4,096-byte cluster boundary (4,096 B + 200 B -> 4,296 B)
+    """
+    sd_sandbox.reset(boot_monitor=True)
+    assert sd_sandbox.call("SD_INIT_CARD").carry is False
+    sd_sandbox.harness.send(b"Y")
+    sd_sandbox.call("INIT_DISK_ENTRY", dbr=0x00, max_steps=1_500_000)
+
+    cmd_buf = sd_sandbox.sym("SD_CMD_BUF")
+    active_fd = sd_sandbox.sym("SD_ACTIVE_FD")
+    sd_sandbox.write_u8(active_fd, 0)
+
+    def _stage_name(name: str) -> None:
+        raw = name.encode("ascii") + b"\x00"
+        for i, b in enumerate(raw):
+            sd_sandbox.write_u8(cmd_buf + i, b)
+
+    def _write_bytes(data: bytes) -> None:
+        for b in data:
+            res = sd_sandbox.call("SD_PUTC_ENTRY", a=b, dbr=0x00)
+            assert (res.a & 0xFF) == b
+
+    def _read_all(name: str) -> bytes:
+        _stage_name(name)
+        assert sd_sandbox.call("SD_API_OPEN_IN", dbr=0x00).carry is False
+        out = bytearray()
+        while True:
+            r = sd_sandbox.call("SD_API_READ_BYTE", dbr=0x00)
+            if r.carry:
+                break
+            out.append(r.a & 0xFF)
+        assert sd_sandbox.call("SD_CLOSE_IN_ENTRY", dbr=0x00).carry is False
+        return bytes(out)
+
+    # 1. Append to missing file -> creates new file
+    _stage_name("APP1.BIN")
+    assert sd_sandbox.call("SD_API_APPEND_OUT", dbr=0x00).carry is False
+    p1 = bytes((i & 0xFF) for i in range(100))
+    _write_bytes(p1)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+
+    # 2. Append to partial sector (100 B + 150 B = 250 B)
+    _stage_name("APP1.BIN")
+    assert sd_sandbox.call("SD_API_APPEND_OUT", dbr=0x00).carry is False
+    assert sd_sandbox.read_u16("SD_OUT_LEN") == 100
+    p2 = bytes(((i ^ 0x5A) & 0xFF) for i in range(150))
+    _write_bytes(p2)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+    assert _read_all("APP1.BIN") == p1 + p2
+
+    # 3. Existing 0-byte file -> append 23 bytes
+    _stage_name("ZERO.BIN")
+    assert sd_sandbox.call("SD_API_OPEN_OUT", dbr=0x00).carry is False
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+    _stage_name("ZERO.BIN")
+    assert sd_sandbox.call("SD_API_APPEND_OUT", dbr=0x00).carry is False
+    assert sd_sandbox.read_u16("SD_OUT_LEN") == 0
+    pz = b"Hello zero-byte append!"
+    _write_bytes(pz)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+    assert _read_all("ZERO.BIN") == pz
+
+    # 4. Exact 512-byte sector boundary (512 B + 100 B = 612 B)
+    _stage_name("SEC512.BIN")
+    assert sd_sandbox.call("SD_API_OPEN_OUT", dbr=0x00).carry is False
+    s1 = bytes(((i * 3 + 1) & 0xFF) for i in range(512))
+    _write_bytes(s1)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+
+    _stage_name("SEC512.BIN")
+    assert sd_sandbox.call("SD_API_APPEND_OUT", dbr=0x00).carry is False
+    assert sd_sandbox.read_u16("SD_OUT_LEN") == 512
+    s2 = bytes(((i * 7 + 2) & 0xFF) for i in range(100))
+    _write_bytes(s2)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+    assert _read_all("SEC512.BIN") == s1 + s2
+
+    # 5. Exact 4,096-byte cluster boundary (4,096 B + 200 B = 4,296 B)
+    _stage_name("CL4K.BIN")
+    assert sd_sandbox.call("SD_API_OPEN_OUT", dbr=0x00).carry is False
+    c1 = bytes(((i ^ (i >> 4)) & 0xFF) for i in range(4096))
+    _write_bytes(c1)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+
+    _stage_name("CL4K.BIN")
+    assert sd_sandbox.call("SD_API_APPEND_OUT", dbr=0x00).carry is False
+    assert sd_sandbox.read_u16("SD_OUT_LEN") == 4096
+    c2 = bytes(((i + 0x80) & 0xFF) for i in range(200))
+    _write_bytes(c2)
+    assert sd_sandbox.call("SD_CLOSE_OUT_ENTRY", dbr=0x00).carry is False
+    assert _read_all("CL4K.BIN") == c1 + c2
+
+
+def test_dump_and_load_over_64kb_multibank_and_protection(sd_sandbox, sd_integrity_guard) -> None:
+    """
+    Verify DUMP_ENTRY and LOAD_ENTRY transfer >64 KB (70,000 bytes spanning Banks $04-$05
+    into Banks $06-$07) cleanly and reject protected Bank $00 / >= $1F ranges.
+    """
+    sd_sandbox.reset(boot_monitor=True)
+    assert sd_sandbox.call("SD_INIT_CARD").carry is False
+    sd_sandbox.harness.send(b"Y")
+    sd_sandbox.call("INIT_DISK_ENTRY", dbr=0x00, max_steps=1_500_000)
+
+    src_base = 0x040000
+    dst_base = 0x060000
+    length = 70_000  # > 65,536 bytes ($11170), spans full Bank $04 + $1170 bytes of Bank $05
+    payload = bytes(((i * 131 + (i >> 8)) & 0xFF) for i in range(length))
+
+    sd_sandbox.harness.write_mem(src_base, payload)
+    sd_sandbox.harness.write_mem(dst_base, bytes([0xCC] * (length + 256)))
+
+    # Dump 70,000 bytes: $04:0000 .. $05:116F -> BIGDUMP.BIN
+    sd_sandbox.harness.send(b"04:0000\r05:116F\rBIGDUMP.BIN\r")
+    res_dump = sd_sandbox.call("DUMP_ENTRY", dbr=0x00, max_steps=15_000_000)
+    assert res_dump.carry is False
+
+    # Load 70,000 bytes into $06:0000 .. $07:116F
+    sd_sandbox.harness.send(b"BIGDUMP.BIN\r06:0000\r")
+    res_load = sd_sandbox.call("LOAD_ENTRY", dbr=0x00, max_steps=15_000_000)
+    assert res_load.carry is False
+
+    read_back = sd_sandbox.harness.read_mem(dst_base, length)
+    assert read_back == payload
+    assert sd_sandbox.harness.read_mem(dst_base + length, 256) == bytes([0xCC] * 256)
+
+    # Protection checks: reject Bank $00 < $0200 and Bank >= $1F
+    sd_sandbox.harness.console.reset()
+    sd_sandbox.harness.send(b"BIGDUMP.BIN\r00:0100\r")
+    sd_sandbox.call("LOAD_ENTRY", dbr=0x00, max_steps=2_000_000)
+    assert "PROT ERR" in sd_sandbox.harness.console.unconsumed_text()
+
+    sd_sandbox.harness.console.reset()
+    sd_sandbox.harness.send(b"BIGDUMP.BIN\r1F:0000\r")
+    sd_sandbox.call("LOAD_ENTRY", dbr=0x00, max_steps=2_000_000)
+    assert "PROT ERR" in sd_sandbox.harness.console.unconsumed_text()

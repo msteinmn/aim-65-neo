@@ -12,6 +12,7 @@ from conftest import AIM65TestHarness, DEFAULT_ROM_DIR, DEFAULT_SD_IMG
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CALYPSI_DIR = REPO_ROOT / "calypsi"
 EXAMPLES_DIR = CALYPSI_DIR / "examples"
+TESTS_DIR = EXAMPLES_DIR.parent / "tests"
 
 
 def _build_example_pgz(tmp_path: Path, target_name: str) -> bytes:
@@ -26,7 +27,7 @@ def _build_example_pgz(tmp_path: Path, target_name: str) -> bytes:
         [
             "make",
             "-C",
-            str(EXAMPLES_DIR),
+            str(TESTS_DIR if target_name in {"TESTRTC.PGZ", "PATHS.PGZ", "DIRS.PGZ", "TESTIRQ.PGZ", "APPEND.PGZ"} else EXAMPLES_DIR),
             "OBJ_DIR=" + str(obj_dir),
             "OUT_DIR=" + str(out_dir),
             str(target_path),

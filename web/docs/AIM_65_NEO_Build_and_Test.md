@@ -221,10 +221,15 @@ using the Calypsi 65816 toolchain
 
 | Source File | Output `.PGZ` (FAT16 8.3) | SD-DOS Command | Description |
 |---|---|---|---|
-| `hello_sddos.c` | `HELLO.PGZ` | `RUN HELLO` | Console `printf`, 64 KB heap `malloc`/`free`, and `stdio` file write/read (`CTEST.TXT`) |
-| `test_rtc_sddos.c` | `TESTRTC.PGZ` | `RUN TESTRTC` | DS3231M hardware RTC read/write and standard C `time()` verification |
-| `test_paths_sddos.c` | `TESTPATH.PGZ` | `RUN TESTPATH` | SD-DOS relative/absolute path resolution and file operations |
-| `test_dirs_sddos.c` | `TESTDIRS.PGZ` | `RUN TESTDIRS` | Directory creation (`sd_mkdir`), navigation (`sd_chdir`/`sd_getcwd`), and removal (`sd_rmdir`) |
+| `calypsi/examples/hello_sddos.c` | `HELLO.PGZ` | `RUN HELLO` | Console `printf`, 64 KB heap `malloc`/`free`, and `stdio` file write/read (`CTEST.TXT`) |
+| `calypsi/examples/args_sddos.c` | `ARGS.PGZ` | `RUN ARGS ...` | Command-line `argc`/`argv` passing from SD-DOS |
+| `calypsi/examples/copy_sddos.c` | `COPY.PGZ` | `RUN COPY <src> <dst>` | File copy using `argc`/`argv` and `stdio` |
+| `calypsi/examples/ls_sddos.c` | `LS.PGZ` | `RUN LS [path]` | Directory enumeration via `sd_opendir`/`sd_readdir` |
+| `calypsi/tests/test_rtc_sddos.c` | `TESTRTC.PGZ` | `RUN TESTRTC` | DS3231M hardware RTC read/write and standard C `time()` verification |
+| `calypsi/tests/test_paths_sddos.c` | `PATHS.PGZ` | `RUN PATHS` | SD-DOS relative/absolute path resolution and file operations |
+| `calypsi/tests/test_dirs_sddos.c` | `DIRS.PGZ` | `RUN DIRS` | Directory creation (`sd_mkdir`), navigation (`sd_chdir`/`sd_getcwd`), and removal (`sd_rmdir`) |
+| `calypsi/tests/test_irq_sddos.c` | `TESTIRQ.PGZ` | `RUN TESTIRQ` | `IRQV4_FAR` 24-bit C interrupt handler with VIA Timer 1 |
+| `calypsi/tests/test_append_sddos.c` | `APPEND.PGZ` | `RUN APPEND` | `fopen(..., "a")`, `sd_open_append()`, and `sd_get_out_pos()` verification |
 
 ### Building the `.PGZ` Executables
 
@@ -237,17 +242,15 @@ repository root):
 make
 ```
 
-Build all `.PGZ` executables from `calypsi/examples/`:
+Build all `.PGZ` executables from `calypsi/examples/` and `calypsi/tests/`:
 ```bash
-make -C calypsi/examples
+make -C calypsi pgz
 ```
 
 Built `.PGZ` binaries and `.lst` linker maps are written to `build/calypsi/pgz/`:
 
-- `build/calypsi/pgz/HELLO.PGZ`
-- `build/calypsi/pgz/TESTRTC.PGZ`
-- `build/calypsi/pgz/TESTPATH.PGZ`
-- `build/calypsi/pgz/TESTDIRS.PGZ`
+- Examples: `HELLO.PGZ`, `ARGS.PGZ`, `COPY.PGZ`, `LS.PGZ`
+- Tests: `TESTRTC.PGZ`, `PATHS.PGZ`, `DIRS.PGZ`, `TESTIRQ.PGZ`, `APPEND.PGZ`
 
 To output `.PGZ` files to a custom folder, override `OUT_DIR`:
 ```bash

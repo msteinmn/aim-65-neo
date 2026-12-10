@@ -40,10 +40,10 @@
 #include "rom_syms.h"
 #endif
 #ifndef FORT_SD_CMD_BUF
-#define FORT_SD_CMD_BUF    0x1F71F8UL
+#define FORT_SD_CMD_BUF    0x1F71FAUL
 #endif
 #ifndef FORT_SD_ACTIVE_FD
-#define FORT_SD_ACTIVE_FD  0x1F729DUL
+#define FORT_SD_ACTIVE_FD  0x1F729FUL
 #endif
 #define FN_FMT_BUF_SZ      512   /* Compiled FORMAT bytecode per unit       */
 #define FN_MAX_IO_SPECS     32   /* OPEN/CLOSE control-list specs per unit  */

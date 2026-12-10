@@ -50,6 +50,7 @@ The Monitor exports a permanent **24-vector `JMP long` jump table** (`calypsi_ap
 | 21 | `$00FFD8` | `CALYPSI_SD_READDIR` | *(none)* | `C = 0, A = $0000` (18B record in `SD_CMD_BUF[0..17]`) or `C = 1` | Reads next directory entry (`SD_API_READDIR`). |
 | 22 | `$00FFDC` | `CALYPSI_SD_SEEK` | `SD_CMD_BUF[0..3]` = offset, `[4]` = whence | `C = 0, A = $0000` (new pos in `[0..3]`) or `C = 1, A = $FFFF` | Seeks open input file (`SD_API_SEEK`). |
 | 23 | `$00FFE0` | `CALYPSI_FLASH_BURN` | `SD_CMD_BUF[0..11]` (see below) | `C = 0, A = $0000` | Erases touched 4 KB Flash sectors & byte-programs SST39VF040 Flash. |
+| 24 | `$00FF7C` | `CALYPSI_SD_OPEN_APPEND` | Path in `SD_CMD_BUF`, `SD_ACTIVE_FD` | `C = 0, A = $0000` or `C = 1, A = $FFFF` | Opens existing regular file at EOF for append, or creates if missing (`SD_API_APPEND_OUT`; 32-bit `SD_OUT_LEN`). |
 
 ### `CALYPSI_FLASH_BURN` (`$00FFE0`) Parameter Layout
 

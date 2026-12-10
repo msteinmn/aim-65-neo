@@ -17,12 +17,13 @@ VEC_SD_OPENDIR:    .equlab 0x00FFD4
 VEC_SD_READDIR:    .equlab 0x00FFD8
 VEC_SD_SEEK:       .equlab 0x00FFDC
 VEC_FLASH_BURN:    .equlab 0x00FFE0
+VEC_SD_OPEN_APPEND:.equlab 0x00FF7C
 
 #include "rom_syms.inc"
 
               .section libcode
               .extern _Dp
-              .public sd_open_in, sd_open_out, sd_set_active_fd
+              .public sd_open_in, sd_open_out, sd_open_append, _sd_get_out_pos_raw, sd_set_active_fd
               .public sd_read_byte, sd_write_byte, sd_read_block, sd_write_block
               .public sd_close_in, sd_close_out
               .public sd_unlink, sd_rename, sd_total_clusters
@@ -84,6 +85,25 @@ sd_open_in:
 sd_open_out:
               call    stage_path_primary
               jsl     long:VEC_SD_OPEN_OUT
+              return
+
+; int sd_open_append(const char *path)
+sd_open_append:
+              call    stage_path_primary
+              jsl     long:VEC_SD_OPEN_APPEND
+              return
+
+; void _sd_get_out_pos_raw(unsigned char *buf4) -> copies 32-bit SD_OUT_LEN
+_sd_get_out_pos_raw:
+              ldy     ##0
+10$:          tyx
+              sep     #0x20
+              lda     long:SD_OUT_LEN,x
+              sta     [dp:.tiny(_Dp+0)],y
+              rep     #0x20
+              iny
+              cpy     ##4
+              bcc     10$
               return
 
 ; int sd_read_byte(void) -> returns 0..255 on byte, or -1 on EOF/error
@@ -622,6 +642,11 @@ swb_mvn_ret$: pla                             ; Pop 4-byte stack trampoline
               lda     long:SD_OUT_LEN
               adc     dp:.tiny(_Dp+8)
               sta     long:SD_OUT_LEN
+              bcc     swb_len_ok$
+              lda     long:SD_OUT_LEN+2
+              inc     a
+              sta     long:SD_OUT_LEN+2
+swb_len_ok$:
 
               clc
               lda     dp:.tiny(_Dp+0)

@@ -12,7 +12,7 @@
                 .extern CALYPSI_WARM_START, CALYPSI_SYS_INFO
                 .extern CALYPSI_UART_PUTC, CALYPSI_UART_GETC, CALYPSI_UART_POLL
                 .extern CALYPSI_RTC_GET, CALYPSI_RTC_SET
-                .extern CALYPSI_SD_OPEN_IN, CALYPSI_SD_OPEN_OUT
+                .extern CALYPSI_SD_OPEN_IN, CALYPSI_SD_OPEN_OUT, CALYPSI_SD_OPEN_APPEND
                 .extern CALYPSI_SD_READ_BYTE, CALYPSI_SD_WRITE_BYTE
                 .extern CALYPSI_SD_CLOSE_IN, CALYPSI_SD_CLOSE_OUT
                 .extern CALYPSI_SD_UNLINK, CALYPSI_SD_RENAME, CALYPSI_SD_FREE
@@ -311,6 +311,14 @@ MON_FAR_TOPNO:       jsr TOPNO
                 ; SECTION: calypsi_api_table ($00FF00 - $00FF7F)
                 ; Fixed 4-byte JMP long vectors for Calypsi C Runtime Library
                 ; =============================================================
+                ; =============================================================
+                ; SECTION: calypsi_api_ext ($00FF7C - $00FF7F)
+                ; Extension vector slot below monitor_trampolines ($00FF80)
+                ; =============================================================
+                .section calypsi_api_ext, root
+
+                jmp long:CALYPSI_SD_OPEN_APPEND ; $00FF7C (24)
+
                 .section calypsi_api_table, root
 
                 jmp long:CALYPSI_WARM_START    ; $00FF00 (0)

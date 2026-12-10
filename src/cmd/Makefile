@@ -77,15 +77,17 @@ $(OUT_DIR)/FPU.PGZ: $(OBJ_DIR)/fpu.o $(LIB_OUT) $(LNK_SCM)
 FORT_SRCS := fort/main.c fort/lexer.c fort/symtab.c fort/parser.c fort/sema.c fort/codegen65816.c fort/cg_num32.c fort/pgz_writer.c
 FORT_OBJS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(FORT_SRCS))
 
+ROM_SYMS_H    := $(ROOT_DIR)/build/calypsi/rom_syms.h
+FORT_FLAGS    := -Ifort -I$(ROOT_DIR)/build/calypsi -DFORT_HAS_ROM_SYMS_H
 FORT_OPT_OBJS := $(filter-out $(OBJ_DIR)/fort/codegen65816.o,$(FORT_OBJS))
 
-$(FORT_OPT_OBJS): $(OBJ_DIR)/%.o: %.c fort/forneo.h fort/cg_num32.h
+$(FORT_OPT_OBJS): $(OBJ_DIR)/%.o: %.c fort/forneo.h fort/cg_num32.h $(ROM_SYMS_H)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Ifort -o $@ $<
+	$(CC) $(CFLAGS) $(FORT_FLAGS) -o $@ $<
 
-$(OBJ_DIR)/fort/codegen65816.o: fort/codegen65816.c fort/forneo.h fort/cg_num32.h
+$(OBJ_DIR)/fort/codegen65816.o: fort/codegen65816.c fort/forneo.h fort/cg_num32.h $(ROM_SYMS_H)
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -O1 -O2 -O3,$(CFLAGS)) -O0 -Ifort -o $@ $<
+	$(CC) $(filter-out -O1 -O2 -O3,$(CFLAGS)) -O0 $(FORT_FLAGS) -o $@ $<
 
 $(OUT_DIR)/FORT.PGZ: $(FORT_OBJS) $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(OUT_DIR)

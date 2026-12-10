@@ -350,7 +350,7 @@ $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H): $(MATH_ROM_BIN) $(MATH_OPT_RAW)
 	@mkdir -p $(ROM_DIR) $(BLD_DIR)/calypsi
 	$(MATH_ROM_BIN) --opt $(MATH_OPT_RAW) $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H)
 
-math-rom: dirs $(MATH_ROM_RAW)
+math-rom: dirs $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H)
 
 calypsi: neo math-rom check-tools
 	$(MAKE) -C calypsi

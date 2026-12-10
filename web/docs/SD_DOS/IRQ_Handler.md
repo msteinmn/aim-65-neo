@@ -186,7 +186,7 @@ interrupted C function's registers.
   provides `neo_irq_install(handler)`, `neo_irq_uninstall()`, `neo_irq_disable()`,
   and `neo_irq_restore(saved_p)`. Its assembly trampoline switches `D = $1100` and
   `DBR = $01` before calling the C handler, and tail-chains via `JML` to the saved
-  `IRQV4_FAR` vector. See `calypsi/examples/test_irq_sddos.c` (`TESTIRQ.PGZ`) for
+  `IRQV4_FAR` vector. See `calypsi/tests/test_irq_sddos.c` (`TESTIRQ.PGZ`) for
   a complete VIA Timer 1 example.
 
 ---

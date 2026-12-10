@@ -106,3 +106,29 @@ def test_neo_monitor_returns_to_monitor_prompt() -> None:
     h.send("import neo; neo.monitor()\r")
     out = h.expect("\r\n<", max_steps=2_000_000)
     assert "Traceback" not in out
+
+
+def test_python_file_append_text_and_binary(python_repl) -> None:
+    code = r"""
+with open("PYAPP.TXT", "w") as f:
+    f.write("Alpha\n")
+with open("PYAPP.TXT", "a") as f:
+    f.write("Beta\n")
+with open("PYAPP.TXT", "r") as f:
+    txt = f.read()
+print("TXT:", repr(txt))
+
+b1 = bytes(range(256)) * 2
+b2 = b"TAIL_APPEND_OK"
+with open("PYAPP.BIN", "wb") as f:
+    f.write(b1)
+with open("PYAPP.BIN", "ab") as f:
+    f.write(b2)
+with open("PYAPP.BIN", "rb") as f:
+    got = f.read()
+print("BIN_LEN:", len(got), "HEAD_OK:", got[:512] == b1, "TAIL:", got[512:])
+"""
+    stdout, stderr = python_repl.exec_raw(code)
+    assert stderr == "", f"Unexpected stderr: {stderr}"
+    assert "TXT: 'Alpha\\nBeta\\n'" in stdout
+    assert "BIN_LEN: 526 HEAD_OK: True TAIL: b'TAIL_APPEND_OK'" in stdout

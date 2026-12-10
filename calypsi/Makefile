@@ -51,7 +51,7 @@ lib: $(LIB_OUT)
 
 $(ROM_INC): $(ROM_MAP) $(BSS_HDR)
 	@mkdir -p $(dir $@)
-	python3 -c 'import sys; sys.path.insert(0, ".."); from aim65_neo_sim.listing_parser import load_sd_dos_symbols; syms = load_sd_dos_symbols(lst_path="../build/obj/AIM-65-SD-DOS.lst", map_path="../build/rom/aim65_neo.txt", bss_header_path="../include/SD-DOS-Variables.h"); open("../build/calypsi/rom_syms.h", "w").write("#ifndef FORT_ROM_SYMS_H\n#define FORT_ROM_SYMS_H\n#define FORT_SD_CMD_BUF    0x{:06X}UL\n#define FORT_SD_ACTIVE_FD  0x{:06X}UL\n#endif\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"])); open("../build/calypsi/rom_syms.inc", "w").write("SD_CMD_BUF: .equlab 0x{:06X}\nSD_ACTIVE_FD: .equlab 0x{:06X}\nSD_CUR_IN_SLOT: .equlab 0x{:06X}\nSD_IN_BUF: .equlab 0x{:06X}\nSD_IN2_BUF: .equlab 0x{:06X}\nSD_IN_IDX: .equlab 0x{:06X}\nFAT_IN_REM: .equlab 0x{:06X}\nSD_IN_LEN: .equlab 0x{:06X}\nSD_CUR_OUT_SLOT: .equlab 0x{:06X}\nSD_OUT_BUF: .equlab 0x{:06X}\nSD_OUT2_BUF: .equlab 0x{:06X}\nSD_OUT_IDX: .equlab 0x{:06X}\nSD_OUT_LEN: .equlab 0x{:06X}\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"], syms["SD_CUR_IN_SLOT"], syms["SD_IN_BUF"], syms["SD_IN2_BUF"], syms["SD_IN_IDX"], syms["FAT_IN_REM"], syms["SD_IN_LEN"], syms["SD_CUR_OUT_SLOT"], syms["SD_OUT_BUF"], syms["SD_OUT2_BUF"], syms["SD_OUT_IDX"], syms["SD_OUT_LEN"]))'
+	python3 -c 'import sys; sys.path.insert(0, ".."); from aim65_neo_sim.listing_parser import load_sd_dos_symbols; syms = load_sd_dos_symbols(lst_path="../build/obj/AIM-65-SD-DOS.lst", map_path="../build/rom/aim65_neo.txt", bss_header_path="../include/SD-DOS-Variables.h"); open("../build/calypsi/rom_syms.h", "w").write("/* Auto-generated from AIM-65-SD-DOS ROM symbol table */\n#ifndef FORT_ROM_SYMS_H\n#define FORT_ROM_SYMS_H\n#define FORT_SD_CMD_BUF           0x{:06X}UL\n#define FORT_SD_ACTIVE_FD         0x{:06X}UL\n#define NEO_SD_CARD_PRESENT_ADDR  0x{:06X}UL\n#define NEO_SD_MEDIA_CHANGED_ADDR 0x{:06X}UL\n#endif\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"], syms["SD_CARD_PRESENT"], syms["SD_MEDIA_CHANGED"])); open("../build/calypsi/rom_syms.inc", "w").write("SD_CMD_BUF: .equlab 0x{:06X}\nSD_ACTIVE_FD: .equlab 0x{:06X}\nSD_CUR_IN_SLOT: .equlab 0x{:06X}\nSD_IN_BUF: .equlab 0x{:06X}\nSD_IN2_BUF: .equlab 0x{:06X}\nSD_IN_IDX: .equlab 0x{:06X}\nFAT_IN_REM: .equlab 0x{:06X}\nSD_IN_LEN: .equlab 0x{:06X}\nSD_CUR_OUT_SLOT: .equlab 0x{:06X}\nSD_OUT_BUF: .equlab 0x{:06X}\nSD_OUT2_BUF: .equlab 0x{:06X}\nSD_OUT_IDX: .equlab 0x{:06X}\nSD_OUT_LEN: .equlab 0x{:06X}\n".format(syms["SD_CMD_BUF"], syms["SD_ACTIVE_FD"], syms["SD_CUR_IN_SLOT"], syms["SD_IN_BUF"], syms["SD_IN2_BUF"], syms["SD_IN_IDX"], syms["FAT_IN_REM"], syms["SD_IN_LEN"], syms["SD_CUR_OUT_SLOT"], syms["SD_OUT_BUF"], syms["SD_OUT2_BUF"], syms["SD_OUT_IDX"], syms["SD_OUT_LEN"]))'
 
 $(OBJ_DIR)/drivers/sddos_api.o: $(ROM_INC)
 
@@ -73,7 +73,7 @@ $(LIB_OUT): $(LIB_OBJS)
 	rm -f $@
 	$(AR) $@ $(LIB_OBJS)
 
-example: $(APP_DIR)/hello_sddos.hex $(APP_DIR)/test_rtc_sddos.hex $(APP_DIR)/test_paths_sddos.hex $(APP_DIR)/test_dirs_sddos.hex
+example: $(APP_DIR)/hello_sddos.hex $(APP_DIR)/test_rtc_sddos.hex $(APP_DIR)/test_paths_sddos.hex $(APP_DIR)/test_dirs_sddos.hex $(APP_DIR)/test_append_sddos.hex
 
 $(OBJ_DIR)/examples/hello_sddos.o: examples/hello_sddos.c
 	@mkdir -p $(dir $@)
@@ -86,29 +86,38 @@ $(APP_DIR)/hello_sddos.hex: $(OBJ_DIR)/examples/hello_sddos.o $(LIB_OUT) $(LNK_S
 clean:
 	rm -rf $(BLD_DIR)
 
-$(OBJ_DIR)/examples/test_rtc_sddos.o: examples/test_rtc_sddos.c
+$(OBJ_DIR)/tests/test_rtc_sddos.o: tests/test_rtc_sddos.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(APP_DIR)/test_rtc_sddos.hex: $(OBJ_DIR)/examples/test_rtc_sddos.o $(LIB_OUT) $(LNK_SCM)
+$(APP_DIR)/test_rtc_sddos.hex: $(OBJ_DIR)/tests/test_rtc_sddos.o $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(APP_DIR)
 	$(LD) $(LDFLAGS) --list-file=$(APP_DIR)/test_rtc_sddos.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)
 
-$(OBJ_DIR)/examples/test_paths_sddos.o: examples/test_paths_sddos.c
+$(OBJ_DIR)/tests/test_paths_sddos.o: tests/test_paths_sddos.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(APP_DIR)/test_paths_sddos.hex: $(OBJ_DIR)/examples/test_paths_sddos.o $(LIB_OUT) $(LNK_SCM)
+$(APP_DIR)/test_paths_sddos.hex: $(OBJ_DIR)/tests/test_paths_sddos.o $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(APP_DIR)
 	$(LD) $(LDFLAGS) --list-file=$(APP_DIR)/test_paths_sddos.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)
 
-$(OBJ_DIR)/examples/test_dirs_sddos.o: examples/test_dirs_sddos.c
+$(OBJ_DIR)/tests/test_dirs_sddos.o: tests/test_dirs_sddos.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(APP_DIR)/test_dirs_sddos.hex: $(OBJ_DIR)/examples/test_dirs_sddos.o $(LIB_OUT) $(LNK_SCM)
+$(APP_DIR)/test_dirs_sddos.hex: $(OBJ_DIR)/tests/test_dirs_sddos.o $(LIB_OUT) $(LNK_SCM)
 	@mkdir -p $(APP_DIR)
 	$(LD) $(LDFLAGS) --list-file=$(APP_DIR)/test_dirs_sddos.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)
 
 pgz: $(LIB_OUT)
 	$(MAKE) -C examples
+	$(MAKE) -C tests
+
+$(OBJ_DIR)/tests/test_append_sddos.o: tests/test_append_sddos.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $<
+
+$(APP_DIR)/test_append_sddos.hex: $(OBJ_DIR)/tests/test_append_sddos.o $(LIB_OUT) $(LNK_SCM)
+	@mkdir -p $(APP_DIR)
+	$(LD) $(LDFLAGS) --list-file=$(APP_DIR)/test_append_sddos.lst -o $@ $< $(LIB_OUT) $(LNK_SCM)
