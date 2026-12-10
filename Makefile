@@ -312,6 +312,21 @@ test-go-vm: setup-deps build-all
 test-python-vm: setup-deps build-all
 	$(PYTHON) -m pytest tests/test_python*.py $(PYTEST_FLAGS)
 
+# Real hardware tests over USB-UART (requires flashed SD card + board at Monitor '<' prompt)
+# Usage: make test-hw HW_PORT=/dev/cu.usbserial-XXXX [HW_BAUD=115200] [K="pattern"]
+HW_BAUD       ?= 115200
+HW_CHAR_DELAY ?= 0.002
+HW_TEST_FILES ?= tests/test_boot_and_regs.py tests/test_disassembler_816.py tests/test_os_commands.py tests/test_languages.py tests/test_sd_dos_path_and_tab.py tests/test_sd_dos_wildcards.py
+
+test-hw:
+@if [ -z "$(HW_PORT)" ]; then \
+echo "ERROR: Set HW_PORT=/dev/cu.usb... (available ports:)"; \
+ls -1 /dev/cu.usb* 2>/dev/null || echo "  (no /dev/cu.usb* devices found)"; \
+exit 1; \
+fi
+@$(PYTHON) -c "import serial" >/dev/null 2>&1 || { echo "ERROR: pyserial missing (run: $(PYTHON) -m pip install pyserial)"; exit 1; }
+$(PYTHON) -m pytest -v -n 0 --hw-port $(HW_PORT) --hw-baud $(HW_BAUD) --hw-char-delay $(HW_CHAR_DELAY) $(if $(K),-k "$(K)",) $(HW_TEST_FILES)
+
 neo: dirs $(TARGET_STAMP)
 
 MATH_ROM_BIN   := $(BLD_DIR)/build_math_rom

@@ -32,6 +32,12 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | **Docker Desktop** (`docker` CLI + running daemon) | Required only for `make cpld` |
 | Quartus II 13.0sp1 | Runs inside the image `ghcr.io/muratovas/sdk-docker-cpld-max2:13.0`, pulled automatically on first `make cpld` — **no local Quartus/Verilog install needed** |
 
+### Optional — Real Hardware Testing (USB-UART)
+
+| Tool | Purpose |
+|---|---|
+| **`pyserial`** (`python3 -m pip install pyserial`) | Serial transport for `make test-hw` (`--hw-port`) |
+
 ### Installed Automatically
 
 - **Python test dependencies** — `pytest`, `pytest-xdist`, `pytest-sugar` (installed by `make setup-deps`)
@@ -163,6 +169,42 @@ make test K="test_calypsi_directory_apis" PYTEST_ARGS="-n 0 -s"
 When `pytest-xdist` is installed (handled automatically by `make setup-deps`),
 `make test*` automatically passes `-n auto` to run emulator tests across all CPU
 cores.
+
+### Running Tests on Real Hardware (USB-UART)
+
+You can run hardware-safe pytest suites directly against a physical AIM-65 NEO over USB-UART without affecting simulator tests. When `--hw-port` is passed, `tests/conftest.py` swaps the simulator fixture for `SerialAIM65Harness` (`tests/hw_harness.py`), which drives the board over `pyserial` and cleanly skips any test that calls simulator-only memory poking (`write_mem`/`read_mem`).
+
+#### 1. Setup
+1. **Flash the SD card:** Write `build/os_sd.img` to a physical FAT16 SD card (so `/BIN/*.PGZ`, `/GO/*.GOZ`, and `/FORTRAN/*.FOR` are present) and insert it into the AIM-65 NEO.
+2. **Install `pyserial`:**
+```bash
+python3 -m pip install pyserial
+```
+3. **Connect USB-UART & locate the port:** Connect UART A to your Mac, power on the board to the Monitor `<` prompt, ensure no terminal emulator (`screen`, `minicom`) holds the port, and find the device path:
+```bash
+ls /dev/cu.usb*
+```
+
+#### 2. Running `make test-hw`
+```bash
+# Run the default hardware-safe suite (always runs sequentially with -n 0)
+make test-hw HW_PORT=/dev/cu.usbserial-XXXX
+
+# Filter to specific tests
+make test-hw HW_PORT=/dev/cu.usbserial-XXXX K="os_commands or grep"
+
+# Override baud rate, TX character pacing, or test files
+make test-hw HW_PORT=/dev/cu.usbserial-XXXX HW_BAUD=115200 HW_CHAR_DELAY=0.002 \
+    HW_TEST_FILES="tests/test_boot_and_regs.py tests/test_languages.py"
+```
+
+#### 3. Supported vs. Simulator-Only Tests
+| Category | Real HW Support | Examples / Notes |
+|---|---|---|
+| **Monitor, Disassembler & Editor** | **Yes** | `test_boot_and_regs.py`, `test_disassembler_816.py`, `test_editor.py` |
+| **SD-DOS & `/BIN` Utilities** | **Yes** | `test_os_commands.py`, `test_sd_dos_path_and_tab.py`, `test_sd_dos_wildcards.py`, `test_sddos_run_pgz.py` |
+| **Languages & Runtimes** | **Yes** | `test_languages.py`, `test_python_vm.py`, `test_rtc.py` |
+| **Low-Level Bus / Flash / Memory-Poke** | **Skipped** | `test_sd_dos_low_level.py`, `test_sst39vf040_protocol.py`, `test_flashraw.py`, `test_teensy_fpu_device.py`, and tests using `aim65.write_mem()` |
 
 ## Running the Simulator
 
