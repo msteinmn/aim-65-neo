@@ -361,17 +361,17 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
             <div class="plate-bar">
               <span class="led"></span><span>AIM-65 NEO · System</span>
               <div class="switch" role="tablist" aria-label="Board view">
-                <button id="tabPhoto" role="tab" aria-selected="false" aria-controls="photoPane" hidden>Rendering</button>
-                <button id="tabBoard" role="tab" aria-selected="true" aria-controls="boardPane">Board map</button>
+                <button id="tabPhoto" role="tab" aria-selected="true" aria-controls="photoPane">Board</button>
+                <button id="tabBoard" role="tab" aria-selected="false" aria-controls="boardPane">Board map</button>
               </div>
             </div>
 
             <div class="plate-body">
-              <div class="pane" id="photoPane" role="tabpanel" aria-labelledby="tabPhoto">
-                <img id="plateImg" alt="The AIM-65 NEO system">
+              <div class="pane on" id="photoPane" role="tabpanel" aria-labelledby="tabPhoto">
+                <img id="plateImg" src="assets/img/AIM-65 NEO Board.jpg" alt="The AIM-65 NEO board">
               </div>
 
-              <div class="pane on" id="boardPane" role="tabpanel" aria-labelledby="tabBoard">
+              <div class="pane" id="boardPane" role="tabpanel" aria-labelledby="tabBoard">
                 <svg viewBox="0 0 1000 620" role="img" aria-label="AIM-65 NEO board map">
                 <defs>
                   <linearGradient id="pcb" x1="0" y1="0" x2="1" y2="1">
@@ -619,14 +619,14 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
             </div>
 
             <figcaption class="plate-cap">
-              <b id="capTitle">AIM-65 NEO board map</b>
-              <span id="capMeta">HOVER A COMPONENT TO INSPECT</span>
+              <b id="capTitle">The AIM-65 NEO</b>
+              <span id="capMeta">65C816 · 2 MB SRAM · 512 KB FLASH</span>
               <a id="capLink" href="technical.html#hardware" hidden>Datasheet ↗</a>
             </figcaption>
           </figure>
 
           <div class="plate-actions">
-            <button class="mini" id="zoomBtn" type="button" disabled>View photo full size ⤢</button>
+            <button class="mini" id="zoomBtn" type="button">View photo full size ⤢</button>
             <a class="mini" href="technical.html#architecture">Memory map →</a>
             <a class="mini" href="technical.html#hardware">Datasheets →</a>
           </div>
@@ -822,17 +822,12 @@ tabPhoto.addEventListener("click",function(){showPane("photo");});
 tabBoard.addEventListener("click",function(){showPane("board");});
 
 (function(){
-  var url="assets/img/hero-board.jpg";
-  var im=new Image();
-  im.onload=function(){
-    if(im.naturalWidth<=1) return;
-    photoURL=url;
-    plateImg.src=url;
-    lbImg.src=url;
-    tabPhoto.hidden=false;
-    zoomBtn.disabled=false;
-  };
-  im.src=url;
+  var url="assets/img/AIM-65 NEO Board.jpg";
+  photoURL=url;
+  plateImg.src=url;
+  lbImg.src=url;
+  tabPhoto.hidden=false;
+  zoomBtn.disabled=false;
 })();
 
 /* ── board map inspection ── */
@@ -868,7 +863,7 @@ boardPane.addEventListener("mouseleave",function(){
   chips.forEach(function(o){o.classList.remove("act");});
   if(boardPane.classList.contains("on")) resetCap();
 });
-resetCap();
+showPane("photo");
 
 /* ── ticker ── */
 var TICK=[["CPU","WDC 65C816"],["CLOCK","8 MHz → 1 Hz"],["SRAM","2 MB"],["FLASH","512 KB"],
