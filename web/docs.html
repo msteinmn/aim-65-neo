@@ -222,12 +222,48 @@
       color:var(--text-muted); border-top:1px solid var(--border); background:var(--bg); flex-shrink:0;
     }
 
+    /* ── Collapsible Sidebar & Mobile Drawer ────────────── */
+    #sidebar-toggle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; flex-shrink: 0;
+      border: 1px solid var(--border); border-radius: 6px;
+      background: var(--sidebar-bg); color: var(--text);
+      font-size: 16px; line-height: 1; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    #sidebar-toggle:hover { background: var(--active-bg); border-color: var(--accent); color: var(--accent); }
+    #sidebar { transition: width 0.2s ease, min-width 0.2s ease, transform 0.22s ease; }
+    body.sidebar-collapsed #sidebar {
+      width: 0; min-width: 0; padding: 0; border-right: 0; overflow: hidden;
+    }
+    #sidebar-backdrop { display: none; }
+
     @media (max-width: 768px) {
-      #sidebar { width: 210px; min-width: 210px; }
-      #content { padding: 24px 16px; }
+      header { padding: 0 10px; gap: 8px; }
+      header h1 { display: none; }
+      header .source-link { display: none; }
+      header .home-link { font-size: 12.5px; }
+      .search-box { width: auto; flex: 1; max-width: none; margin-left: 4px; }
+      .layout { position: relative; }
+      #sidebar {
+        position: fixed; top: var(--header-height); bottom: var(--footer-height); left: 0;
+        width: min(280px, 84vw); min-width: 0; z-index: 90;
+        box-shadow: 6px 0 28px rgba(31,35,40,.22);
+        transform: translateX(0);
+      }
+      body.sidebar-collapsed #sidebar {
+        width: min(280px, 84vw); padding: 16px 0; border-right: 1px solid var(--border);
+        overflow-y: auto; transform: translateX(-105%); box-shadow: none;
+      }
+      #sidebar-backdrop {
+        display: block; position: fixed; inset: var(--header-height) 0 var(--footer-height) 0;
+        background: rgba(13,17,23,.45); z-index: 80;
+        opacity: 1; transition: opacity 0.2s ease;
+      }
+      body.sidebar-collapsed #sidebar-backdrop { opacity: 0; pointer-events: none; }
+      #content { padding: 20px 14px; }
       #content.pdf-mode { padding: 0; }
-      header { padding: 0 12px; gap: 10px; }
-      header h1 { font-size: 15px; }
+      .md-body table { display: block; overflow-x: auto; }
     }
   </style>
   <link rel="stylesheet" href="assets/css/exo.css">
@@ -235,7 +271,8 @@
 <body>
 
   <header>
-    <a href="index.html" class="home-link">← AIM-65 NEO Home</a>
+    <button type="button" id="sidebar-toggle" aria-label="Toggle documentation sidebar" aria-expanded="true" title="Toggle sidebar">☰</button>
+    <a href="index.html" class="home-link">← Home</a>
     <h1>Documentation — AIM-65 NEO</h1>
     <div class="search-box" id="search-box">
       <input type="search" id="doc-search" placeholder="Search this document…" autocomplete="off" aria-label="Search documentation">
@@ -246,6 +283,7 @@
   </header>
 
   <div class="layout">
+    <div id="sidebar-backdrop" aria-hidden="true"></div>
     <nav id="sidebar">
       <h3>Documentation</h3>
       <div id="doc-list">
@@ -474,7 +512,33 @@
     }
 
     // ── Dispatcher: route by file type ─────────────────────
+    const MOBILE_MQ = window.matchMedia('(max-width: 768px)');
+    function setSidebarCollapsed(collapsed) {
+      document.body.classList.toggle('sidebar-collapsed', collapsed);
+      const btn = document.getElementById('sidebar-toggle');
+      if (btn) btn.setAttribute('aria-expanded', String(!collapsed));
+    }
+    (function initSidebarToggle() {
+      const btn = document.getElementById('sidebar-toggle');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      if (MOBILE_MQ.matches) setSidebarCollapsed(true);
+      if (btn) {
+        btn.addEventListener('click', () => {
+          setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+        });
+      }
+      if (backdrop) {
+        backdrop.addEventListener('click', () => setSidebarCollapsed(true));
+      }
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && MOBILE_MQ.matches && !document.body.classList.contains('sidebar-collapsed')) {
+          setSidebarCollapsed(true);
+        }
+      });
+    })();
+
     function openFile(filename) {
+      if (MOBILE_MQ.matches) setSidebarCollapsed(true);
       if (isPdf(filename)) showPdf(filename);
       else loadDoc(filename);
     }

@@ -234,8 +234,7 @@ a{color:inherit}
 .la-bar{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--ink2);flex-wrap:wrap}
 .la-bar .led{width:8px;height:8px}
 .la-bar>span{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
-.la-bar .la-hint{margin-left:auto;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--phos)}
-.la-shot{position:relative;padding:18px;background:radial-gradient(85% 75% at 50% 0%,rgba(76,159,255,.12),transparent 65%),#05090f;cursor:zoom-in}
+.la-shot{position:relative;padding:18px;background:radial-gradient(85% 75% at 50% 0%,rgba(76,159,255,.12),transparent 65%),#05090f}
 .la-shot img{width:100%;height:auto;border-radius:10px;margin:0 auto;box-shadow:0 18px 50px rgba(0,0,0,.65)}
 .la-feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:22px}
 .la-feat{border:1px solid var(--line);border-radius:13px;background:linear-gradient(155deg,var(--surface),var(--ink2));padding:18px 20px;transition:.2s}
@@ -726,18 +725,18 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       <div class="head rv">
         <div class="kicker">Real-time bus inspection</div>
         <h2>The AIM-65 NEO Logic Analyzer</h2>
-        <p>Watch the W65C816S execute cycle by cycle in your browser. Trigger on any label or 24-bit address,
-           inspect hardware control lines alongside live 65C816 disassembly, and interact with the running
-           Monitor or SD-DOS terminal without halting the CPU.</p>
+        <p>Powered by the onboard <strong>Teensy 4.1</strong> as a high-speed hardware capture device,
+           the Logic Analyzer lets you watch the W65C816S execute cycle by cycle in your browser. Trigger on
+           any label or 24-bit address, inspect control lines alongside live 65C816 disassembly, and interact
+           with the running Monitor or SD-DOS terminal without halting the CPU.</p>
       </div>
 
       <figure class="la-stage rv">
         <div class="la-bar">
           <span class="led"></span>
-          <span>AIM-65 NEO · Logic Analyzer &amp; 65C816 Bus Decoder</span>
-          <span class="la-hint">CLICK TO ENLARGE ⤢</span>
+          <span>AIM-65 NEO · Teensy 4.1 Logic Analyzer &amp; 65C816 Bus Decoder</span>
         </div>
-        <div class="la-shot" id="laShot" role="button" tabindex="0" aria-label="View AIM-65 NEO Logic Analyzer screenshot full size">
+        <div class="la-shot" id="laShot">
           <img id="laImg" src="assets/img/AIM-65 NEO Logic Analyzer.jpg" alt="AIM-65 NEO Logic Analyzer showing 65C816 bus waveforms, subroutine flamegraph, symbol-resolved disassembly, and live terminal">
         </div>
       </figure>
@@ -921,11 +920,6 @@ function openLb(src,alt){
   lbImg.alt=typeof alt==="string"?alt:"The AIM-65 NEO system, full size";
   last=document.activeElement; lb.hidden=false; document.body.classList.add("lock");
   requestAnimationFrame(function(){lb.classList.add("on");}); lbX.focus();
-}
-var laShot=$("laShot"),laImg=$("laImg");
-if(laShot&&laImg){
-  laShot.addEventListener("click",function(){openLb(laImg.src,laImg.alt);});
-  laShot.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();openLb(laImg.src,laImg.alt);}});
 }
 function closeLb(){
   if(lb.hidden) return;
