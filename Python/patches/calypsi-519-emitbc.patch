@@ -1,0 +1,18 @@
+--- a/py/emitbc.c
++++ b/py/emitbc.c
+@@ -46,7 +46,15 @@
+     // Should work for cases when mp_obj_t is 64-bit on a 32-bit machine.
+     byte dummy_data[DUMMY_DATA_SIZE];
+ 
++    #if defined(__CALYPSI__)
++    // Workaround for Calypsi 5.19 ICE (CGHelpers.hs non-exhaustive case):
++    // an enum-typed 8-bit bitfield in this struct crashes the 65C816 code
++    // generator. pass only holds a small pass_kind_t value, and emit_t is
++    // private to this file, so a plain byte is equivalent.
++    uint8_t pass;
++    #else
+     pass_kind_t pass : 8;
++    #endif
+ 
+     // Set to true if the code generator should suppress emitted code due to it
+     // being dead code.  This can happen when opcodes immediately follow an

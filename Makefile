@@ -227,6 +227,9 @@ setup-deps:
 		if [ -f "Python/patches/calypsi-518.patch" ]; then \
 			git -C Python/micropython apply ../patches/calypsi-518.patch; \
 		fi; \
+		if [ -f "Python/patches/calypsi-519-emitbc.patch" ]; then \
+			git -C Python/micropython apply ../patches/calypsi-519-emitbc.patch; \
+		fi; \
 	fi; \
 	echo ""; \
 	echo "Core build (Monitor, SD-DOS, Editor, Language ROMs, Calypsi runtime):"; \
@@ -319,13 +322,13 @@ HW_CHAR_DELAY ?= 0.002
 HW_TEST_FILES ?= tests/test_boot_and_regs.py tests/test_disassembler_816.py tests/test_os_commands.py tests/test_languages.py tests/test_sd_dos_path_and_tab.py tests/test_sd_dos_wildcards.py
 
 test-hw:
-@if [ -z "$(HW_PORT)" ]; then \
-echo "ERROR: Set HW_PORT=/dev/cu.usb... (available ports:)"; \
-ls -1 /dev/cu.usb* 2>/dev/null || echo "  (no /dev/cu.usb* devices found)"; \
-exit 1; \
-fi
-@$(PYTHON) -c "import serial" >/dev/null 2>&1 || { echo "ERROR: pyserial missing (run: $(PYTHON) -m pip install pyserial)"; exit 1; }
-$(PYTHON) -m pytest -v -n 0 --hw-port $(HW_PORT) --hw-baud $(HW_BAUD) --hw-char-delay $(HW_CHAR_DELAY) $(if $(K),-k "$(K)",) $(HW_TEST_FILES)
+	@if [ -z "$(HW_PORT)" ]; then \
+		echo "ERROR: Set HW_PORT=/dev/cu.usb... (available ports:)"; \
+		ls -1 /dev/cu.usb* 2>/dev/null || echo "  (no /dev/cu.usb* devices found)"; \
+		exit 1; \
+	fi
+	@$(PYTHON) -c "import serial" >/dev/null 2>&1 || { echo "ERROR: pyserial missing (run: $(PYTHON) -m pip install pyserial)"; exit 1; }
+	$(PYTHON) -m pytest -v -n 0 --hw-port $(HW_PORT) --hw-baud $(HW_BAUD) --hw-char-delay $(HW_CHAR_DELAY) $(if $(K),-k "$(K)",) $(HW_TEST_FILES)
 
 neo: dirs $(TARGET_STAMP)
 
