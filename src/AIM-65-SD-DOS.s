@@ -1916,7 +1916,7 @@ SDC_LEN5$:      ; Check "MKDIR", "RMDIR"
                 JMP .kbank SDC_DONE$
 
 SDC_CHK_RMDIR$: CMP #'M'
-                BNE SDC_BAD_CMD$
+                BNE SDC_CHK_FUZIX$
                 LDA .word0 SD_CMD_BUF,X
                 CMP #'R'
                 BNE SDC_BAD_CMD$
@@ -1930,6 +1930,23 @@ SDC_CHK_RMDIR$: CMP #'M'
                 CMP #'R'
                 BNE SDC_BAD_CMD$
                 JSR .kbank FAT_CMD_RMDIR
+                JMP .kbank SDC_DONE$
+
+SDC_CHK_FUZIX$: CMP #'U'
+                BNE SDC_BAD_CMD$
+                LDA .word0 SD_CMD_BUF,X
+                CMP #'F'
+                BNE SDC_BAD_CMD$
+                LDA .word0 (SD_CMD_BUF+2),X
+                CMP #'Z'
+                BNE SDC_BAD_CMD$
+                LDA .word0 (SD_CMD_BUF+3),X
+                CMP #'I'
+                BNE SDC_BAD_CMD$
+                LDA .word0 (SD_CMD_BUF+4),X
+                CMP #'X'
+                BNE SDC_BAD_CMD$
+                JSR .kbank FAT_CMD_FUZIX
                 JMP .kbank SDC_DONE$
 
 SDC_BAD_CMD$:   LDA .word0 SD_SAVX
@@ -5524,7 +5541,7 @@ M_BADPGZ:       .ascii " BAD PG"
                 .byte 0xDA                 ; " BAD PGZ" ('Z' | 0x80)
 M_EXIT:         .ascii " EXIT"
                 .byte EQS                  ; " EXIT="
-M_SDHELP:       .ascii " LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT HEL"
+M_SDHELP:       .ascii " LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT FUZIX HEL"
                 .byte 0xD0                 ; "P" | 0x80
 M_INSERT_OS:    .ascii " ?BAD CMD - INSERT OS SD CAR"
                 .byte 0xC4                 ; "D" | 0x80
@@ -6314,6 +6331,40 @@ SGCS_DONE$:    RTS
 ; OUTPUT: Carry Clear = Formatted & Mounted, Carry Set = I/O Error
 ; ----------------------------------------------------------------------------
 FAT_FORMAT_VOLUME:
+               ; --- 0. Read existing LBA 0 into SD_OUT_BUF to preserve Partitions 2-4 ---
+               SEP #0x30
+               STZ .word0 SD_LBA
+               STZ .word0 (SD_LBA+1)
+               STZ .word0 (SD_LBA+2)
+               STZ .word0 (SD_LBA+3)
+               LDA #.byte0 SD_OUT_BUF
+               STA dp:DST_PTR
+               LDA #.byte1 SD_OUT_BUF
+               STA dp:DST_PTR+1
+               JSR .kbank SD_READ_SECTOR_LBA
+               BCS FFV_CLR_MBR$
+               LDA .word0 (SD_OUT_BUF+510)
+               CMP #0x55
+               BNE FFV_CLR_MBR$
+               LDA .word0 (SD_OUT_BUF+511)
+               CMP #0xAA
+               BNE FFV_CLR_MBR$
+               LDA .word0 SD_OUT_BUF
+               CMP #0xEB
+               BEQ FFV_CHK_VBR0$
+               CMP #0xE9
+               BNE FFV_MBR_OK$
+FFV_CHK_VBR0$: REP #0x20
+               LDA .word0 (SD_OUT_BUF+11)
+               CMP ##512
+               SEP #0x20
+               BNE FFV_MBR_OK$
+FFV_CLR_MBR$:  LDX #0
+FFV_CLR_L$:    STZ .word0 (SD_OUT_BUF+446),X
+               INX
+               CPX #64
+               BNE FFV_CLR_L$
+FFV_MBR_OK$:
                ; Query card sector count into SD_LBA+0..3
                JSR .kbank SD_GET_CARD_SECTORS
 
@@ -6336,7 +6387,37 @@ FFV_NOT_OVER$: ; Enforce minimum 8,192 sectors (4 MiB) so FAT16 cluster count >=
                BCS FFV_SIZE_OK$
                LDA ##8192
                STA .word0 SD_LBA
-FFV_SIZE_OK$:  ; PartSectors (32-bit) = CardSectors - 2048 -> store in FAT_PART_LBA+0..3
+FFV_SIZE_OK$:  ; Cap Partition 1 end LBA below any preserved Partition 2-4 start LBA
+               SEP #0x30
+               LDY #16
+FFV_P24_LOOP$: LDA .word0 (SD_OUT_BUF+446+4),Y
+               BEQ FFV_P24_NEXT$
+               REP #0x20
+               LDA .word0 (SD_OUT_BUF+446+10),Y
+               BNE FFV_P24_CMP$
+               LDA .word0 (SD_OUT_BUF+446+8),Y
+               CMP ##2049
+               BCC FFV_P24_N8$
+FFV_P24_CMP$:  LDA .word0 (SD_OUT_BUF+446+10),Y
+               CMP .word0 (SD_LBA+2)
+               BCC FFV_P24_CAP$
+               BNE FFV_P24_N8$
+               LDA .word0 (SD_OUT_BUF+446+8),Y
+               CMP .word0 SD_LBA
+               BCS FFV_P24_N8$
+FFV_P24_CAP$:  LDA .word0 (SD_OUT_BUF+446+8),Y
+               STA .word0 SD_LBA
+               LDA .word0 (SD_OUT_BUF+446+10),Y
+               STA .word0 (SD_LBA+2)
+FFV_P24_N8$:   SEP #0x20
+FFV_P24_NEXT$: TYA
+               CLC
+               ADC #16
+               TAY
+               CPY #64
+               BNE FFV_P24_LOOP$
+               REP #0x20
+               ; PartSectors (32-bit) = CardSectors - 2048 -> store in FAT_PART_LBA+0..3
                LDA .word0 SD_LBA
                SEC
                SBC ##2048
@@ -6421,7 +6502,17 @@ FFV_FSZ_OK$:   ; --- 1. Build & Write MBR at LBA 0 ---
                STA .word0 (FAT_DIR_SEC_BUF+446+14)
                STZ .word0 SD_LBA
                STZ .word0 (SD_LBA+2)
-               SEP #0x20
+               SEP #0x30
+               ; Restore Partition 1 boot flag ($00/$80) and Partitions 2-4 (48 bytes)
+               LDA .word0 (SD_OUT_BUF+446)
+               AND #0x80
+               STA .word0 (FAT_DIR_SEC_BUF+446)
+               LDX #0
+FFV_RST_P24$:  LDA .word0 (SD_OUT_BUF+462),X
+               STA .word0 (FAT_DIR_SEC_BUF+462),X
+               INX
+               CPX #48
+               BNE FFV_RST_P24$
 
                LDA #.byte0 FAT_DIR_SEC_BUF
                STA dp:DST_PTR
@@ -10671,3 +10762,318 @@ SAAO_ERR$:      JSR .kbank SD_DESELECT
                 PLX
                 SEC
                 SYS_EXIT
+
+                .section sd_dos_rom, text
+
+; ============================================================================
+; FUZIX_AUTO_BOOT_ENTRY (Bank $20)
+; ----------------------------------------------------------------------------
+; Checks Flash Bank $27 ($27:0000 = "FZ81"), SD card presence, DUART A escape
+; key, and LBA 0 MBR for a FUZIX partition (type $7F/$7E). If selected, writes
+; "FZBT" + "hdaN\0" to $00:04F0, clears MON_WP (CONFIG_REG_1 = $01), unpacks
+; all Bank $27 segments into Bank 0 SRAM via MVN, and boots FUZIX.
+; Otherwise returns cleanly via RTL to Monitor / SD-DOS.
+; ============================================================================
+                .public FUZIX_AUTO_BOOT_ENTRY
+FUZIX_AUTO_BOOT_ENTRY:
+                PHB
+                PHP
+                SEP #0x30
+
+                ; 1. Verify Flash Bank $27 header magic "FZ81"
+                JSR .kbank FAB_CHK_FZ81
+                BCS FAB_RET_EARLY$
+
+                ; 2. Require SD card present (seeded in RSET)
+                LDA long:SD_CARD_PRESENT
+                BEQ FAB_RET_EARLY$
+
+                ; 3. Escape hatch: if a key is waiting in DUART A RX FIFO, stay in Monitor
+                LDA long:0x00A905       ; DUART Channel A LSR
+                AND #0x01
+                BEQ FAB_INIT_SD$
+FAB_RET_EARLY$: PLP
+                PLB
+                RTL
+FAB_INIT_SD$:
+
+                ; 4. Switch DBR -> $1F for SD-DOS driver variables and read LBA 0 MBR
+                LDA #0x1F
+                PHA
+                PLB
+                JSR .kbank FAB_READ_MBR
+                BCS FAB_RET_MON$
+
+                ; 5. Skip if LBA 0 is a FAT VBR/BPB superfloppy
+                LDA .word0 FAT_DIR_SEC_BUF
+                CMP #0xEB
+                BEQ FAB_CHK_BPB$
+                CMP #0xE9
+                BNE FAB_SCAN_MBR$
+FAB_CHK_BPB$:   REP #0x20
+                LDA .word0 (FAT_DIR_SEC_BUF+11)
+                CMP ##512
+                SEP #0x20
+                BEQ FAB_RET_MON$
+
+                ; 6. Scan 4 MBR entries: $04FA=has_fat, $04FB=fz_any, $04FC=fz_act
+FAB_SCAN_MBR$:  JSR .kbank FAB_SCAN_PART_TBL
+                LDA long:0x0004FC       ; Active ($80) FUZIX partition?
+                CMP #0xFF
+                BNE FAB_DO_BOOT$
+                LDA long:0x0004FA       ; Dual-partition card with FAT active -> Monitor
+                BNE FAB_RET_MON$
+                LDA long:0x0004FB       ; FUZIX-only card -> boot first FUZIX partition
+                CMP #0xFF
+                BEQ FAB_RET_MON$
+FAB_DO_BOOT$:   TAX
+                JSR .kbank FUZIX_BOOT_PART
+
+FAB_RET_MON$:   PLP
+                PLB
+                RTL
+
+; ----------------------------------------------------------------------------
+; FAB_CHK_FZ81: Verify "FZ81" magic at $27:0000 (returns C=0 OK, C=1 bad)
+; ----------------------------------------------------------------------------
+FAB_CHK_FZ81:   REP #0x20
+                LDA long:0x270000
+                CMP ##0x5A46            ; "FZ"
+                BNE FCFZ_BAD$
+                LDA long:0x270002
+                CMP ##0x3138            ; "81"
+                BNE FCFZ_BAD$
+                SEP #0x20
+                CLC
+                RTS
+FCFZ_BAD$:      SEP #0x20
+                SEC
+                RTS
+
+; ----------------------------------------------------------------------------
+; FAB_READ_MBR: Init SD, read LBA 0 into FAT_DIR_SEC_BUF, check $AA55 (DBR=$1F)
+; ----------------------------------------------------------------------------
+FAB_READ_MBR:   JSR .kbank SD_INIT_CARD
+                BCS FRM_FAIL$
+                JSR .kbank SD_SELECT
+                BCS FRM_FAIL$
+                REP #0x20
+                STZ .word0 SD_LBA
+                STZ .word0 (SD_LBA+2)
+                SEP #0x20
+                LDA #.byte0 FAT_DIR_SEC_BUF
+                STA dp:DST_PTR
+                LDA #.byte1 FAT_DIR_SEC_BUF
+                STA dp:DST_PTR+1
+                JSR .kbank SD_READ_SECTOR_LBA
+                PHP
+                JSR .kbank SD_DESELECT
+                PLP
+                BCS FRM_FAIL$
+                REP #0x20
+                LDA .word0 (FAT_DIR_SEC_BUF+510)
+                CMP ##0xAA55
+                BNE FRM_FAIL16$
+                SEP #0x20
+                CLC
+                RTS
+FRM_FAIL16$:    SEP #0x20
+FRM_FAIL$:      SEC
+                RTS
+
+; ----------------------------------------------------------------------------
+; FAB_SCAN_PART_TBL: Classify MBR entries in FAT_DIR_SEC_BUF (DBR=$1F, SEP #$30)
+; OUTPUT: $00:04FA = has_fat (0/1), $00:04FB = first FUZIX (0..3/$FF),
+;         $00:04FC = active $80 FUZIX (0..3/$FF)
+; ----------------------------------------------------------------------------
+FAB_SCAN_PART_TBL:
+                LDA #0x00
+                STA long:0x0004FA
+                LDA #0xFF
+                STA long:0x0004FB
+                STA long:0x0004FC
+                LDX #0
+                LDY #0
+FSPT_LOOP$:     LDA .word0 (FAT_DIR_SEC_BUF+446+4),Y
+                CMP #0x7F
+                BEQ FSPT_FZ$
+                CMP #0x7E
+                BEQ FSPT_FZ$
+                CMP #0x01
+                BEQ FSPT_FAT$
+                CMP #0x04
+                BEQ FSPT_FAT$
+                CMP #0x06
+                BEQ FSPT_FAT$
+                CMP #0x0B
+                BEQ FSPT_FAT$
+                CMP #0x0C
+                BEQ FSPT_FAT$
+                CMP #0x0E
+                BNE FSPT_NEXT$
+FSPT_FAT$:      LDA #0x01
+                STA long:0x0004FA
+                BRA FSPT_NEXT$
+FSPT_FZ$:       LDA long:0x0004FB
+                CMP #0xFF
+                BNE FSPT_CHK_ACT$
+                TXA
+                STA long:0x0004FB
+FSPT_CHK_ACT$:  LDA .word0 (FAT_DIR_SEC_BUF+446),Y
+                CMP #0x80
+                BNE FSPT_NEXT$
+                TXA
+                STA long:0x0004FC
+FSPT_NEXT$:     TYA
+                CLC
+                ADC #16
+                TAY
+                INX
+                CPX #4
+                BNE FSPT_LOOP$
+                RTS
+
+; ----------------------------------------------------------------------------
+; FAT_CMD_FUZIX: SD> FUZIX [1-4] - Boot Flash Bank $27 FUZIX kernel on demand
+; ----------------------------------------------------------------------------
+FAT_CMD_FUZIX:  SEP #0x30
+                LDX .word0 SD_SAVY
+                LDA .word0 SD_CMD_BUF,X
+                BEQ FCF_SCAN$
+                SEC
+                SBC #0x31               ; '1'..'4' -> 0..3
+                CMP #4
+                BCS FCF_ERR$
+                TAX
+                BRA FCF_BOOT$
+FCF_SCAN$:      JSR .kbank FAB_READ_MBR
+                BCS FCF_ERR$
+                JSR .kbank FAB_SCAN_PART_TBL
+                LDA long:0x0004FC
+                CMP #0xFF
+                BNE FCF_GOT_P$
+                LDA long:0x0004FB
+                CMP #0xFF
+                BEQ FCF_ERR$
+FCF_GOT_P$:     TAX
+FCF_BOOT$:      JSR .kbank FUZIX_BOOT_PART
+FCF_ERR$:       LDY #M_SDERR-M_SDFILE
+                JSR .kbank KEP
+                JSR .kbank CRLF
+                RTS
+
+; ----------------------------------------------------------------------------
+; FUZIX_BOOT_PART: Verify Bank $27 "FZ81" + CRC16-CCITT, unpack via MVN, boot
+; INPUT: X = partition index 0..3 (hda1..hda4), SEP #$30
+; OUTPUT: Does not return on success; Carry Set + RTS on invalid/corrupt ROM
+; ----------------------------------------------------------------------------
+FUZIX_BOOT_PART:
+                PHP
+                SEI
+                CLD
+                TXA
+                STA long:0x0004F9       ; save partition index 0..3
+                JSR .kbank FAB_CHK_FZ81
+                BCS FBP_FAIL$
+                LDA long:0x270005       ; seg_count
+                BEQ FBP_FAIL$
+
+                ; Verify CRC16-CCITT (poly $1021, init $FFFF) over Bank $27 payload
+                REP #0x30
+                LDA long:0x27000C       ; total_bytes
+                BEQ FBP_FAIL16$
+                TAY
+                LDA long:0x270010       ; first segment flash_off
+                TAX
+                LDA ##0xFFFF
+FBP_CRC_BYTE$:  STA long:0x0004FA       ; $04FA=lo, $04FB=hi
+                SEP #0x20
+                LDA long:0x270000,X
+                EOR long:0x0004FB
+                STA long:0x0004FB
+                REP #0x20
+                LDA long:0x0004FA
+                PHX
+                LDX ##8
+FBP_CRC_BIT$:   ASL A
+                BCC FBP_CRC_NX$
+                EOR ##0x1021
+FBP_CRC_NX$:    DEX
+                BNE FBP_CRC_BIT$
+                PLX
+                INX
+                DEY
+                BNE FBP_CRC_BYTE$
+                CMP long:0x270008       ; header crc16
+                BEQ FBP_CRC_OK$
+FBP_FAIL16$:    SEP #0x30
+FBP_FAIL$:      PLP
+                SEC
+                RTS
+
+FBP_CRC_OK$:    ; Write boot mailbox at $00:04F0: "FZBT" + "hda<1..4>\0"
+                LDA ##0x5A46            ; "FZ"
+                STA long:0x0004F0
+                LDA ##0x5442            ; "BT"
+                STA long:0x0004F2
+                LDA ##0x6468            ; "hd"
+                STA long:0x0004F4
+                SEP #0x30
+                LDA #0x61               ; 'a'
+                STA long:0x0004F6
+                LDA long:0x0004F9
+                CLC
+                ADC #0x31               ; '1' + partition index
+                STA long:0x0004F7
+                LDA #0x00
+                STA long:0x0004F8
+
+                ; Disable VIA interrupts and unlock Bank 0 $E000-$FFFF SRAM (RAM_EN=1, MON_WP=0)
+                LDA #0x7F
+                STA long:0x00A80E       ; VIA IER
+                STA long:0x00A80D       ; VIA IFR
+                LDA #0x01
+                STA long:0x00A000       ; CONFIG_REG_1 = RAM_EN_E000
+
+                ; Unpack all segments from Flash Bank $27 -> Bank 0 SRAM
+                LDA long:0x270005       ; seg_count
+                STA long:0x0004FA       ; remaining segments
+                REP #0x30
+                LDA ##0x0010
+                STA long:0x0004FC       ; current table offset in Bank $27
+
+FAB_SEG_LOOP$:  LDA long:0x0004FC
+                TAX                     ; X = table offset in Bank $27
+                LDA long:0x270006,X     ; A = mvn_count (length - 1)
+                PHA
+                LDA long:0x270002,X     ; ram_dst
+                TAY
+                LDA long:0x270000,X     ; flash_off
+                TAX
+                PLA                     ; A = mvn_count
+                .byte 0x54, 0x00, 0x27  ; MVN dst=$00, src=$27 (clobbers DBR -> $00)
+
+                LDA long:0x0004FC
+                CLC
+                ADC ##0x0008
+                STA long:0x0004FC
+                SEP #0x20
+                LDA long:0x0004FA
+                DEC A
+                STA long:0x0004FA
+                REP #0x20
+                BNE FAB_SEG_LOOP$
+
+                ; Jump to FUZIX entry_addr ($27:0006) in Bank $00 via RTL
+                SEP #0x20
+                LDA #0x00
+                PHA                     ; PBR = $00
+                REP #0x20
+                LDA long:0x270006       ; entry_addr
+                DEC A
+                PHA                     ; PC - 1
+                SEP #0x30
+                LDA #0x00
+                PHA
+                PLB                     ; DBR = $00
+                RTL

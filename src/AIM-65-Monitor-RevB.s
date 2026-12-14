@@ -33,6 +33,7 @@
 
                 .extern LOAD_ENTRY, DUMP_ENTRY, SD_CMD_BUF
                 .extern VIEW_DIR_ENTRY, INIT_DISK_ENTRY, SD_CMD_ENTRY, UART_XFER_ENTRY
+               .extern FUZIX_AUTO_BOOT_ENTRY
 
                 .extern SD_OPEN_OUT_ENTRY, SD_PUTC_ENTRY, SD_CLOSE_OUT_ENTRY
                 .extern SD_OPEN_IN_ENTRY,  SD_GETC_ENTRY, SD_CLOSE_IN_ENTRY
@@ -335,6 +336,7 @@ RSET_SD_PCR$:  STA PCR
                STA IER
 
                JSR INIT_UART   ; Call new UART driver init
+               JSL FUZIX_AUTO_BOOT_ENTRY ; Auto-boot Flash FUZIX if FUZIX SD card present
 
 ; ---------------------------------------------------------------
 ; ENABLE INTERRUPTS
