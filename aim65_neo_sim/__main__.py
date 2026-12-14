@@ -68,6 +68,32 @@ class TerminalHandler:
                 pass
 
 
+
+def _load_intel_hex_into_ram(hex_path: str, ram: bytearray) -> int:
+    base = 0
+    loaded = 0
+    with open(hex_path, "r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line.startswith(":"):
+                continue
+            count = int(line[1:3], 16)
+            addr = int(line[3:7], 16)
+            rtype = int(line[7:9], 16)
+            if rtype == 0x00:
+                for i in range(count):
+                    val = int(line[9 + 2 * i : 11 + 2 * i], 16)
+                    dest = (base + addr + i) & 0xFFFFFF
+                    if dest < len(ram):
+                        ram[dest] = val
+                        loaded += 1
+            elif rtype == 0x04:
+                base = int(line[9:13], 16) << 16
+            elif rtype == 0x01:
+                break
+    return loaded
+
+
 def parse_hex(value: str) -> int:
     """Parse a hex string with optional $ or 0x prefix."""
     v = value.strip()
@@ -113,6 +139,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
 
     parser.add_argument(
+        "--fuzix",
+        action="store_true",
+        help="Boot FUZIX kernel image into RAM (with SD image attached)",
+    )
+    parser.add_argument(
+        "--fuzix-hex",
+        type=str,
+        default=None,
+        help="Path to FUZIX Intel HEX image (default: fuzix/build/fuzix.hex or fuzix/fuzix.hex)",
+    )
+
+    parser.add_argument(
         "--sd-image",
         type=str,
         default=None,
@@ -135,7 +173,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     parser.add_argument(
         "files_and_addrs",
-        nargs='+',
+        nargs='*',
         metavar="<file_or_addr>",
         help="Sequence of: BIN_FILE LOAD_ADDR [BIN_FILE LOAD_ADDR ...] [LISTING_FILE]",
     )
@@ -276,12 +314,32 @@ def main(argv: list[str] | None = None) -> int:
         rom_specs.append((rom_path, addr_val))
         i += 1
 
-    if not rom_specs:
+    total_loaded_size = 0
+    fuzix_hex_path = None
+    if getattr(args, "fuzix", False) or getattr(args, "fuzix_hex", None):
+        if args.fuzix_hex:
+            fuzix_hex_path = args.fuzix_hex
+        else:
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            for cand in (
+                os.path.join(repo_root, "fuzix", "build", "fuzix.hex"),
+                os.path.join(repo_root, "fuzix", "fuzix.hex"),
+            ):
+                if os.path.isfile(cand):
+                    fuzix_hex_path = cand
+                    break
+        if not fuzix_hex_path or not os.path.isfile(fuzix_hex_path):
+            print(f"ERROR: FUZIX HEX image not found ({fuzix_hex_path}).", file=sys.stderr)
+            return 1
+        nbytes = _load_intel_hex_into_ram(fuzix_hex_path, mem.ram)
+        total_loaded_size += nbytes
+        print(f"[LOAD] FUZIX HEX {os.path.basename(fuzix_hex_path)} into RAM ({nbytes} bytes)", file=sys.stderr)
+
+    if not rom_specs and not fuzix_hex_path:
         print("ERROR: No binary files specified.", file=sys.stderr)
         return 1
 
     # Load all ROMs into the system-specific memory bus
-    total_loaded_size = 0
     for path, addr in rom_specs:
         try:
             with open(path, "rb") as f:
@@ -366,12 +424,16 @@ def main(argv: list[str] | None = None) -> int:
         cpu.single_step_enabled = False
 
     cpu.reset()
+    if fuzix_hex_path:
+        if hasattr(mem, "cpld"):
+            mem.cpld.ram_en_e000 = True
+        cpu.pc = mem.ram[0xFFFC] | (mem.ram[0xFFFD] << 8)
 
     if cpu.halted:
         if tracer:
-            first_bin_name = os.path.basename(rom_specs[0][0])
+            first_bin_name = os.path.basename(rom_specs[0][0]) if rom_specs else os.path.basename(fuzix_hex_path or "fuzix")
             tracer.write_header(
-                first_bin_name, total_loaded_size, rom_specs[0][1],
+                first_bin_name, total_loaded_size, (rom_specs[0][1] if rom_specs else 0x0000),
                 listing_path if listing_path else "<MULTI-ROM / NO LISTING>",
                 len(listing),
                 cpu.pc, breakpoints, args.max_steps,
@@ -383,9 +445,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if tracer:
-        first_bin_name = os.path.basename(rom_specs[0][0])
+        first_bin_name = os.path.basename(rom_specs[0][0]) if rom_specs else os.path.basename(fuzix_hex_path or "fuzix")
         tracer.write_header(
-            first_bin_name, total_loaded_size, rom_specs[0][1],
+            first_bin_name, total_loaded_size, (rom_specs[0][1] if rom_specs else 0x0000),
             listing_path if listing_path else "<MULTI-ROM / NO LISTING>",
             len(listing),
             cpu.pc, breakpoints, args.max_steps,
@@ -421,7 +483,12 @@ def main(argv: list[str] | None = None) -> int:
                     should_trace = True
                     inst_bytes = _read_instruction_bytes(mem, current_pc, active_opcodes, active_modes, ADDR_MASK, cpu)
 
-            cpu.step()
+            step_cycles = cpu.step()
+            ncycles = step_cycles if isinstance(step_cycles, int) and step_cycles > 0 else 4
+            if hasattr(mem, "tick"):
+                mem.tick(ncycles)
+            elif "via" in hal_devices and hasattr(hal_devices["via"], "tick"):
+                hal_devices["via"].tick(ncycles)
 
             if tracer and should_trace and inst_bytes:
                 tracer.trace_instruction(current_pc, cpu.step_count, inst_bytes)

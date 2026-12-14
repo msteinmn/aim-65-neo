@@ -44,5 +44,17 @@ web/robots.txt
 
 # ============================================
 # KiCAD: Only check in the Archive
-# ===========================================
+# ============================================
 KiCAD/AIM-65_NEO_HW
+
+# ============================================
+# Fuzix
+# ===========================================
+fuzix/upstream
+fuzix/upstream/
+fuzix/build/
+.venv/
+
+# Generated FUZIX userland binaries
+fuzix/userland/*.bin
+fuzix/userland/bin/

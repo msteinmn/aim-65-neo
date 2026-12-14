@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Compile and link upstream FUZIX C applications against FUZIX libc.a (Calypsi 65C816 --data-model=large)."""
+from __future__ import annotations
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "upstream" / "fuzix-65816"
+UDIR = ROOT / "userland"
+LIBC_DIR = ROOT / "build" / "libc"
+APP_BUILD = ROOT / "build" / "apps"
+
+PROGLOAD = 0x1000
+ENTRY_OFF = 0x1010
+
+CC_FLAGS = [
+    "cc65816", "--core=65816", "--code-model=large", "--data-model=large",
+    "-O1", "--no-cross-call", "-D__STDC__", "-D__SIZE_T_DEFINED",
+    "-Wno-return-type", "-Wno-pointer-sign", "-Wno-empty-body",
+    "-Wno-parentheses",
+    "-Wno-string-plus-int", "-Wno-missing-declarations",
+    f"-I{LIBC_DIR / 'include'}",
+    f"-I{UPSTREAM / 'Library' / 'include'}",
+]
+
+
+def _parse_ihex(hex_path: Path, bank: int) -> tuple[int, int, bytes]:
+    mem: dict[int, int] = {}
+    base = 0
+    for line in hex_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line.startswith(":"):
+            continue
+        count = int(line[1:3], 16)
+        addr = int(line[3:7], 16)
+        rtype = int(line[7:9], 16)
+        if rtype == 0x00:
+            for i in range(count):
+                mem[base + addr + i] = int(line[9 + 2 * i : 11 + 2 * i], 16)
+        elif rtype == 0x04:
+            base = int(line[9:13], 16) << 16
+        elif rtype == 0x01:
+            break
+    lo = (bank << 16) | ENTRY_OFF
+    hi = (bank << 16) | 0xF000
+    addrs = sorted(a for a in mem if lo <= a < hi)
+    if not addrs or addrs[0] != lo:
+        raise RuntimeError(f"Unexpected load address for bank {bank}: {[hex(a) for a in addrs[:4]]}")
+    end = addrs[-1] + 1
+    img = bytearray(end - lo)
+    for a in addrs:
+        img[a - lo] = mem[a]
+    return ENTRY_OFF, end & 0xFFFF, bytes(img)
+
+
+def _parse_bss_end(lst_path: Path, bss_start: int) -> int:
+    text = lst_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"^\s*UserBss\s+([0-9a-fA-F]+)-([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+\S+\s+\S+\s+([0-9a-fA-F]+)", text, re.M)
+    if m:
+        start = int(m.group(1), 16) & 0xFFFF
+        size = int(m.group(3), 16)
+        free = int(m.group(4), 16)
+        return start + (size - free)
+    return bss_start
+
+
+def _write_scm(path: Path, bank: int, img_end: int, bss_start: int, bss_end: int = 0xEFFF) -> None:
+    b = bank << 16
+    scm = f"""(define memories
+  '(
+    (memory DirectPage (address (#x000600 . #x0006ff)) (type ram)
+      (section (registers ztiny)))
+
+    (memory UserImage (address (#x{b | ENTRY_OFF:06x} . #x{b | img_end:06x})) (type ram)
+      (section (entry #x{b | ENTRY_OFF:06x}) code farcode cdata cfar switch data far))
+
+    (memory UserBss (address (#x{b | bss_start:06x} . #x{b | bss_end:06x})) (type ram)
+      (section zdata zfar bss zbss common))
+
+    (base-address _DirectPageStart DirectPage 0)
+  ))
+"""
+    path.write_text(scm, encoding="utf-8")
+
+
+def _link_bank(td_p: Path, tag: str, bank: int, img_end: int, bss_start: int, objs: list[str], libs: list[str], lst_path: Path | None = None) -> tuple[int, bytes]:
+    scm = td_p / f"{tag}.scm"
+    hex_p = td_p / f"{tag}.hex"
+    _write_scm(scm, bank, img_end=img_end, bss_start=bss_start, bss_end=0xEFFF)
+    cmd = [
+        "ln65816", str(scm), *objs, *libs,
+        "--hosted", "--no-data-init-table-section",
+        "--cstartup=fuzix_libc", "-o", str(hex_p), "--output-format=intel-hex",
+    ]
+    if lst_path is not None:
+        cmd += ["--list-file", str(lst_path)]
+    subprocess.run(cmd, check=True)
+    _, end_off, body = _parse_ihex(hex_p, bank)
+    return end_off, body
+
+
+def _diff_relocs(body1: bytes, body2: bytes) -> list[int]:
+    if len(body1) != len(body2):
+        raise RuntimeError(f"Bank 1 vs Bank 2 image length mismatch: {len(body1)} vs {len(body2)}")
+    relocs = []
+    for i, (b1, b2) in enumerate(zip(body1, body2)):
+        if b1 != b2:
+            if b1 == 1 and b2 == 2:
+                relocs.append(ENTRY_OFF + i)
+            else:
+                raise RuntimeError(f"Unexpected diff at 0x{ENTRY_OFF + i:04X}: bank1=0x{b1:02X}, bank2=0x{b2:02X}")
+    return relocs
+
+
+def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[Path] | None = None, extra_cflags: list[str] | None = None) -> dict:
+    APP_BUILD.mkdir(parents=True, exist_ok=True)
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    libc_a = LIBC_DIR / "libc.a"
+    crt0_o = APP_BUILD / "crt0_libc.o"
+    subprocess.run(
+        ["as65816", "--core=65816", "--code-model=large", "--data-model=large",
+         "-o", str(crt0_o), str(UDIR / "crt0_libc.s")],
+        check=True,
+    )
+
+    objs = [str(crt0_o)]
+    for src in c_sources:
+        obj = APP_BUILD / f"{name}_{src.stem}.o"
+        subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
+        objs.append(str(obj))
+
+    libs = [str(p) for p in (extra_libs or [])] + [str(libc_a)]
+    lst_final = APP_BUILD / f"{name}.lst"
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        # Pass 1: measure image end and relocation count at Bank 1 & Bank 2
+        for p1_split in (0xC000, 0x8000, 0xA000):
+            try:
+                img_end1, b1 = _link_bank(td_p, "p1_b1", 1, p1_split - 1, p1_split, objs, libs)
+                img_end2, b2 = _link_bank(td_p, "p1_b2", 2, p1_split - 1, p1_split, objs, libs)
+                break
+            except subprocess.CalledProcessError:
+                if p1_split == 0xA000:
+                    raise
+        relocs1 = _diff_relocs(b1, b2)
+        reloc_bytes = len(relocs1) * 2 + 4
+
+        # Reserve exact space for body + reloc table before BSS starts
+        bss_start = (max(img_end1, img_end2) + reloc_bytes + 1) & ~1
+
+        # Pass 2: tight link at Bank 1 & Bank 2 with final bss_start
+        end_b1, body1 = _link_bank(td_p, "p2_b1", 1, bss_start - 1, bss_start, objs, libs, lst_path=lst_final)
+        end_b2, body2 = _link_bank(td_p, "p2_b2", 2, bss_start - 1, bss_start, objs, libs)
+        relocs = _diff_relocs(body1, body2)
+        reloc_tbl = struct.pack(f"<{len(relocs)}HHH", *relocs, len(relocs), 0x5242)
+
+        if end_b1 + len(reloc_tbl) > bss_start:
+            raise RuntimeError(f"Pass 2 image+reloc grew past bss_start: 0x{end_b1 + len(reloc_tbl):04x} > 0x{bss_start:04x}")
+
+        pad_len = bss_start - (ENTRY_OFF + len(body1) + len(reloc_tbl))
+        full_body = body1 + bytes(pad_len) + reloc_tbl
+
+        bss_end = _parse_bss_end(lst_final, bss_start)
+        bss_size = max(0, bss_end - bss_start)
+        # PROGLOAD = 0x1000, a_size = 0xE0 -> top = (0x10 + 0xE0) << 8 = 0xF000
+        hdr = struct.pack(
+            "<HBBBBHHHBBBB",
+            0x80A8, 3, 2, 0x10, 0,
+            16 + len(full_body), 0, bss_size,
+            0x10, 0xE0, 0, 0,
+        )
+        out_bin.write_bytes(hdr + full_body)
+        return {
+            "name": name,
+            "file_bytes": 16 + len(full_body),
+            "img_end": bss_start,
+            "bss_size": bss_size,
+            "brk_init": bss_start + bss_size,
+            "relocs": len(relocs),
+            "lst": lst_final,
+        }
+
+
+SH_SRCS = [
+    f"Applications/V7/cmd/sh/{f}" for f in (
+        "args.c", "blok.c", "builtin.c", "cmd.c", "ctype.c", "error.c",
+        "expand.c", "fault.c", "io.c", "macro.c", "main.c", "msg.c",
+        "name.c", "print.c", "service.c", "setbrk.c", "stak.c",
+        "string.c", "word.c", "xec.c", "glob.c",
+    )
+]
+READLINE_SRCS = [
+    "Library/libs/readline.c",
+    "Library/libs/readline_fn.c",
+]
+
+CORE_MANIFEST: list[tuple[str, list[str]]] = [
+    # Filesystem & navigation
+    ("ls",       ["Applications/V7/cmd/ls.c"]),
+    ("cat",      ["Applications/util/cat.c"]),
+    ("cp",       ["Applications/util/cp.c"]),
+    ("rm",       ["Applications/util/rm.c"]),
+    ("mkdir",    ["Applications/util/mkdir.c"]),
+    ("rmdir",    ["Applications/util/rmdir.c"]),
+    ("chmod",    ["Applications/util/chmod.c"]),
+    ("touch",    ["Applications/util/touch.c"]),
+    ("pwd",      ["Applications/util/pwd.c"]),
+    ("df",       ["Applications/util/df.c"]),
+    ("du",       ["Applications/util/du.c"]),
+    ("sync",     ["Applications/util/sync.c"]),
+    # Text & pipe filters
+    ("echo",     ["Applications/util/echo.c"]),
+    ("wc",       ["Applications/util/wc.c"]),
+    ("grep",     ["Applications/util/grep.c"], ["-Dregerror=grep_regerror"]),
+    ("sed",      ["Applications/util/sed.c"]),
+    ("sort",     ["Applications/util/sort.c"]),
+    ("uniq",     ["Applications/util/uniq.c"]),
+    ("tr",       ["Applications/util/tr.c"]),
+    ("head",     ["Applications/util/head.c"]),
+    ("tail",     ["Applications/util/tail.c"]),
+    ("tee",      ["Applications/util/tee.c"]),
+    ("cut",      ["Applications/util/cut.c"]),
+    ("cmp",      ["Applications/util/cmp.c"]),
+    # Shell & system tools
+    ("test",     ["Applications/V7/cmd/test.c"]),
+    ("true",     ["Applications/util/true.c"]),
+    ("false",    ["Applications/util/false.c"]),
+    ("sleep",    ["Applications/util/sleep.c"]),
+    ("uname",    ["Applications/util/uname.c"]),
+    ("env",      ["Applications/util/env.c"]),
+    ("basename", ["Applications/util/basename.c"]),
+    ("dirname",  ["Applications/util/dirname.c"]),
+    ("ps",       ["Applications/util/ps.c"]),
+    ("kill",     ["Applications/util/kill.c"]),
+    ("free",     ["Applications/util/free.c"]),
+    ("uptime",   ["Applications/util/uptime.c"]),
+    ("stty",     ["Applications/util/stty.c"]),
+    ("od",       ["Applications/util/od.c"]),
+    # Shells
+    ("sh",       SH_SRCS),
+    ("fsh",      SH_SRCS + READLINE_SRCS, ["-DBUILD_FSH"]),
+    # Additional utilities
+    ("ed",        ["Applications/util/ed.c"]),
+    ("more",      ["Applications/util/more.c"]),
+    ("dd",        ["Applications/util/dd.c"]),
+    ("tar",       ["Applications/util/tar.c"]),
+    ("which",     ["Applications/util/which.c"]),
+    ("xargs",     ["Applications/util/xargs.c"]),
+    ("tree",      ["Applications/util/tree.c"]),
+    ("date",      ["Applications/util/date.c"]),
+    ("cal",       ["Applications/util/cal.c"]),
+    ("id",        ["Applications/util/id.c"]),
+    ("whoami",    ["Applications/util/whoami.c"]),
+    ("seq",       ["Applications/util/seq.c"]),
+    ("sum",       ["Applications/util/sum.c"]),
+    ("cksum",     ["Applications/util/cksum.c"]),
+    ("fgrep",     ["Applications/util/fgrep.c"]),
+    ("mount",     ["Applications/util/mount.c"]),
+    ("umount",    ["Applications/util/umount.c"]),
+    ("fsck",      ["Applications/util/fsck.c"]),
+    ("fsck-fuzix",["Applications/util/fsck-fuzix.c"]),
+
+]
+
+
+def build_batch(selected: list[str] | None = None) -> int:
+    bin_dir = UDIR / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    ok, fail = [], []
+    for entry in CORE_MANIFEST:
+        name, rel_srcs = entry[0], entry[1]
+        extra_cflags = entry[2] if len(entry) > 2 else None
+        if selected and name not in selected:
+            continue
+        srcs = [UPSTREAM / s for s in rel_srcs]
+        out = bin_dir / f"{name}.bin"
+        try:
+            info = build_app(name, srcs, out, extra_cflags=extra_cflags)
+            print(
+                f"[OK]   {name:10s} {info['file_bytes']:6d}B "
+                f"bss={info['bss_size']:5d}B relocs={info['relocs']}"
+            )
+            ok.append(name)
+        except Exception as exc:
+            print(f"[FAIL] {name:10s} -> {exc}")
+            fail.append(name)
+    print(f"\nBatch summary: {len(ok)} succeeded, {len(fail)} failed" + (f" ({', '.join(fail)})" if fail else ""))
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--batch":
+        sys.exit(build_batch(sys.argv[2:] or None))
+    if len(sys.argv) < 4:
+        print("Usage: build_userland.py <name> <out.bin> <src1.c> [src2.c ...]")
+        print("       build_userland.py --batch [cmd1 cmd2 ...]")
+        sys.exit(2)
+    info = build_app(sys.argv[1], [Path(p) for p in sys.argv[3:]], Path(sys.argv[2]))
+    print(
+        f"[OK] {info['name']}: file={info['file_bytes']}B "
+        f"(0x1000..0x{info['img_end']:04X}), bss={info['bss_size']}B "
+        f"(u_break=0x{info['brk_init']:04X}), relocs={info['relocs']}"
+    )

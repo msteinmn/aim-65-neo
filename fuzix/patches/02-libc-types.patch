@@ -1,0 +1,15 @@
+diff --git a/Library/include/sys/types.h b/Library/include/sys/types.h
+index da87855c..b8e6abb3 100644
+--- a/Library/include/sys/types.h
++++ b/Library/include/sys/types.h
+@@ -15,8 +15,8 @@ typedef unsigned char uint8_t;
+ typedef signed char int8_t;
+ 
+ /* C99 */
+-typedef int16_t intptr_t;
+-typedef uint16_t uintptr_t;
++typedef int32_t intptr_t;
++typedef uint32_t uintptr_t;
+ #endif
+ 
+ /* USER! basic data types */

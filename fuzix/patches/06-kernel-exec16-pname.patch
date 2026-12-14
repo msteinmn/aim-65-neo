@@ -1,0 +1,16 @@
+diff --git a/Kernel/syscall_exec16.c b/Kernel/syscall_exec16.c
+index 5e3a2c04..e24b6912 100644
+--- a/Kernel/syscall_exec16.c
++++ b/Kernel/syscall_exec16.c
+@@ -234,7 +234,10 @@ arg_t _execve(void)
+ 	nenvp = wargs((uint8_t *) (nargv), &ebuf);
+ 
+ 	// Fill in udata.u_name with program invocation name
+-	uget((void *) ugetp(nargv), udata.u_name, 8);
++	memset(udata.u_name, 0, sizeof(udata.u_name));
++	if (abuf.a_argc > 0)
++		memcpy(udata.u_name, abuf.a_buf->bf_data,
++		       abuf.a_arglen < 8 ? abuf.a_arglen : 8);
+ 	memcpy(udata.u_ptab->p_name, udata.u_name, 8);
+ 
+ 	brelse(abuf.a_buf);

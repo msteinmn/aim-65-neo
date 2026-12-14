@@ -125,8 +125,8 @@ class VirtualSDCard:
         arg = (self.cmd_buffer[1] << 24) | (self.cmd_buffer[2] << 16) | \
               (self.cmd_buffer[3] << 8) | self.cmd_buffer[4]
 
-        # NCR response delay (1 byte of $FF)
-        self.resp_queue.append(0xFF)
+        # 1 byte of $FF during 6th command byte + 1 byte NCR delay
+        self.resp_queue.extend([0xFF, 0xFF])
 
         if self.app_cmd:
             self.app_cmd = False
@@ -353,8 +353,12 @@ class SDControllerCPLD(HALDevice):
                 self.sd_error = True
 
         elif reg == REG_SD_STATUS_CTL:
+            prev_cs = self.cs_reg
             self.enable_reg = bool(value & 0x01)
             self.cs_reg     = bool(value & 0x02)
+            if prev_cs and not self.cs_reg:
+                self.card.resp_queue.clear()
+                self.card.cmd_buffer.clear()
 
             # Bit 2 or Bit 3 clears error flag (matches CPLD Verilog)
             if value & 0x0C:

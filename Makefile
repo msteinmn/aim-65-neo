@@ -6,7 +6,8 @@ AS       := as65816
 LD       := ln65816
 CC65816  := cc65816
 NLIB     := nlib
-PYTHON   := python3
+VENV_PY  := $(CURDIR)/.venv/bin/python3
+PYTHON   ?= $(if $(wildcard $(VENV_PY)),$(VENV_PY),python3)
 HOST_CC  ?= cc
 GFORTRAN ?= gfortran
 DOCKER   ?= docker
@@ -174,10 +175,10 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo math-rom calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-test-deps test test-full test-calypsi test-sddos test-python-vm go-vm test-go-vm python-vm test-python-vm
+.PHONY: all build-all parity neo math-rom flash-image calypsi cmd fort fort-host os-sd dual-sd fuzix fuzix-rom clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos go-vm test-go-vm python python-vm test-python-vm test-fuzix test-hw
 
-PYTEST_XDIST := $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
-PYTEST_FLAGS := $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
+PYTEST_XDIST = $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
+PYTEST_FLAGS = $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
 
 # Default workflow: full clean of all generated artifacts followed by complete rebuild
 all:
@@ -185,7 +186,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo math-rom checksum calypsi cmd fort-host python-vm os-sd go-vm teensy-fpu-host
+build-all: check-tools dirs parity neo math-rom calypsi cmd fort-host python-vm os-sd go-vm fuzix flash-image checksum teensy-fpu-host
 
 # Verify Calypsi toolchain is available
 check-tools:
@@ -213,24 +214,15 @@ setup-deps:
 	echo "======================================================================"; \
 	echo "Dependency setup & audit"; \
 	echo "======================================================================"; \
-	$(PYTHON) -c "import pytest, xdist, pytest_sugar, serial, markdown" >/dev/null 2>&1 || { \
-		echo "[INFO] Installing Python dependencies (pytest, pytest-xdist, pytest-sugar, pyserial, markdown)..."; \
-		$(PYTHON) -m pip install --user pytest pytest-xdist pytest-sugar pyserial markdown; \
-	}; \
-	if [ ! -d "Python/micropython/py" ]; then \
-		echo "[INFO] Cloning MicroPython $(MICROPYTHON_TAG) into Python/micropython..."; \
-		rm -rf Python/micropython; \
-		git clone --depth 1 --single-branch --branch $(MICROPYTHON_TAG) \
-		    https://github.com/micropython/micropython.git Python/micropython; \
-		rm -rf Python/micropython/docs Python/micropython/drivers Python/micropython/examples \
-		       Python/micropython/lib Python/micropython/logo Python/micropython/ports; \
-		if [ -f "Python/patches/calypsi-518.patch" ]; then \
-			git -C Python/micropython apply ../patches/calypsi-518.patch; \
-		fi; \
-		if [ -f "Python/patches/calypsi-519-emitbc.patch" ]; then \
-			git -C Python/micropython apply ../patches/calypsi-519-emitbc.patch; \
-		fi; \
+	if [ ! -x ".venv/bin/python3" ]; then \
+		echo "[INFO] Creating local Python virtualenv (.venv)..."; \
+		python3 -m venv .venv; \
 	fi; \
+	.venv/bin/python3 -c "import pytest, xdist, pytest_sugar, serial, markdown" >/dev/null 2>&1 || { \
+		echo "[INFO] Installing Python dependencies into .venv (pytest, pytest-xdist, pytest-sugar, pyserial, markdown)..."; \
+		.venv/bin/python3 -m pip install pytest pytest-xdist pytest-sugar pyserial markdown; \
+	}; \
+	$(MAKE) -C Python PYTHON="$(PYTHON)" MICROPYTHON_TAG="$(MICROPYTHON_TAG)" deps; \
 	echo ""; \
 	echo "Core build (Monitor, SD-DOS, Editor, Language ROMs, Calypsi runtime):"; \
 	chk $(AS)       "Calypsi 65816 toolchain" req; \
@@ -315,6 +307,9 @@ test-go-vm: setup-deps build-all
 test-python-vm: setup-deps build-all
 	$(PYTHON) -m pytest tests/test_python*.py $(PYTEST_FLAGS)
 
+test-fuzix: check-tools dirs neo fuzix
+	$(PYTHON) -m pytest tests/test_fuzix*.py $(PYTEST_FLAGS)
+
 # Real hardware tests over USB-UART (requires flashed SD card + board at Monitor '<' prompt)
 # Usage: make test-hw HW_PORT=/dev/cu.usbserial-XXXX [HW_BAUD=115200] [K="pattern"]
 HW_BAUD       ?= 115200
@@ -347,7 +342,7 @@ $(MATH_ROM_BIN): tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c $(SRC_DIR
 	$(CC) $(CFLAGS_HOST) -I$(SRC_DIR)/cmd/fort -o $@ tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c
 
 $(MATH_TRANS_TBL): tools/gen_trans_tables.py
-	python3 tools/gen_trans_tables.py $@
+	$(PYTHON) tools/gen_trans_tables.py $@
 
 $(MATH_OPT_OBJ): $(SRC_DIR)/math_rom/fp_opt.s $(SRC_DIR)/math_rom/qsqr_tbl.inc
 	@mkdir -p $(dir $@)
@@ -371,7 +366,7 @@ $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H): $(MATH_ROM_BIN) $(MATH_OPT_RAW)
 math-rom: dirs $(MATH_ROM_RAW) $(MATH_SYM_INC) $(MATH_SYM_H)
 
 calypsi: neo math-rom check-tools
-	$(MAKE) -C calypsi
+	$(MAKE) -C calypsi PYTHON="$(PYTHON)"
 
 go-vm: calypsi
 	@mkdir -p go_neo/build/phase2
@@ -380,7 +375,8 @@ go-vm: calypsi
 
 python: python-vm
 python-vm: calypsi
-	$(MAKE) -C Python all ../build/cmd/PYTHON.PGZ
+	$(MAKE) -C Python PYTHON="$(PYTHON)" MICROPYTHON_TAG="$(MICROPYTHON_TAG)" deps
+	$(MAKE) -C Python PYTHON="$(PYTHON)" all ../build/cmd/PYTHON.PGZ
 
 cmd: calypsi
 	$(MAKE) -C $(SRC_DIR)/cmd
@@ -393,6 +389,24 @@ fort: calypsi fort-host
 
 os-sd: neo cmd fort-host go-vm python-vm
 	$(PYTHON) tools/build_os_sd.py
+
+DUAL_ACTIVE ?= fat
+dual-sd: os-sd fuzix
+	$(PYTHON) tools/build_dual_sd.py --active $(DUAL_ACTIVE)
+
+FUZIX_ROM_RAW  := $(ROM_DIR)/Fuzix_ROM.raw
+FLASH_512K_BIN := $(ROM_DIR)/aim65_neo_flash_512k.bin
+
+fuzix: check-tools dirs
+	$(MAKE) -C fuzix HOSTCC="$(HOST_CC)" PYTHON="$(PYTHON)"
+
+fuzix-rom: check-tools dirs
+	$(MAKE) -C fuzix HOSTCC="$(HOST_CC)" PYTHON="$(PYTHON)" rom
+
+$(FLASH_512K_BIN): $(TARGET_STAMP) $(MATH_ROM_RAW) $(FUZIX_ROM_RAW) tools/build_flash_image.py
+	$(PYTHON) tools/build_flash_image.py --rom-dir $(ROM_DIR) --out $@
+
+flash-image: neo math-rom fuzix-rom $(FLASH_512K_BIN)
 
 dirs:
 	@mkdir -p $(OBJ_DIR) $(ROM_DIR) $(LANG_BLD) $(PAR_DIR)
@@ -561,8 +575,8 @@ $(TARGET_STAMP): $(ALL_OBJS) $(LINKER_SCRIPT)
 	@touch $@
 	@ls -lh $(ROM_DIR)/*.raw
 
-checksum: $(TARGET_STAMP) $(MATH_ROM_RAW)
-	@cd $(ROM_DIR) && shasum -a 256 *.raw
+checksum: $(TARGET_STAMP) $(MATH_ROM_RAW) $(FUZIX_ROM_RAW)
+	@cd $(ROM_DIR) && shasum -a 256 *.raw $(notdir $(FLASH_512K_BIN))
 
 clean:
 	$(MAKE) -C calypsi clean
@@ -570,8 +584,9 @@ clean:
 	$(MAKE) -C $(SRC_DIR)/cmd/fort clean
 	$(MAKE) -C go_neo/vm clean
 	$(MAKE) -C Python clean
+	$(MAKE) -C fuzix clean
 	$(MAKE) -C firmware/teensy_fpu clean
-	rm -rf $(BLD_DIR)
+	rm -rf $(BLD_DIR) fuzix/upstream Python/micropython
 
 distclean: clean
 	rm -rf $(LANG_SRC)
@@ -579,7 +594,6 @@ distclean: clean
 # ============================================================================
 # CPLD SYNTHESIS & VERIFICATION (Altera MAX II EPM570T100C5 via Docker Quartus)
 # ============================================================================
-.PHONY: all build-all parity neo calypsi cmd fort fort-host os-sd clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos test-go-vm python test-python-vm
 
 cpld:
 	./tools/build_cpld.sh

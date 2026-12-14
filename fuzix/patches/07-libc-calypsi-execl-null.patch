@@ -1,0 +1,39 @@
+diff --git a/Library/include/stdio.h b/Library/include/stdio.h
+index 36185111..3f11e3e0 100644
+--- a/Library/include/stdio.h
++++ b/Library/include/stdio.h
+@@ -55,7 +55,7 @@ struct __stdio_file {
+ 
+ #define EOF	(-1)
+ #ifndef NULL
+-#define NULL	(0)
++#define NULL	((void *)0)
+ #endif
+ 
+ typedef struct __stdio_file FILE;
+diff --git a/Library/include/stdlib.h b/Library/include/stdlib.h
+index 6a461344..39539854 100644
+--- a/Library/include/stdlib.h
++++ b/Library/include/stdlib.h
+@@ -8,7 +8,7 @@
+ 
+ /* Don't overwrite user definitions of NULL */
+ #ifndef NULL
+-#define NULL (0)
++#define NULL ((void *)0)
+ #endif
+ 
+ /* Returned by `div' */
+diff --git a/Library/libs/execl.c b/Library/libs/execl.c
+index 5f2dc5df..4fcc6c3e 100644
+--- a/Library/libs/execl.c
++++ b/Library/libs/execl.c
+@@ -53,7 +53,7 @@ const char *_findPath(char *name, const char *path)
+ 
+ /* We can't shortcut this on xtensa because it's all register based. Really we should change this to just do the shortcut on 8bit platforms
+    where it matters */
+-#if !defined(__XTENSA_CALL0_ABI__) && !defined(__riscv)
++#if !defined(__XTENSA_CALL0_ABI__) && !defined(__riscv) && !defined(__CALYPSI__)
+ 
+ /* FIXME: review typing of all of these for const stuff and standard */
+ int execl(const char *pathP, const char *arg0, ...)

@@ -1,0 +1,24 @@
+diff --git a/Library/include/proc.h b/Library/include/proc.h
+index 7f5db57c..39397316 100644
+--- a/Library/include/proc.h
++++ b/Library/include/proc.h
+@@ -30,11 +30,19 @@ struct p_tab {
+     uint8_t     p_tty;          /* Process' controlling tty minor # */
+     uint16_t    p_pid;          /* Process ID */
+     uint16_t    p_uid;
++#ifdef __CALYPSI_TARGET_65816__
++    uint16_t    p_pptr;         /* Kernel small-model pointer (2 bytes) */
++#else
+     struct p_tab *p_pptr;      /* Process parent's table entry */
++#endif
+     /* FIXME: uarg_t strictly but now to deal with that in user */
+     unsigned int p_alarm;        /* Centiseconds until alarm goes off */
+     uint16_t    p_exitval;      /* Exit value */
++#ifdef __CALYPSI_TARGET_65816__
++    uint16_t    p_wait;         /* Kernel small-model pointer (2 bytes) */
++#else
+     void *      p_wait;         /* Address of thing waited for */
++#endif
+     uint16_t    p_page;         /* Page mapping data */
+     uint16_t    p_page2;        /* It's really four bytes for the platform */
+ #if defined(__m68k__) || defined(__arm__) || defined(__ns32k__)

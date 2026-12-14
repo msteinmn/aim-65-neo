@@ -36,6 +36,39 @@ PKG_DIR="$(dirname "${MAIN_PY}")"
 PKG_NAME="$(basename "${PKG_DIR}")"
 PKG_PARENT="$(dirname "${PKG_DIR}")"
 
+FUZIX_MODE=0
+FORWARD_ARGS=()
+for arg in "$@"; do
+    if [[ "${arg}" == "--fuzix" ]]; then
+        FUZIX_MODE=1
+    else
+        FORWARD_ARGS+=("${arg}")
+    fi
+done
+
+if [[ "${FUZIX_MODE}" -eq 1 ]]; then
+    FUZIX_SD="${SCRIPT_DIR}/build/fuzix_sd.img"
+    FUZIX_HEX="${SCRIPT_DIR}/fuzix/build/fuzix.hex"
+    if [[ ! -f "${FUZIX_HEX}" ]]; then
+        echo "[INFO] FUZIX kernel not found — running make -C fuzix all..." >&2
+        make -C "${SCRIPT_DIR}/fuzix" all
+    fi
+
+    if [[ ! -f "${FUZIX_SD}" && -f "${SCRIPT_DIR}/fuzix/tools/mk_sdcard.py" ]]; then
+        echo "[INFO] Building FUZIX SD image -> ${FUZIX_SD}..." >&2
+        python3 "${SCRIPT_DIR}/fuzix/tools/mk_sdcard.py" -o "${FUZIX_SD}"
+    fi
+
+    FUZIX_OPT_ARGS=(--system neo -q --fuzix-hex "${FUZIX_HEX}")
+    [[ -f "${FUZIX_SD}" ]] && FUZIX_OPT_ARGS+=(--sd-image "${FUZIX_SD}")
+
+    PYTHONPATH="${PKG_PARENT}${PYTHONPATH:+:${PYTHONPATH}}" \
+        exec python3 -m "${PKG_NAME}" \
+            --fuzix \
+            "${FUZIX_OPT_ARGS[@]}" \
+            ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
+fi
+
 # Build Monitor, SD-DOS, Editor, Language ROMs, and OS SD image if missing
 if [[ ! -f "${MONITOR_ROM}" || ! -f "${SDDOS_ROM}" || ! -f "${EDITOR_ROM}" || ! -f "${SD_IMAGE}" ]]; then
     echo "[INFO] Build artifacts or OS SD image not found — running make..." >&2
@@ -66,6 +99,7 @@ PL65_ROM="${ROM_DIR}/PL65_ROM.raw"               #  8 KB: PL/65 ($23B000-$23CFFF
 PASCAL_16K_ROM="${ROM_DIR}/Pascal16K_ROM.raw"    # 16 KB: Pascal P2-P5 ($244000-$247FFF)
 PASCAL_P6_ROM="${ROM_DIR}/PascalP6_ROM.raw"      #  4 KB: Pascal P6 ($24B000-$24BFFF)
 MATH_ROM="${ROM_DIR}/Math_ROM.raw"               # 64 KB: Native Math ROM ($250000-$25FFFF)
+FUZIX_ROM="${ROM_DIR}/Fuzix_ROM.raw"             # 64 KB: Flash-resident FUZIX Kernel ($270000-$27FFFF)
 
 POS_ARGS=(
     "${SDDOS_ROM}"   '$200000'
@@ -85,6 +119,8 @@ POS_ARGS=(
 [[ -f "${PL65_ROM}"       ]] && POS_ARGS+=("${PL65_ROM}"       '$23B000')
 [[ -f "${PASCAL_16K_ROM}" ]] && POS_ARGS+=("${PASCAL_16K_ROM}" '$244000')
 [[ -f "${PASCAL_P6_ROM}"  ]] && POS_ARGS+=("${PASCAL_P6_ROM}"  '$24B000')
+[[ -f "${MATH_ROM}"       ]] && POS_ARGS+=("${MATH_ROM}"       '$250000')
+[[ -f "${FUZIX_ROM}"      ]] && POS_ARGS+=("${FUZIX_ROM}"      '$270000')
 
 if [[ -f "${LISTING_FILE}" ]]; then
     POS_ARGS+=("${LISTING_FILE}")

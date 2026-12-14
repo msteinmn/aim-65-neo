@@ -1,0 +1,183 @@
+; Process context switch and fork support for AIM-65 NEO (65C816, Calypsi)
+;
+; Verified struct offsets (Calypsi small data model, 16-bit pointers):
+;   p_tab:  p_status=+0, p_pid=+3, p_page=+15
+;   u_data: u_ptab=+0, u_page=+2, u_sp=+14, u_ininterrupt=+16
+;
+; Per-process kernel state saved at top of each user bank (above PROGTOP $FC00):
+;   bank:$FC00..$FDFF (512 B) = saved udata ($00:D000)
+;   bank:$FE00..$FFFF (512 B) = saved KernelStack ($00:0200)
+
+        .public plt_switchout
+        .public switchin
+        .public dofork
+
+        .extern udata
+        .extern getproc
+        .extern neo_makeproc
+        .extern neo_fork_reloc
+        .extern runticks
+        .extern plt_monitor
+
+        .section code, text
+
+; Helper: copy_bank(A = count-1, X = src, Y = dst, mvn_dst/mvn_src preloaded)
+; Uses RAM trampoline in zdata so KernelLow can live in ROM.
+do_mvn:
+        phb
+        sep     #0x20
+        pha
+        lda     #0x54                   ; MVN opcode
+        sta     mvn_tramp
+        lda     #0x60                   ; RTS opcode
+        sta     mvn_tramp+3
+        pla
+        rep     #0x20
+        jsr     mvn_tramp
+        plb                             ; restore DBR = 0
+        rts
+
+; Save live udata ($00:D000) + KernelStack ($00:0200) into bank in A (low byte)
+save_kcontext:
+        sep     #0x20
+        sta     mvn_tramp+1             ; dst bank = user bank
+        lda     #0x00
+        sta     mvn_tramp+2             ; src bank = kernel bank 0
+        rep     #0x20
+        ldx     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
+        ldy     ##0xF100
+        lda     ##0x00FF                ; 256 bytes
+        jsr     do_mvn
+        ldx     ##0x0600                ; User DP ($0600) + User Stack ($0700..$0FFF)
+        ldy     ##0xF200
+        lda     ##0x09FF                ; 2560 bytes
+        jsr     do_mvn
+        ldx     ##udata
+        ldy     ##0xFC00
+        lda     ##0x01FF                ; 512 bytes
+        jsr     do_mvn
+        ldx     ##0x0200
+        ldy     ##0xFE00
+        lda     ##0x01FF                ; 512 bytes
+        jsr     do_mvn
+        rts
+
+; Restore udata + KernelStack from bank in A (low byte)
+restore_kcontext:
+        sep     #0x20
+        sta     mvn_tramp+2             ; src bank = user bank
+        lda     #0x00
+        sta     mvn_tramp+1             ; dst bank = kernel bank 0
+        rep     #0x20
+        ldx     ##0xF100
+        ldy     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
+        lda     ##0x00FF                ; 256 bytes
+        jsr     do_mvn
+        ldx     ##0xF200
+        ldy     ##0x0600                ; User DP + User Stack ($0600..$0FFF)
+        lda     ##0x09FF                ; 2560 bytes
+        jsr     do_mvn
+        ldx     ##0xFC00
+        ldy     ##udata
+        lda     ##0x01FF                ; 512 bytes
+        jsr     do_mvn
+        ldx     ##0xFE00
+        ldy     ##0x0200
+        lda     ##0x01FF                ; 512 bytes
+        jsr     do_mvn
+        rts
+
+; plt_switchout(void) -> returns 0 when this process is later switched back in
+plt_switchout:
+        sei
+        lda     ##0x0000                ; return value for when we resume
+        pha
+        tsc
+        sta     udata+14                ; udata.u_sp
+        lda     udata+2                 ; current u_page
+        jsr     save_kcontext
+        jsr     getproc                 ; returns next ptptr in A
+        jsr     switchin
+        jmp     plt_monitor             ; unreachable
+
+; switchin(ptptr p) -> A = p
+switchin:
+        sei
+        sta     switch_proc_ptr
+        lda     ##sw_stack+31
+        tcs                             ; use scratch stack while overwriting KernelStack
+        ldx     switch_proc_ptr
+        lda     15,x                    ; p->p_page
+        jsr     restore_kcontext
+        ldx     switch_proc_ptr
+        sep     #0x20
+        lda     #0x01                   ; P_RUNNING
+        sta     0,x                     ; p->p_status = P_RUNNING
+        rep     #0x20
+        stz     runticks
+        lda     udata+14                ; udata.u_sp
+        tcs
+        sep     #0x20
+        lda     udata+16                ; udata.u_ininterrupt
+        rep     #0x20
+        bne     _sw_no_ei
+        cli
+_sw_no_ei:
+        pla                             ; pop saved return value (0 or child pid)
+        rts
+
+; dofork(ptptr child) -> A = child
+; Parent is saved with child->p_pid on its stack; child continues immediately and returns 0.
+dofork:
+        sei
+        sta     fork_proc_ptr
+        tax
+        lda     3,x                     ; child->p_pid
+        pha                             ; parent will pop this in switchin
+        tsc
+        sta     udata+14                ; save parent u_sp
+
+        ; Save parent kernel context into parent bank
+        lda     udata+2                 ; parent u_page
+        jsr     save_kcontext
+
+        ; Copy parent user bank (0x0000..0xFBFF) -> child user bank
+        ldx     fork_proc_ptr
+        sep     #0x20
+        lda     15,x                    ; child->p_page
+        sta     mvn_tramp+1             ; dst bank = child
+        lda     udata+2                 ; parent u_page
+        sta     mvn_tramp+2             ; src bank = parent
+        rep     #0x20
+        ldx     ##0x0000
+        ldy     ##0x0000
+        lda     ##0xFBFF                ; 0xFC00 bytes (PROGTOP)
+        jsr     do_mvn
+
+        ; Relocate 24-bit pointers in child bank & Bank 0 stack/DP
+        ldx     fork_proc_ptr
+        sep     #0x20
+        lda     15,x                    ; child->p_page (high byte)
+        xba
+        lda     udata+2                 ; parent u_page (low byte)
+        rep     #0x20
+        jsr     neo_fork_reloc
+
+        ; Now in child context: discard parent pid from live stack
+        pla
+        lda     fork_proc_ptr
+        jsr     neo_makeproc
+        stz     runticks
+        lda     ##0x0000                ; fork() returns 0 in child
+        cli
+        rts
+
+        .section zdata, bss
+mvn_tramp:
+        .space  4
+switch_proc_ptr:
+        .space  2
+fork_proc_ptr:
+        .space  2
+sw_stack:
+        .space  32

@@ -1,0 +1,43 @@
+diff --git a/Applications/V7/cmd/ls.c b/Applications/V7/cmd/ls.c
+index 86a87756..50e47c4a 100644
+--- a/Applications/V7/cmd/ls.c
++++ b/Applications/V7/cmd/ls.c
+@@ -88,7 +88,6 @@ int getname(uid_t uid, char *buf)
+ 	struct passwd *pw;
+ 	if (uid==lastuid)
+ 		return(0);
+-	fputs("uidl\n", stderr);
+ 	pw = getpwuid(uid);
+ 	if (pw == NULL)
+ 		return -1;
+@@ -102,7 +101,6 @@ int getgrp(gid_t gid, char *buf)
+ 	struct group *gr;
+ 	if (gid==lastgid)
+ 		return(0);
+-	fputs("gidl\n", stderr);
+ 	gr = getgrgid(gid);
+ 	if (gr == NULL)
+ 		return -1;
+@@ -388,9 +386,7 @@ int main(int argc, char *argv[])
+ 		ep->ln.namep = *argv;
+ 		ep->lflags |= ISARG;
+ 	}
+-	fputs("1sort\n", stderr);
+ 	qsort(firstp, lastp - firstp, sizeof *lastp, compar);
+-	fputs("1write\n", stderr);
+ 	slastp = lastp;
+ 	for (epp=firstp; epp<slastp; epp++) {
+ 		ep = *epp;
+@@ -398,12 +394,9 @@ int main(int argc, char *argv[])
+ 			if (argc>1)
+ 				printf("\n%s:\n", ep->ln.namep);
+ 			lastp = slastp;
+-	fputs("read\n", stderr);
+ 			dirread(ep->ln.namep);
+-	fputs("sort\n", stderr);
+ 			if (fflg==0)
+ 				qsort(slastp,lastp - slastp,sizeof *lastp,compar);
+-	fputs("sort done\n", stderr);
+ 			if (lflg || sflg)
+ 				printf("total %ld\n", tblocks);
+ 			for (ep1=slastp; ep1<lastp; ep1++)

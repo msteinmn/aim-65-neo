@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Build a standalone bootable FUZIX SD card image for AIM-65 NEO.
+
+Compiles all C userland binaries via Calypsi (init, sh, echo, cat, ls) and
+formats an MBR + FUZIX v1 root filesystem on partition 1 (hda1) containing:
+  /init
+  /tty1, /hda1
+  /dev/tty1, /dev/hda1
+  /bin/sh, /bin/echo, /bin/cat, /bin/ls
+  /etc/motd, /README.txt
+"""
+from __future__ import annotations
+
+import argparse
+import struct
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+UDIR = REPO_ROOT / "fuzix" / "userland"
+sys.path.insert(0, str(UDIR))
+
+
+import subprocess, tempfile
+
+CC_SMALL = [
+    "cc65816", "--core=65816", "--code-model=small", "--data-model=small",
+    "-O1", "--no-cross-call", "-D__STDC__", "-D__SIZE_T_DEFINED",
+    f"-I{REPO_ROOT / 'fuzix' / 'build' / 'libc' / 'include'}",
+    f"-I{REPO_ROOT / 'fuzix' / 'upstream' / 'fuzix-65816' / 'Library' / 'include'}",
+    f"-I{UDIR}",
+]
+
+def _parse_ihex_001010(hex_path: Path) -> bytes:
+    mem: dict[int, int] = {}
+    base = 0
+    for line in hex_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line.startswith(":"):
+            continue
+        count = int(line[1:3], 16)
+        addr = int(line[3:7], 16)
+        rtype = int(line[7:9], 16)
+        if rtype == 0x00:
+            for i in range(count):
+                mem[base + addr + i] = int(line[9 + 2 * i : 11 + 2 * i], 16)
+        elif rtype == 0x04:
+            base = int(line[9:13], 16) << 16
+        elif rtype == 0x01:
+            break
+    addrs = sorted(a for a in mem if 0x001010 <= a < 0x00F000)
+    assert addrs and addrs[0] == 0x001010, f"Unexpected load address: {[hex(a) for a in addrs[:4]]}"
+    end = addrs[-1] + 1
+    img = bytearray(end - 0x001010)
+    for a in addrs:
+        img[a - 0x001010] = mem[a]
+    return bytes(img)
+
+def build_small_1000_binary(name: str, src: Path, out_bin: Path | None = None) -> bytes:
+    import os
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        objs: list[str] = []
+        for s_name in ("crt0.s", "syscalls.s"):
+            s_obj = td_p / (s_name + ".o")
+            subprocess.run(
+                ["as65816", "--core=65816", "--code-model=small", "--data-model=small",
+                 "-o", str(s_obj), str(UDIR / s_name)],
+                check=True,
+            )
+            objs.append(str(s_obj))
+        obj = td_p / f"{name}.o"
+        subprocess.run(
+            ["cc65816", "--core=65816", "--code-model=small", "--data-model=small",
+             "-O1", "--no-cross-call", f"-I{UDIR}", "-o", str(obj), str(src)],
+            check=True,
+        )
+        objs.append(str(obj))
+
+        scm = td_p / "user_1000.scm"
+        scm.write_text(
+            "(define memories\n  '( (memory DirectPage (address (#x000600 . #x0006ff)) (type ram)\n"
+            "      (section (registers ztiny)))\n"
+            "    (memory UserImage (address (#x001010 . #x00bfff)) (type ram)\n"
+            "      (section (entry #x001010) code cdata switch data idata data_init_table))\n"
+            "    (memory UserBss (address (#x00c000 . #x00efff)) (type ram)\n"
+            "      (section zdata bss zbss common))\n"
+            "    (base-address _DirectPageStart DirectPage 0)\n  ))\n",
+            encoding="utf-8",
+        )
+        hex_out = td_p / "prog.hex"
+        subprocess.run(
+            ["ln65816", str(scm), *objs,
+             "--cstartup=fuzix_user", "-o", str(hex_out), "--output-format=intel-hex"],
+            check=True,
+        )
+        body = _parse_ihex_001010(hex_out)
+
+    # PROGLOAD = 0x1000 (a_base = 0x10), a_size = 0xE0 (top = 0xF000)
+    hdr = struct.pack("<HBBBBHHHBBBB", 0x80A8, 3, 2, 0x10, 0, 16 + len(body), 0, 0x2000, 0x10, 0xE0, 0, 0)
+    data = hdr + body
+    if out_bin is not None:
+        out_bin.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = out_bin.with_name(f".{out_bin.name}.{os.getpid()}.tmp")
+        tmp_out.write_bytes(data)
+        tmp_out.replace(out_bin)
+    return data
+
+
+PART_LBA = 2048
+SMOUNTED = 12742
+BOOT_TTY = (2 << 8) | 1  # major 2, minor 1 (/dev/tty1)
+HDA_DEV  = (0 << 8) | 0  # major 0, minor 0 (/dev/hda)
+HDA1_DEV = (0 << 8) | 1  # major 0, minor 1 (/dev/hda1)
+HDA2_DEV = (0 << 8) | 2  # major 0, minor 2 (/dev/hda2)
+HDA3_DEV = (0 << 8) | 3  # major 0, minor 3 (/dev/hda3)
+HDA4_DEV = (0 << 8) | 4  # major 0, minor 4 (/dev/hda4)
+
+S_IFDIR = 0x4000
+S_IFREG = 0x8000
+S_IFCHR = 0x2000
+S_IFBLK = 0x6000
+
+
+def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, bytes] | None = None) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    print("[1/3] Compiling FUZIX C userland binaries with Calypsi...")
+    bins: dict[str, bytes] = {}
+    eb_keys = set(extra_bins.keys()) if extra_bins else set()
+    for name in ("init", "sh", "echo", "cat", "ls"):
+        if name != "init" and name in eb_keys:
+            continue
+        src = UDIR / f"{name}.c"
+        out_bin = UDIR / f"{name}.bin"
+        data = build_small_1000_binary(name, src, out_bin)
+        magic = struct.unpack_from("<H", data, 0)[0]
+        assert magic == 0x80A8, f"{name}.bin bad magic: {magic:#x}"
+        bins[name] = data
+        print(f"      - {name:6s} -> {out_bin.relative_to(REPO_ROOT)} ({len(data)} bytes, magic=0x{magic:04X})")
+
+    print(f"[2/3] Formatting FUZIX filesystem ({fs_blocks} blocks @ 512B)...")
+    inode_blocks = 62  # blocks 2..63 -> 62 * 8 = 496 inodes
+    first_data_blk = 2 + inode_blocks  # block 64
+
+    inodes = bytearray(inode_blocks * 512)
+    data_blocks: dict[int, bytes] = {}
+
+    next_ino = 1  # 1-based; inode 1 is root dir
+    next_blk = first_data_blk
+
+    def alloc_ino() -> int:
+        nonlocal next_ino
+        ino = next_ino
+        next_ino += 1
+        assert ino < inode_blocks * 8, "Out of inodes"
+        return ino
+
+    def alloc_blk(payload: bytes = b"") -> int:
+        nonlocal next_blk
+        b = next_blk
+        next_blk += 1
+        assert b < fs_blocks, "Out of filesystem blocks"
+        buf = bytearray(512)
+        buf[: len(payload)] = payload[:512]
+        data_blocks[b] = bytes(buf)
+        return b
+
+    def write_inode(ino: int, mode: int, nlink: int, size: int, blks: list[int]) -> None:
+        assert len(blks) <= 18 + 256, f"File exceeds single-indirect limit ({len(blks)} blocks)"
+        off = ino * 64
+        struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, 0, 0, size, 0, 0, 0)
+        for idx, b in enumerate(blks[:18]):
+            struct.pack_into("<H", inodes, off + 24 + idx * 2, b)
+        if len(blks) > 18:
+            ind_buf = bytearray(512)
+            for idx, b in enumerate(blks[18:]):
+                struct.pack_into("<H", ind_buf, idx * 2, b)
+            ind_blk = alloc_blk(bytes(ind_buf))
+            struct.pack_into("<H", inodes, off + 24 + 18 * 2, ind_blk)
+
+    def make_reg_file(content: bytes, mode: int = S_IFREG | 0o755) -> int:
+        ino = alloc_ino()
+        nblks = max(1, (len(content) + 511) // 512) if len(content) > 0 else 0
+        blks = [alloc_blk(content[k * 512 : (k + 1) * 512]) for k in range(nblks)]
+        write_inode(ino, mode, 1, len(content), blks)
+        return ino
+
+    def make_dev_node(mode: int, rdev: int) -> int:
+        ino = alloc_ino()
+        write_inode(ino, mode, 1, 0, [rdev])
+        return ino
+
+    def pack_dir_entries(entries: list[tuple[int, str]]) -> tuple[int, list[int]]:
+        raw = bytearray()
+        for e_ino, e_name in entries:
+            entry = bytearray(32)
+            struct.pack_into("<H30s", entry, 0, e_ino, e_name.encode("ascii"))
+            raw.extend(entry)
+        nblks = max(1, (len(raw) + 511) // 512)
+        blks = [alloc_blk(bytes(raw[k * 512 : (k + 1) * 512])) for k in range(nblks)]
+        return len(raw), blks
+
+    # Reserve root inode 1 and subdirectories
+    root_ino = alloc_ino()  # 1
+    bin_ino = alloc_ino()   # 2
+    dev_ino = alloc_ino()   # 3
+    etc_ino = alloc_ino()   # 4
+    tmp_ino = alloc_ino()   # 5
+
+    # Populate files and devices
+    init_ino = make_reg_file(bins["init"], S_IFREG | 0o755)
+    tty1_root_ino = make_dev_node(S_IFCHR | 0o666, BOOT_TTY)
+    hda1_root_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
+
+    dev_tty1_ino = make_dev_node(S_IFCHR | 0o666, BOOT_TTY)
+    dev_hda_ino  = make_dev_node(S_IFBLK | 0o660, HDA_DEV)
+    dev_hda1_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
+    dev_hda2_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
+    dev_hda3_ino = make_dev_node(S_IFBLK | 0o660, HDA3_DEV)
+    dev_hda4_ino = make_dev_node(S_IFBLK | 0o660, HDA4_DEV)
+    dev_null_ino = make_dev_node(S_IFCHR | 0o666, 0x0400)
+    dev_zero_ino = make_dev_node(S_IFCHR | 0o666, 0x0402)
+    dev_proc_ino = make_dev_node(S_IFCHR | 0o444, 0x0403)
+
+    eb = extra_bins or {}
+    sh_ino = make_reg_file(eb.get("sh") or bins["sh"], S_IFREG | 0o755)
+    echo_ino = make_reg_file(eb.get("echo") or bins["echo"], S_IFREG | 0o755)
+    cat_ino = make_reg_file(eb.get("cat") or bins["cat"], S_IFREG | 0o755)
+    ls_ino = make_reg_file(eb.get("ls") or bins["ls"], S_IFREG | 0o755)
+
+    motd_ino = make_reg_file(
+        b"Welcome to FUZIX 0.5 on AIM-65 NEO (W65C816S / Calypsi C)!\r\n"
+        b"Try: ls, ls /bin, echo hello, cat /README.txt\r\n",
+        S_IFREG | 0o644,
+    )
+    readme_ino = make_reg_file(
+        b"AIM-65 NEO FUZIX Standalone SD Image\r\n"
+        b"Kernel and userland compiled independently with Calypsi 65816.\r\n",
+        S_IFREG | 0o644,
+    )
+
+    # Write subdirectories
+    bin_entries = [
+        (bin_ino, "."),
+        (root_ino, ".."),
+        (sh_ino, "sh"),
+        (echo_ino, "echo"),
+        (cat_ino, "cat"),
+        (ls_ino, "ls"),
+    ]
+    built_inos: dict[str, int] = {
+        "sh": sh_ino, "echo": echo_ino, "cat": cat_ino, "ls": ls_ino,
+    }
+    if extra_bins:
+        for bname, bdata in extra_bins.items():
+            if bname in built_inos:
+                continue
+            b_ino = make_reg_file(bdata, S_IFREG | 0o755)
+            built_inos[bname] = b_ino
+            bin_entries.append((b_ino, bname))
+    # Hard links for multi-call / standard aliases
+    link_pairs = [("mv", "cp"), ("ln", "cp"), ("[", "test")]
+    extra_links_by_ino: dict[int, int] = {}
+    for alias, target in link_pairs:
+        if target in built_inos:
+            t_ino = built_inos[target]
+            bin_entries.append((t_ino, alias))
+            extra_links_by_ino[t_ino] = extra_links_by_ino.get(t_ino, 0) + 1
+    bin_sz, bin_blks = pack_dir_entries(bin_entries)
+    write_inode(bin_ino, S_IFDIR | 0o755, 2, bin_sz, bin_blks)
+    for t_ino, inc in extra_links_by_ino.items():
+        # Bump i_nlink (offset 4, uint16 LE) on linked target inodes
+        cur_nlink = struct.unpack_from("<H", inodes, (t_ino - 1) * 64 + 4)[0]
+        struct.pack_into("<H", inodes, (t_ino - 1) * 64 + 4, cur_nlink + inc)
+
+    dev_sz, dev_blks = pack_dir_entries([
+        (dev_ino, "."),
+        (root_ino, ".."),
+        (dev_tty1_ino, "tty1"),
+        (dev_hda_ino, "hda"),
+        (dev_hda1_ino, "hda1"),
+        (dev_hda2_ino, "hda2"),
+        (dev_hda3_ino, "hda3"),
+        (dev_hda4_ino, "hda4"),
+        (dev_null_ino, "null"),
+        (dev_zero_ino, "zero"),
+        (dev_proc_ino, "proc"),
+    ])
+    write_inode(dev_ino, S_IFDIR | 0o755, 2, dev_sz, dev_blks)
+
+    passwd_ino = make_reg_file(b"root:x:0:0:root:/:/bin/sh\n", S_IFREG | 0o644)
+    group_ino = make_reg_file(b"root:x:0:root\n", S_IFREG | 0o644)
+    profile_ino = make_reg_file(
+        b"PATH=/bin:/usr/bin:.\nCTTY=/dev/tty1\nexport PATH CTTY\n",
+        S_IFREG | 0o644,
+    )
+    mtab_ino = make_reg_file(
+        b"/dev/hda1 / fuzix rw 0 0\n",
+        S_IFREG | 0o644,
+    )
+    etc_sz, etc_blks = pack_dir_entries([
+        (etc_ino, "."),
+        (root_ino, ".."),
+        (motd_ino, "motd"),
+        (passwd_ino, "passwd"),
+        (group_ino, "group"),
+        (profile_ino, "profile"),
+        (mtab_ino, "mtab"),
+    ])
+    write_inode(etc_ino, S_IFDIR | 0o755, 2, etc_sz, etc_blks)
+
+    tmp_sz, tmp_blks = pack_dir_entries([
+        (tmp_ino, "."),
+        (root_ino, ".."),
+    ])
+    write_inode(tmp_ino, S_IFDIR | 0o777, 2, tmp_sz, tmp_blks)
+
+    root_sz, root_blks = pack_dir_entries([
+        (root_ino, "."),
+        (root_ino, ".."),
+        (init_ino, "init"),
+        (bin_ino, "bin"),
+        (dev_ino, "dev"),
+        (etc_ino, "etc"),
+        (tmp_ino, "tmp"),
+        (tty1_root_ino, "tty1"),
+        (hda1_root_ino, "hda1"),
+        (readme_ino, "README.txt"),
+    ])
+    # nlink = 2 (., ..) + 4 subdirs (bin, dev, etc, tmp) = 6
+    write_inode(root_ino, S_IFDIR | 0o755, 6, root_sz, root_blks)
+
+    # Build FUZIX superblock with chained free-block lists so full disk is writable
+    # FUZIX s_free[50] holds up to 50 block numbers; s_free[0] links to next 50-block free-list block (or 0).
+    all_free_blks = list(range(next_blk, fs_blocks))
+    total_free_blks = len(all_free_blks)
+
+    chain_head: list[int] = [0]
+    idx = 0
+    while idx < len(all_free_blks):
+        if len(chain_head) < 50:
+            chain_head.append(all_free_blks[idx])
+            idx += 1
+        else:
+            # Spill current 50-entry list into the next free block
+            link_blk = all_free_blks[idx]
+            idx += 1
+            spill = bytearray(512)
+            struct.pack_into("<H", spill, 0, len(chain_head))
+            for k, bno in enumerate(chain_head):
+                struct.pack_into("<H", spill, 2 + k * 2, bno)
+            data_blocks[link_blk] = bytes(spill)
+            chain_head = [link_blk]
+
+    max_inodes = inode_blocks * 8
+    all_free_inos = list(range(next_ino, max_inodes))
+    sb_free_inos = all_free_inos[:50]
+
+    sb = bytearray(512)
+    struct.pack_into("<HHHH", sb, 0, SMOUNTED, first_data_blk, fs_blocks, len(chain_head))
+    for k, bno in enumerate(chain_head):
+        struct.pack_into("<H", sb, 8 + k * 2, bno)
+    struct.pack_into("<h", sb, 108, len(sb_free_inos))
+    for k, ino in enumerate(sb_free_inos):
+        struct.pack_into("<H", sb, 110 + k * 2, ino)
+    struct.pack_into("<HH", sb, 216, total_free_blks, len(all_free_inos))
+
+    print(f"[3/3] Writing SD card image -> {out_path} ...")
+    total_sectors = PART_LBA + fs_blocks
+    with out_path.open("wb") as f:
+        f.truncate(total_sectors * 512)
+
+        mbr = bytearray(512)
+        struct.pack_into("<BBBBBBBBII", mbr, 0x1BE, 0x80, 0, 1, 0, 0x7F, 0, 1, 0, PART_LBA, fs_blocks)
+        struct.pack_into("<H", mbr, 510, 0xAA55)
+        f.seek(0)
+        f.write(mbr)
+
+        f.seek((PART_LBA + 1) * 512)
+        f.write(sb)
+
+        f.seek((PART_LBA + 2) * 512)
+        f.write(inodes)
+
+        for bno, payload in data_blocks.items():
+            f.seek((PART_LBA + bno) * 512)
+            f.write(payload)
+
+    size_kb = (total_sectors * 512) // 1024
+    print(f"[OK] Built {out_path} ({size_kb} KiB, {next_ino - 1} inodes used, {total_free_blks} free blocks)")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Build bootable AIM-65 NEO FUZIX SD card image.")
+    ap.add_argument("-o", "--output", type=Path, default=REPO_ROOT / "build" / "fuzix_sd.img",
+                    help="Output SD image path (default: build/fuzix_sd.img)")
+    ap.add_argument("--blocks", type=int, default=4096,
+                    help="Filesystem size in 512-byte blocks (default: 4096 = 2 MiB partition)")
+    args = ap.parse_args()
+    extra: dict[str, bytes] = {}
+    bin_dir = UDIR / "bin"
+    if bin_dir.is_dir():
+        for p in sorted(bin_dir.glob("*.bin")):
+            extra[p.stem] = p.read_bytes()
+    for name in ("v7ls", "v7sh"):
+        p = UDIR / f"{name}.bin"
+        if p.exists() and name not in extra:
+            extra[name] = p.read_bytes()
+    build_sd_image(args.output, fs_blocks=args.blocks, extra_bins=extra)
+
+
+if __name__ == "__main__":
+    main()

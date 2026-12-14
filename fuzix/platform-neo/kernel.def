@@ -1,0 +1,11 @@
+; AIM-65 NEO Fuzix memory map constants (Calypsi as65816 syntax)
+
+U_DATA__TOTALSIZE   .equ 0x0200
+KERNEL_DP           .equ 0x0000     ; $0000-$00FF: Calypsi kernel Direct Page
+IRQ_DP              .equ 0x0100     ; $0100-$01FF: Dedicated IRQ Direct Page
+KSTACK_TOP          .equ 0x03FF     ; $0200-$03FF: Kernel hardware stack
+IRQ_SP              .equ 0x05FF     ; $0400-$05FF: IRQ hardware stack
+STACK_BANKOFF       .equ 0x04       ; $0600-$25FF: 16 x 512 B user S+DP pairs
+KERNEL_BANK         .equ 0x00
+PROGLOAD            .equ 0x1000
+PROGBASE            .equ 0x0700

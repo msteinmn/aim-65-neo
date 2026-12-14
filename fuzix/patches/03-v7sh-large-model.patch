@@ -1,0 +1,78 @@
+diff --git a/Applications/V7/cmd/sh/args.c b/Applications/V7/cmd/sh/args.c
+index ad516949..cd68ddc5 100644
+--- a/Applications/V7/cmd/sh/args.c
++++ b/Applications/V7/cmd/sh/args.c
+@@ -141,7 +141,8 @@ DOLPTR useargs(void)
+ 	if (dolh) {
+ 		dolh->doluse++;
+ 		dolh->dolnxt = argfor;
+-		return (argfor = dolh);
++		argfor = dolh;
++		return argfor;
+ 	} else {
+ 		return (0);
+ 		;
+diff --git a/Applications/V7/cmd/sh/defs.h b/Applications/V7/cmd/sh/defs.h
+index 5a5b25bc..898471b5 100644
+--- a/Applications/V7/cmd/sh/defs.h
++++ b/Applications/V7/cmd/sh/defs.h
+@@ -107,7 +107,7 @@ extern char **sh_setenv(void);
+ 
+ 
+ #define attrib(n,f)	(n->namflg |= f)
+-#define round(a,b)	(((int)((ADR(a)+b)-1))&~((b)-1))
++#define round(a,b)	(((intptr_t)(a)+(intptr_t)(b)-1)&~((intptr_t)(b)-1))
+ #define closepipe(x)	(close(x[INPIPE]), close(x[OTPIPE]))
+ #define eq(a,b)		(cf(a,b)==0)
+ #define max(a,b)	((a)>(b)?(a):(b))
+@@ -400,4 +400,4 @@ extern int nextc(char quote);
+ extern int readc(void);
+ /* xec.c */
+ extern int execute(TREPTR argt, int execflg, int *pf1, int *pf2);
+-extern void execexp(char *s, UFD f);
++extern void execexp(char *s, intptr_t f);
+diff --git a/Applications/V7/cmd/sh/name.c b/Applications/V7/cmd/sh/name.c
+index ece5e338..007e8753 100644
+--- a/Applications/V7/cmd/sh/name.c
++++ b/Applications/V7/cmd/sh/name.c
+@@ -196,7 +196,8 @@ NAMPTR lookup(register char *nam)
+ 	nscan->namval = 0;
+ 	nscan->namflg = N_DEFAULT;
+ 	nscan->namenv = 0;
+-	return (*prev = nscan);
++	*prev = nscan;
++	return nscan;
+ }
+ 
+ static BOOL chkid(const char *nam)
+diff --git a/Applications/V7/cmd/sh/xec.c b/Applications/V7/cmd/sh/xec.c
+index 5fd3dce3..996d3890 100644
+--- a/Applications/V7/cmd/sh/xec.c
++++ b/Applications/V7/cmd/sh/xec.c
+@@ -214,7 +214,7 @@ int execute(TREPTR argt, int execflg, int *pf1, int *pf2)
+ 
+ 					case SYSEVAL:
+ 						if (a1)
+-							execexp(a1, (UFD)&com[2]);	/* FIXME */
++							execexp(a1, (intptr_t)&com[2]);
+ 						break;
+ 
+ 					case SYSUMASK:
+@@ -436,7 +436,7 @@ int execute(TREPTR argt, int execflg, int *pf1, int *pf2)
+ }
+ 
+ 
+-void execexp(char *s, UFD f)
++void execexp(char *s, intptr_t f)
+ {
+ 	static6502 FILEBLK fb;
+ 	push(&fb);
+@@ -444,7 +444,7 @@ void execexp(char *s, UFD f)
+ 		estabf(s);
+ 		fb.feval = (STRING *) f;
+ 	} else if (f >= 0) {
+-		initf(f);
++		initf((UFD) f);
+ 	}
+ 	execute(cmd(NL, NLFLG | MTFLG), 0, NULL, NULL);
+ 	pop();

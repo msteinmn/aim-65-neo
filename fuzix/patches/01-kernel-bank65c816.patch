@@ -1,0 +1,16 @@
+diff --git a/Kernel/mm/bank65c816.c b/Kernel/mm/bank65c816.c
+index 316b93c8..6d5a9600 100644
+--- a/Kernel/mm/bank65c816.c
++++ b/Kernel/mm/bank65c816.c
+@@ -70,8 +70,11 @@ int pagemap_realloc(struct exec *hdr, usize_t size)
+ 	return 0;
+ }
+ 
++uint16_t neo_exec_atext;
++
+ int pagemap_prepare(struct exec *hdr)
+ {
++    neo_exec_atext = hdr->a_text;
+ 	/* If it is relocatable load it at PROGLOAD */
+ 	if (hdr->a_base == 0)
+ 		hdr->a_base = PROGLOAD >> 8;
