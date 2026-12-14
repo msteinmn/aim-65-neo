@@ -8,18 +8,33 @@ Welcome to the **AIM-65 NEO**, an open-source 65C816 educational single-board co
 
 The AIM-65 NEO pairs classic, transparent 6502/65C816 architecture with modern memory, programmable glue logic, and microcontroller I/O.
 
-* **Processor — WDC W65C816S:** At reset, the Monitor copies itself from Flash (`$20:E000`) into Bank `$00` shadow SRAM (`$00:E000–$00:FFFF`) and runs in **65C816 Native 8-bit mode (`E=0, M=1, X=1`)** with full 24-bit linear addressing. Classic Language ROMs (`BASIC`, `Assembler`, `Forth`, `PL/65`, `Pascal`) automatically switch into 100% 6502-compatible **Emulation mode (`E=1`)** when launched, while modern C, Fortran, and 65C816 assembly programs run in full 16-bit Native mode.
-* **I/O Controller — W65C22 (VIA):** Versatile Interface Adapter (`$00:A800–$00:A80F`) providing parallel I/O ports, timers, and interrupt/handshake lines (including `PA6`/`CA1` SD Card Detect hot-swap IRQ). VIA Timer 1 is also used for Go VM preemptive scheduling interrupts and the MicroPython `time` module timebase.
+* **Processor — WDC W65C816S:** At reset, the Monitor copies itself from Flash (`$20:E000`) into Bank `$00` shadow SRAM (`$00:E000–$00:FFFF`) and runs in **65C816 Native 8-bit mode (`E=0, M=1, X=1`)** with full 24-bit linear addressing. Classic Language ROMs (`BASIC`, `Assembler`, `Forth`, `PL/65`, `Pascal`) automatically switch into 100% 6502-compatible **Emulation mode (`E=1`)** when launched, while modern C, Fortran, Go, MicroPython, 65C816 assembly, and **FUZIX 0.5** run in Native mode.
+* **I/O Controller — W65C22 (VIA):** Versatile Interface Adapter (`$00:A800–$00:A80F`) providing parallel I/O ports, timers, and interrupt/handshake lines (including `PA6`/`CA1` SD Card Detect hot-swap IRQ). VIA Timer 1 also drives the 100 Hz preemptive scheduler tick under FUZIX 0.5, Go VM preemptive scheduling interrupts, and the MicroPython `time` module timebase.
 * **Serial I/O — XR16M752 DUART:** Dual-channel hardware UART (`$00:A900–$00:A90F`) with hardware FIFO and Auto-RTS/CTS flow control (Channel A = console terminal, Channel B = auxiliary/I2C bridge).
 * **Memory — 2 MB SRAM & 512 KB Flash:**
   * **2 MB Static RAM (`$000000–$1FFFFF`):** Zero-wait-state RAM for user programs, C applications, and native on-target compilation (`Bank $1F` is reserved for SD-DOS/Editor system BSS).
-  * **512 KB Flash (`$200000–$27FFFF`):** Non-volatile storage housing the Monitor kernel, SD-DOS, full-screen editor, 65C816 disassembler, classic Language ROMs (BASIC, NMOS 6502 Assembler, Forth + Mathpack, PL/65, and Instant Pascal), and the **16 KB Shared Math ROM (`Math_ROM.raw` at `$25:0000–$25:3FFF`)**.
+  * **512 KB Flash (`$200000–$27FFFF`):** Non-volatile storage housing the Monitor kernel, SD-DOS, full-screen editor, and 65C816 disassembler (Bank `$20`), classic Language ROMs (Banks `$21`–`$24`: BASIC, NMOS 6502 Assembler, Forth + Mathpack, PL/65, and Instant Pascal), the **16 KB Shared Math ROM** (`Math_ROM.raw`, Bank `$25`), free user/`FLASHRAW` space (Bank `$26`), and the packed **64 KB FUZIX 0.5 Kernel ROM** (`Fuzix_ROM.raw`, Bank `$27`).
 * **Bus Signal LEDs:** Dedicated LEDs across all address, data, and control bus signals provide immediate, real-time visual feedback during single-stepping, slow-clock tracing, and hardware debugging.
 * **Programmable Glue Logic (CPLD):** An onboard Altera MAX II (`EPM570T100C5`) CPLD handles address decoding, bank switching, shadow-RAM write protection, single-step/BRK-trap/slow-clock softswitches, and the hardware FIFO SD-Card SPI controller via open-source Verilog.
 * **Teensy 4.1 Hardware FPU:** High-speed (600 MHz) ARM-based co-processor (`$00:A840–$00:A87F`) acting as a hardware FPU co-processor (modeled in the simulator alongside bus/FPU tests), bus logger/master, and Flash programmer.
 * **Adafruit RP2040:** Dual-core co-processor serving as an on-board CPLD JTAG programmer and display driver (via I2C/SPI), with corresponding hardware/simulator test coverage.
 * **Real-Time Clock (DS3231M RTC):** Battery-backed hardware RTC accessible from the Monitor (`T` / `0`), SD-DOS, and standard C `time()` APIs.
 * **Expansion Connectors:** 80-pin expansion, SPI Display, PMOD Connector, CPLD Programming connector, VIA port connector, Reset button, clock selector switch, connector for CH9350 USB for e.g. keyboard
+
+### 1.1 Cold-Boot Sequence & Boot Options
+
+At power-on or hardware reset (`$FFFC` -> `RESET_BOOT`), the AIM-65 NEO copies Bank `$20` Monitor ROM into Bank `$00:E000–$00:FFFF` shadow SRAM, initializes the VIA and DUART Channel A console, and invokes `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS. The boot path is selected automatically from the inserted SD card and keyboard state:
+
+| Boot Condition | Detection Check | Result |
+|---|---|---|
+| **No SD card inserted** | VIA `PA6` card detect (`SD_CARD_PRESENT == 0`) | Enters the **AIM-65 Monitor** (`<` prompt) |
+| **FAT16 SD-DOS card** (`build/os_sd.img`) | LBA 0 FAT VBR/BPB or MBR without a FUZIX partition | Enters the **AIM-65 Monitor** (`<` prompt) with SD-DOS (`>`) ready |
+| **FUZIX SD card + key held (e.g., `ESC`)** | DUART Channel A RX FIFO ready (`$00:A905` bit 0) | **Rescue escape hatch** — skips FUZIX and stays in the **AIM-65 Monitor** (`<`) |
+| **Corrupt / erased Bank `$27`** | Missing `"FZ81"` header or CRC16-CCITT mismatch against `$27:0008` | Safely falls back to the **AIM-65 Monitor** (`<` prompt) without touching Bank `$00` SRAM |
+| **Dual-boot SD card, FAT16 active** (`make dual-sd`) | MBR has FAT16 (`$06`) + FUZIX (`$7F`/`$7E`), FUZIX not marked `$80` | Enters the **AIM-65 Monitor** (`<`); launch FUZIX on demand anytime from `SD>` with **`FUZIX`** (or `FUZIX 2`) |
+| **FUZIX-only card** (`build/fuzix_sd.img`) or **Dual-boot card, FUZIX active** (`DUAL_ACTIVE=fuzix`) | Bank `$27` `"FZ81"` + CRC16-CCITT valid + FUZIX `$7F`/`$7E` partition (marked `$80` on dual cards) | Writes `"FZBT"` + `"hda<1..4>"` mailbox at `$00:04F0`, disables VIA IRQs, clears `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank `$00` SRAM, and boots **FUZIX 0.5** directly to `/init` -> `-sh` (`# ` prompt, no `bootdev:` pause) |
+
+> **Dual-boot & macOS note:** `make dual-sd` creates a single card (`build/dual_sd.img`) with **Partition 1 = FAT16 SD-DOS (`$06`)** and **Partition 2 = FUZIX 0.5 (`$7F`, `/dev/hda2`)**. macOS Finder mounts Partition 1 natively and silently ignores Partition 2. Reformatting FAT16 via **`SD> INIT`** or Monitor **`8`** reformats only Partition 1 (capped below Partition 2) and preserves Partitions 2–4 intact. `make flash-image` assembles Banks `$20`–`$25` and `$27` into a single 512 KB SST39VF040 image (`build/rom/aim65_neo_flash_512k.bin`), leaving Bank `$26` erased (`0xFF`) for user/`FLASHRAW` writes.
 
 ---
 
@@ -39,10 +54,14 @@ From the repository root, run:
 ```
 
 * If `build/rom/*.raw` or `build/os_sd.img` are missing, `run_sim.sh` automatically runs `make` to build all ROMs and the OS SD card image before booting.
-* The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img`, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000`).
-* The simulator runs interactively inside your current terminal window. Once booted, you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
+* The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img` by default, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000` and `Fuzix_ROM.raw` at `$270000`).
+* With the default FAT16 image (`build/os_sd.img`), you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
+* To cold-boot **FUZIX 0.5** directly from Flash Bank `$27` into the Unix `# ` shell prompt, pass the FUZIX SD image:
 
-Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 476-test regression suite.
+    ./run_sim.sh --sd-image build/fuzix_sd.img -q   # FUZIX-only card (hda1)
+    ./run_sim.sh --sd-image build/dual_sd.img -q    # Dual-boot card (FAT16 + FUZIX hda2)
+
+Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 511-test regression suite.
 
 ```bash
 ./run_sim.sh --help
@@ -96,7 +115,9 @@ Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow c
   ```
 
 ### Step 3: Verify Connection
-Press **Reset** on the AIM-65 NEO board (or press **Enter** in the terminal). The `ROCKWELL AIM 65` banner and `<` prompt should appear.
+Press **Reset** on the AIM-65 NEO board (or press **Enter** in the terminal).
+- With **no SD card**, a **FAT16 SD-DOS card**, or while holding **`ESC`** during reset: the `ROCKWELL AIM 65` banner and `<` Monitor prompt appear.
+- With a **FUZIX 0.5 SD card** inserted (and no key held): Bank `$27` unpacks automatically and boots straight to the FUZIX 0.5 `# ` shell prompt.
 
 ---
 
@@ -163,7 +184,7 @@ At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prom
 |---|---|
 | **`>`** | Enter the interactive **SD-DOS** shell (`SD>` prompt) for FAT16 file management and `.PGZ` execution |
 | **`7`** | View current SD-Card directory (`FILENAME EXT SIZE SECT`) |
-| **`8`** | Initialize / format SD-Card as MBR + FAT16 (`ERASE ALL?` confirmation) |
+| **`8`** | Initialize / format Partition 1 as FAT16 (`ERASE ALL?` confirmation; preserves MBR Partitions 2–4 such as FUZIX `$7F`/`$7E`) |
 | **`L`** | Load a binary file (`> 64 KB` multi-bank capable) from SD-Card into 24-bit SRAM (`$00:0200–$00:9FFF` or `$01:0000–$1E:FFFF`) |
 | **`D`** | Dump an inclusive 24-bit memory range (`FROM=`..`TO=`, `> 64 KB` multi-bank capable across `$00:0200–$00:9FFF` or `$01:0000–$1E:FFFF`) to a new SD-Card file |
 | **`T`** | Display current DS3231M RTC date & time *(Note: takes precedence over legacy line-editor re-entry `REENTR`)* |
@@ -186,7 +207,7 @@ SD>
 
 ```text
 SD> help
-LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT HELP
+LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE STAT INIT FUZIX HELP
 ```
 
 ---

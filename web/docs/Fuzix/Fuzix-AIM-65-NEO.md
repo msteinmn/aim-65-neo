@@ -1,0 +1,424 @@
+# FUZIX on the AIM-65 NEO — Capabilities Reference
+
+**Platform:** WDC 65C816 · 2 MB RAM · 512 KB Flash (shared with Monitor, SD-DOS, Editor, language ROMs) · DUART console via USB bridge · VIA 65C22 timer · SD card
+**Toolchain:** Calypsi 65816 (full FP) · in-house single-precision IEEE-754 assembler library · optional Teensy 4.1 hardware FPU
+**Port status:** Flash-resident kernel (`build/rom/Fuzix_ROM.raw` in Bank `$27`, assembled into the unified 512 KiB SST39VF040 image `build/rom/aim65_neo_flash_512k.bin` via `make flash-image`), autonomous SD MBR cold boot (`FUZIX_AUTO_BOOT_ENTRY` with `"FZ81"`/`"FZBT"` mailbox, CRC16-CCITT verification, dual-partition `$80` active-flag selection, DUART ESC escape hatch, and on-demand `SD> FUZIX [1-4]`), SD/VIA/DUART drivers, Calypsi 24-bit large-model userland ABI (`libc.a` with 248 modules + `libreadline.a`, 80 syscall wrappers, relocatable `execve()`, reloc-aware `fork()`, 2,304-byte Bank 0 user stack), all 59 core userland binaries (+ 3 hard links) including V7 Bourne shell (`/bin/sh`) and line-editing `/bin/fsh`, and automated single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD image generation are up and passing `tests/test_fuzix_boot.py` (13 tests), `tests/test_fuzix_userland.py` (4 end-to-end utility suites), and `tests/test_fuzix_flash_boot.py` (12 Flash cold-boot, CRC16, dual-boot, and formatter-preservation tests). This document describes *what the OS gives you*, not how to port it.
+**FUZIX reference:** 0.5 (2 May 2026), pinned upstream commit `f469e587` (Dec 2026) auto-fetched and patched by `fuzix/Makefile` · upstream `codeberg.org/EtchedPixels/FUZIX` · images `fuzix.org`
+
+---
+
+## 1. Why the NEO is an unusually good FUZIX host
+
+| NEO resource | What FUZIX does with it |
+|---|---|
+| 65C816 native mode | The CPU's own bank registers act as the MMU — each process gets a private 64 K map with no external mapper |
+| 2 MB RAM | 32 x 64 K physical banks (`MAX_MAPS = 16` / 1024 KiB user maps configured today, expandable up to ~29–31 resident maps). **Swapping is unnecessary** — the port's least-finished area simply does not apply |
+| 512 KB shared Flash | Packed 64 KiB FUZIX kernel (`build/rom/Fuzix_ROM.raw`, 39.6 KB payload + CRC16-CCITT) in Bank `$27` (`$270000–$27FFFF`), verified and unpacked to Bank 0 SRAM via `MVN` on cold boot or on demand via `SD> FUZIX [1-4]` (hold ESC at reset to stay in Monitor); Bank `$26` remains free for `FLASHRAW`. Every command, script and game is a disk-loaded user process |
+| SD card | Pre-populated 4096-block FUZIX root filesystem (`build/fuzix_sd.img` via `make fuzix`, `hda1`), or macOS-mountable dual-boot card (`build/dual_sd.img` via `make dual-sd`: Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX `hda2`, preserved across `SD> INIT` and Monitor `8`) |
+| DUART channel A | Console over the USB bridge |
+| DUART channel B | Committed to the I2C bridge — not free for a second terminal or SLIP |
+| VIA 65C22 | System tick (`100 Hz`, implemented) |
+| Calypsi FP + assembler IEEE library + Teensy FPU | Three independent ways to fill FUZIX's floating-point gap |
+
+Most FUZIX machines are 64 K–512 K systems fighting for banks. The NEO is a **many-user, many-process** FUZIX box by 8-bit standards.
+
+---
+
+## 2. What FUZIX is
+
+A Unix-like OS for 8/16/32-bit machines by Alan Cox. The kernel descends from **UZI** — Doug Braun's 1995 *Unix Z-80 Implementation*, a from-scratch V7-style Unix small enough to run on a 64 KB Z80 — merged with its forks (UZI180 for banked Z180, UZIX, UMZIX).
+
+FUZIX keeps that tiny kernel but moves the API forward: from **V7** toward **System III / System V**, with selected **POSIX** interfaces, plus ideas and utilities from **ELKS** and **OMU**. The result is real `fork`/`exec`, pipes, signals, permissions, multi-user — and the authentic V7 Bourne shell.
+
+*Motto: Because Small Is Beautiful.*
+
+### Ancestry in one table
+
+| Term | What it is | What FUZIX takes from it |
+|---|---|---|
+| **V7** | Seventh Edition Unix, Bell Labs, 1979. The last widely distributed research Unix with source; common ancestor of BSD and AT&T's commercial line. Introduced the Bourne shell. | The syscall baseline, the command set, and the actual `sh` |
+| **System III / System V** | AT&T's commercial Unix line, 1982 and 1983 onward. Reliable signals, richer file and process APIs, IPC. | Signal semantics, `fcntl`, 3-argument `open`, the modern syscall surface |
+| **POSIX** | IEEE 1003.1 standard API, so Unix programs port between systems. | `termios`, `waitpid`, `setpgrp`, `O_CLOEXEC` and friends |
+| **UZI** | Unix Z-80 Implementation, Doug Braun, 1995: a V7-like kernel for 64 KB Z80 machines. Forks: UZI180 (Harold Bower, banked Z180), UZIX, UMZIX. | The kernel skeleton, banking and swap strategies, many utilities |
+| **ELKS** | Embeddable Linux Kernel Subset — Linux for 8086/80286 with 64 KB segments. | Tiny sh-utils (`basename`, `dirname`, `yes`, `xargs`, ...) and size-saving ideas |
+| **OMU** | Another small-system Unix for Z80-class machines. | Syscall argument-passing tricks for `open`/`creat` |
+
+**In short:** V7 is the 1979 original it aims to feel like, System III/V is the later commercial API it aims to compile against, and UZI is the 8-bit kernel it was built from. On the NEO this lineage is visible from both ends — the monitor-era 8-bit machine underneath, and a shell on top that behaves like a 1980s Unix workstation.
+
+---
+
+## 3. Kernel capabilities
+
+- Pre-emptive multitasking with genuine `fork`, `exec`, `waitpid`, exit status and core dumps
+- Pipes, FIFOs (`mkfifo`), redirection, background jobs, process groups
+- Fixed-bank residency (`CONFIG_MULTI`, `CONFIG_BANK_65C816` / `CONFIG_BANK_FIXED` model) — many processes in memory at once
+- Minix-style `chmem` to tune each binary's memory allocation
+- System V signals; POSIX termios; carrier handling on terminals
+- Modern syscall surface: 3-arg `open`, `mkdir`, `rmdir`, `rename`, `chroot`, `fchdir`, `fchmod`, `fchown`, `fstat`, `fcntl`, `waitpid`, `nice`, `setpgrp`, `O_CLOEXEC`, `O_NDELAY`, `F_SETFL`, `F_DUPFD`
+- Sane `off_t`/`lseek`, `dev_t`, `time_t`; **30-character filenames**
+- UZI-derived filesystem with mount/umount/remount, up to 32 MB per filesystem, two mounts by default
+- Address validation on every user/kernel copy
+- Multi-user: users, groups, setuid, `init` runlevels, cron, process accounting
+- Debug hooks a monitor author appreciates: `CONFIG_MONITOR` (Ctrl-A drops to the monitor), `CONFIG_IDUMP` (Ctrl-Z dumps the inode table)
+- Self-hosting: native compiler, assembler, linker, archiver and make
+
+---
+
+## 4. Shell, scripting and automation
+
+- **`sh` — the real V7 Bourne shell**, installed as `/bin/sh` with `/etc/profile` support: variables, quoting, globbing, `for`/`while`/`case`, functions, traps, here-documents, command substitution
+- **`fsh` — Fuzix `sh` with interactive line editing**, installed as `/bin/fsh` (linked against `libreadline.a`)
+- `ssh` — UZI's *Simple Shell* (not Secure Shell), tiny enough for rescue boots
+- `cron` + `atrun`/`at` for scheduled and one-shot jobs
+- `init` + `telinit` runlevels; `su`, `newgrp`, `passwd`, `makekey`, `crypt`
+- `xargs`, `find`, `expr`, `m4`, `test`, `getopt`, `sleep`, `time`, `nice` for shell-level programming
+- `uue`/`uud` and `rx`/`sx` (XMODEM) to move binaries over the DUART link
+
+---
+
+## 5. Command inventory
+
+59 core V7 and `util` binaries (+ 3 hard links: `mv`, `ln`, `[`) are already compiled with Calypsi 65816 in 24-bit large model, installed into `/bin` on `build/fuzix_sd.img`, and runtime-verified (see `USERLAND.md` for the exact pre-installed list). Additional commands from the upstream inventory below can be added directly to `fuzix/tools/build_userland.py`.
+
+### Core file and text
+`ls` `cat` `cp` `mv` `ln` `rm` `rmdir` `mkdir` `touch` `chmod` `chown` `chgrp` `dd` `tar` `cpio` `cmp` `diff` `diff3` `diffh` `comm` `grep` `fgrep` `sed` `cut` `tr` `sort` `uniq` `head` `tail` `wc` `tee` `rev` `join` `tsort` `ptx` `look` `split` `pr` `col` `colrm` `column` `expand` `deroff` `od`/`hd` `cksum` `sum` `xargs` `find` `expr` `m4` `basename` `dirname` `which` `seq` `yes` `echo` `env` `printenv` `true` `false` `test` `sleep` `time` `nice` `getopt` `mktemp` `tree`
+
+### System and administration
+`ps` `kill` `killall` `free` `uptime` `uname` `cpuinfo` `bogomips` `pagesize` `chmem` `size` `df` `du` `sync` `mount` `umount` `remount` `prtroot` `substroot` `swapon` `reboot`/`halt`/`shutdown` `init` `telinit` `su` `newgrp` `passwd` `id` `groups` `who`/`users` `whoami` `logname` `write` `wall` `mesg` `cron` `atrun`/`at` `accton`/`ac` `date` `setdate` `cal` `calendar` `almanac` `leave` `units` `factor` `dc` `banner`
+
+### Disk, hardware and low-level
+`mkfs` `fsck` `fsck-fuzix` `fdisk` `gptparse` `labelfs` `blkdiscard` `setboot` `nvtool` `dosread`/`dosdir`/`doswrite`/`dosdel` `stty` `kbdrate` `termcap` `tget` `tchelp` `mode` `gpiotool` `jstest` `gfxtest` `mouse` `peek`/`poke` `rx`/`sx` `cu` `flashrom` `decomp16`
+
+**NEO relevance:** `peek`/`poke` are the shell-level equivalent of your monitor's memory commands; `nvtool` and `setdate` drive the RTC; `gpiotool` exercises CPLD/CPU pins; `cu` provides a serial console on whatever tty you can spare; `dosread`/`doswrite` read and write FAT volumes, which is the natural bridge to SD-DOS media; `flashrom` is the on-target path to rewriting a flash slot.
+
+### Editors, pagers and documentation
+`ed` (V7 and MWC versions; pre-installed on NEO) · `levee` (vi clone) · `vile` / `vi` · `ue` (micro-Emacs style) · `fleamacs` · `less` `more` (pre-installed on NEO) `pg` `fview` · `man` with `marksman` markup
+
+A full-screen editor over the DUART is a different experience from the AIM-65 line editor: `termcap`/`tget` adapt to your LCD or terminal emulator, and `chmem` lets you give the editor a bigger buffer allocation than the default.
+
+---
+
+## 6. Software development on the NEO itself
+
+- **`cc`** — the Fuzix C compiler running natively; plus `cpp`, `as`/`assembler`, `ld`, `ar`, `make`, `copt`, `lorder`, `v7yacc`
+- Languages: **C, BASIC, BCPL, Forth (`fforth`), Tcl (`picol`), PILOT (`rpilot`)**, assembler, yacc
+- 6809 cross tools (`as09`, `ld09`, `dasm09`) if you want the NEO to build for other retro targets
+- `size`, `chmem`, `decomp16`, `od` for binary inspection
+
+Compared with your bank-switched language ROMs, these are **disk-loaded processes under a shell**: you can pipe a Forth program's output into `grep`, run two BASIC jobs concurrently, or edit and compile without leaving the machine.
+
+---
+
+## 7. Networking
+
+FUZIX runs TCP/IP as a user-space **uIP daemon (`netd`)** behind kernel socket glue — practical on an 8-bit machine.
+
+- Tools: `ifconfig` `ping` `echoping` `telnet` `htget` `httpd` `dig` `gethostbyname` `ntpdate` `tinyirc`, with `resolv.conf`
+- Links: SLIP over a tty, WizNet W5500 hardware, platform NICs; DHCP client work landing now
+- **NEO angle:** channel B is committed to the I2C bridge, so the physical layer needs care — see section 8 for the options that actually fit.
+
+---
+
+## 8. Networking on the NEO: use cases, physical layers, and the FUZIX stack
+
+The NEO has no Ethernet port, UART channel B is committed to the I2C bridge, the EPM570 sits at 555/570 LEs, and the RP2040 is nearly pin-exhausted. FUZIX's stack is transport-agnostic, so the real question is not *can it network* but *over what, and at what cost*.
+
+### 8.1 What TCP/IP actually buys you
+
+Ranked by how much each changes your workflow, not by novelty:
+
+| Use case | Mechanism | Why it matters here |
+|---|---|---|
+| Deploy without the SD card | `htget` from a Mac `python3 -m http.server` | faster iteration than `make fuzix` / `make os-sd` plus a card swap; fits a `make deploy-net` target |
+| Hardware tests over sockets | pytest against a TCP endpoint | replaces the paced `--hw-char-delay 0.002` serial drive in `test-hw`; parallel sessions, no port contention |
+| RTC time sync | `ntpdate` then `setdate` | correct timestamps on the SD directory instead of arbitrary values |
+| More sessions than UARTs | `telnet` in from the Mac | several shells over one cable; the multitasking becomes visible from outside |
+| Outbound logging | pipe output to a Mac listener | no screen-scraping; easier to assert against in pytest |
+| Status page | `httpd` serving the process table and SD listing | board health at a glance, and a good demo |
+
+`tinyirc`, outbound `telnet` and `dig` are period-appropriate fun, but they are not the justification.
+
+**What you do not need TCP/IP for:** plain file transfer. `rx`/`sx` (XMODEM), `uue`/`uud` and `cu` already move files over the existing serial link with no stack, no daemon and no new hardware.
+
+### 8.2 Physical layers, ranked by suitability
+
+Constraints: no Ethernet port; UART B taken by the I2C bridge; EPM570 full (no room for an SPI master or chip-select decode); VIA 65C22 available for bit-banged SPI; 3.3 V CMOS-only design; SD card already on the board.
+
+| Layer | New hardware | CPLD cost | FUZIX driver | Throughput | Verdict |
+|---|---|---|---|---|---|
+| W5500 direct on 65C816 SPI | ~$5 USR-ES1 / WIZ850io | none — VIA bit-bang, shares the SD lines plus one CS | existing W5500 support | best; hardware TCP offload | **recommended** |
+| SLIP on UART channel A | none | none | existing `slip.c` | ~11 KB/s at 115200 | cheapest validation; loses the local console |
+| Add a UART, then SLIP | SC16IS750/752 over I2C | none | existing `slip.c` | ~11 KB/s | keeps the console; tunnels serial through the I2C bridge |
+| W5500 behind the RP2040 | Nano-form W5500 module | none | not used — needs a bridge | capped at UART B baud | CPU offload only, not throughput |
+| ESP8266/ESP32 SLIP modem | ESP module | none | `slip.c` | WiFi, serial-capped | only if you specifically want wireless |
+| Teensy 4.1 MAC + PHY | PJRC Ethernet kit | none | not used | decent | contends with the FPU role |
+
+Key points:
+
+- **The W5500 is the standout.** The chip owns TCP, UDP, ARP, checksums and retransmission, so the 65C816 only moves payload bytes. It is 3.3 V, SPI, 8 sockets, 32 KB of buffers. Bit-bang SPI from the VIA and share the SD card's clock/data lines plus one extra chip select, and it needs zero CPLD logic.
+- **SPI is a bus.** If the W5500 shares a bus with another SPI device it needs only one dedicated chip select; SCK/MOSI/MISO are shared. The one real risk is a co-tenant that does not tri-state MISO.
+- **SLIP is the zero-hardware path**, but at 115200 it tops out around 11 KB/s before escaping and uIP overhead, and it needs a serial line you currently use for the console or the I2C bridge.
+- **Putting the W5500 on the RP2040** gives the RP2040 Ethernet, not the 65C816 — traffic then crosses I2C and UART B, so bandwidth is capped by UART B regardless of link speed. It is a CPU-offload play, not a throughput play, and the RP2040 is already driving the display, JTAG and the I2C bridge.
+
+### 8.3 The FUZIX network stack (netd)
+
+FUZIX does not run TCP/IP in the kernel. The design is a thin kernel glue plus a user-space daemon:
+
+    65C816 process
+        |  BSD socket calls
+        v
+    kernel socket glue (syscall_net.c / network.c)
+        |  packet exchange
+        v
+    netd — user-space uIP TCP/IP daemon
+        |  device driver
+        v
+    slip.c | WizNet W5500 | platform NIC
+
+What this gives you:
+
+- **BSD socket API** — `socket`, `bind`, `connect`, `send`, `recv`, `close`, `gethostbyname`, with `resolv.conf` for DNS
+- **Tools** — `ifconfig`, `ping`, `echoping`, `telnet`, `htget`, `httpd`, `dig`, `ntpdate`, `tinyirc`
+- **Transports** — `slip.c` over any tty (the tty device is a command-line argument), WizNet W5500 hardware sockets, and platform NIC drivers
+- **DHCP client** — landed in `netd` in December 2026
+
+What it does not give you, and why:
+
+- **No kernel-resident stack** — uIP runs in user space, so throughput is bounded by the 65C816 moving bytes, not by the link. Expect kilobytes per second, not megabits.
+- **No TLS** — `htget` is plain HTTP; fine on a LAN, not for the open internet.
+- **No zero-copy paths** — `sendfile`/`splice` are Linux facilities FUZIX does not have.
+- **Small MTU** — uIP buffer sizing keeps per-packet overhead meaningful; large transfers are many small packets.
+- **`select`/`poll` in progress** — `netd`, `cu`, `httpd` and the editors all want one place to wait on keyboard-or-serial-or-socket; this is upstream work worth tracking or contributing to.
+
+### 8.4 Suggested order
+
+1. **Validate with SLIP** on channel A, or a temporarily added UART. Zero or minimal hardware; it proves the socket API, your driver glue and a socket-based test harness.
+2. **Move to a W5500** wired directly to the 65C816's SPI for real use — it frees the console, removes the serial bottleneck as far as the CPU is concerned, and uses FUZIX's existing driver.
+3. **Add `make deploy-net`** and migrate `test-hw` to sockets once the link is up — those two changes pay back the fastest.
+
+---
+
+## 9. Storage and file handling
+
+- Filesystem: UZI-derived, **30-character filenames**, hard links, permissions, up to **32 MB per filesystem**, two mounts by default
+- `mkfs`/`fsck` on target and on the host (`fsck` and `fsck-fuzix` pre-installed on NEO); `fdisk` and `gptparse` for partitioning
+- FAT access via `dosread`/`dosdir`/`doswrite`/`dosdel` — the interop path with SD-DOS cards
+- Card images are **pre-populated at build time**: on the NEO, `fuzix/tools/mk_sdcard.py` (invoked by `make fuzix`) directly formats a 4096-block FUZIX partition at LBA 2048 and writes `/init`, `/bin` (59 binaries + 3 hard links), `/dev`, `/etc`, and `/tmp` into `build/fuzix_sd.img`. Upstream FUZIX also ships `.pkg` manifests and host tools (`ucp` `mkfs` `fsck` `chmem` `size` `sethint` `mkftl` `elf2aout`)
+
+---
+
+## 10. Floating point on the NEO
+
+Upstream builds 6502/65C816 with cc65, which has **no float and no 64-bit long long**. That is a FUZIX toolchain gap, not a NEO gap — you already own three ways to close it:
+
+1. **Link the in-house assembler IEEE single-precision library into FUZIX libc.** Cleanest once upstream's 65C816 port moves to the `fcc` compiler, which already has FP machinery on other targets.
+2. **Map the Math ROM into user maps.** Fixed entry points already exported via `math_syms.inc` / `math_syms.h`; no kernel changes, at the cost of a bank slot per map.
+3. **Expose the Teensy as `/dev/fpu`.** A character driver forwarding operations to the hardware FPU; works from any process regardless of map layout, at syscall cost.
+
+On the NEO today, the Calypsi 24-bit large-model `crt0_libc.s`, two-bank relocation pass (`build_userland.py`), 80-syscall ABI (`gen_syscalls.py`), `libc.a` (248 modules), `libreadline.a`, and all 59 userland utilities (`/bin/sh`, `/bin/fsh`, and the V7/`util` command suite) are implemented and verified—so Calypsi's native IEEE-754 floating point and 64-bit `long long` are directly usable in NEO userland C programs right now.
+
+---
+
+## 11. Applications, games and emulation
+
+- **`cpm` — a CP/M emulator running as a FUZIX user process**, plus `cpmfs` (CP/M filesystem shell) and `cpnet`
+- **ZX80 and ZX81 emulators** as ordinary processes
+- `dw` (DriveWire), `plato`, `db`
+- `cave` (Colossal Cave), Scott Adams `adv01`–`adv14`, Brian Howarth `myst01`–`myst11`
+- `fweep` (Z-machine, z1–z8), `l9x` (Level 9), `qrun` (Quill)
+- `startrek` `hamurabi` `dopewars` `sok` `2048` `sudoku` `yuk` `cent` `invaders` `moo` `ttt` `fortune` `cowsay`
+
+On the NEO this means the machine can host an emulated CP/M box, an emulated ZX81 and a native C program **at the same time**, in separate 64 K banks, scheduled by a Unix kernel.
+
+---
+
+## 12. What makes FUZIX special — especially here
+
+- **Real Unix on a 6502-family CPU.** `fork`, pipes, setuid, cron and the authentic Bourne shell on hardware the world assumes is CP/M-only.
+- **No MMU required.** On the 65C816 the bank registers *are* the memory manager. The NEO's flat 2 MB is directly usable as 32 banks.
+- **It turns your ROM collection into a multitasking system.** BASIC, Forth and the rest stop being mutually exclusive boot personalities and become concurrent processes with pipes between them.
+- **One source tree, ~20 CPU families, 130+ platforms, no per-machine forks.** Your port joins a maintained mainstream rather than becoming a private fork.
+- **Its own C compiler.** `fcc` was written for CPUs GCC and SDCC handle badly, and cross-builds itself to run natively — the NEO can compile its own utilities.
+- **Built from legally freed ancient Unix:** real V7 commands, Mark Williams Coherent utilities, ELKS sh-utils, UZI/UZIX/UMZIX lineage.
+- **Emulation as a user process.** CP/M or a ZX81 inside a Unix process, on your own hardware.
+- **TCP/IP on 8-bit**, including an HTTP *server*, IRC client, NTP and DNS lookup.
+- **Enormous scale range.** The same OS boots on a $4 RP2040 Pico, an ESP8266, a ZX Spectrum +3, a CoCo, an MSX2 and a 68020 — the NEO sits at the generous end.
+- **Anti-bloat as an explicit value**, with an honest published list of what it cannot do.
+- **Very much alive:** daily commits, CI boot tests under emulators, and heavy 6502-family activity right now (Apple IIe, C64/REU, Atari 8-bit, Agon, Amstrad CPC).
+
+---
+
+## 13. FUZIX API vs Linux API
+
+**Rule of thumb:** if a C program runs on a strict POSIX-1990 system (classic BSD, MINIX 2, SysV), it runs on FUZIX. If it *requires* Linux, it does not — you rewrite the Linux-specific parts, not the POSIX parts.
+
+FUZIX deliberately implements the 1979–1990 Unix surface. Linux implements that same surface plus thirty years of accretion. The gap is a design choice, not a defect.
+
+### 13.1 Identical or near-identical
+
+| Area | Shared surface |
+|---|---|
+| Process | `fork`, `exec`/`execve`, `_exit`, `wait`/`waitpid`, `kill`, `getpid`/`getppid`, `getuid`/`setuid`, `setpgid`/`setsid`, `nice` |
+| Files | `open` (3-arg), `read`, `write`, `close`, `lseek`, `creat`, `unlink`, `link`, `rename`, `mkdir`, `rmdir`, `chdir`, `fchdir`, `chmod`/`chown` and f-variants, `stat`/`fstat`, `fcntl`, `chroot` |
+| Flags | `O_NDELAY`, `O_CLOEXEC`, `F_DUPFD`, `F_SETFL` |
+| Signals | System V reliable signals: `sigaction`, `sigprocmask`, `sighold`/`sigrelse` |
+| Terminal | POSIX `termios`, carrier blocking, `stty` |
+| Types | sane `time_t`, `off_t`, `dev_t`, `mode_t`; 30-character filenames |
+| Users | `/etc/passwd`, `/etc/group`, setuid binaries, `su`/`newgrp`/`passwd` |
+| Environment | `getenv`/`setenv`/`unsetenv`, `environ` |
+| IPC | `pipe`, `dup`/`dup2`, FIFOs |
+| Sockets | BSD socket API via `netd`: `socket`, `bind`, `connect`, `send`, `recv` |
+
+### 13.2 Linux-only facilities — what they're for, and how hard they'd be to add
+
+Effort: **S** = days, **M** = weeks, **L** = months/architectural, **XL** = effectively out of scope. "→ poll" means it mostly waits on `select`/`poll`, which is already moving upstream.
+
+| Facility | What it's for | What makes it hard in FUZIX | Effort |
+|---|---|---|---|
+| **Symbolic links** | Pathname aliases; scripts and package layouts depend on them | Already a listed TODO; needs a new inode type, `readlink`, and cycle-detection threaded through every `namei` lookup. Plumbing, not research | M |
+| **`ulimit`** | Per-process resource caps (max file size, open fds, processes) | Fields mostly exist conceptually in the uarea; need `getrlimit`/`setrlimit` and enforcement points. Half-stubbed already | S |
+| **Minimal `/proc`** | Machine-readable process/system state (`/proc/uptime`, `meminfo`, `<pid>/status`) | Needs a synthetic filesystem type; FUZIX VFS assumes disk-backed inodes. But a *few* files is quite doable | M |
+| **Full `/proc`** | Per-process `maps`, `exe`, `fd`, `cmdline` | Cross-bank memory inspection + VFS plumbing; much bigger than the minimal version | L |
+| **`/sys`** | Device/kernel object tree | Same synthetic-fs mechanism as `/proc`, little real value on FUZIX | M |
+| **`timerfd`** | A file descriptor that becomes readable when a timer fires | Small kernel object + waitqueue, **→ poll** to be useful | M |
+| **`eventfd`** | A counter fd for event signalling between processes/threads | Tiny object + waitqueue, **→ poll** | S–M |
+| **`signalfd`** | Deliver signals as readable fd records instead of handlers | Reroutes signal delivery; interacts with the existing System V signal path, **→ poll** | M |
+| **`epoll`** | Scalable readiness notification (interest list + ready list) | Mostly a data structure **on top of** a working `poll`; useless without it | M |
+| **`select`/`poll`** | Wait on multiple fds at once | In progress upstream; per-device wait queues mostly exist | M |
+| **`sendfile`** | Kernel-side file→socket copy, no userland round trip | Simple in principle, but FUZIX TCP/IP is user-space (`netd`), so the classic zero-copy win is partly lost; still saves one copy | S–M |
+| **`splice`/`tee`** | Move data between pipe/fd without copying to userspace | Needs pipe-to-pipe plumbing; pipes exist, glue is the work | M |
+| **`io_uring`** | Async submission/completion rings | Needs deep kernel async infrastructure, rings, and completions | XL |
+| **`inotify`** | Watch filesystem objects for changes | Must hook every mutation point (create/unlink/rename/write) + event queue, **→ poll** | M–L |
+| **`fanotify`** | Like inotify but with permission/decision events | All of inotify plus interception semantics | L |
+| **`ptrace`** | Debugger attach: stop process, peek/poke its memory, single-step | Listed TODO; process-stop + register save is moderate, but cross-bank peek/poke and single-step are the hard bits — your CPLD single-step would genuinely help here | M–L |
+| **`mmap`, `mprotect`, `msync`** | Map files/memory into the address space with page granularity | **Architecture-blocked:** no page-granularity MMU; memory is 64 KB banks. Can fake anonymous mmap by handing out a bank, but not real mmap | L / blocked |
+| **`clone`, pthreads** | Lightweight threads sharing an address space | **Architecture-blocked:** fork is copy/bank-switch; the kernel has no notion of shared-map threads | L / blocked |
+| **Namespaces** | Isolated mount/PID/net views | Needs VFS and process-table virtualization | XL |
+| **cgroups** | Hierarchical resource accounting | Needs accounting hooks everywhere | L |
+| **capabilities** | Fine-grained privilege bits instead of root | Requires reworking the whole permission model (currently uid/gid only) | L |
+| **seccomp** | Syscall filtering sandbox | Needs a filter engine on every syscall + security review | L–XL |
+| **Kernel TCP/IP** | TCP/IP inside the kernel | Very large for an 8-bit kernel; user-space uIP is a deliberate design choice | XL |
+| **Extended attributes** | Name/value metadata on files | Needs a filesystem format change (inodes have no spare room) | M |
+| **ACLs** | Per-user/group permission lists | Requires reworking `chmod`/permission checks | M–L |
+
+The honest grouping:
+
+- **Tractable now:** `ulimit`, symlinks, a minimal `/proc`, `eventfd`, `sendfile` — plumbing, not research; `ulimit` is already half-stubbed.
+- **Blocked only on `select`/`poll`:** `timerfd`, `eventfd`, `signalfd`, `epoll`, `inotify` — small-to-medium once poll lands upstream.
+- **Architecture-blocked:** `mmap` and `clone`/pthreads fight the 64 KB bank model itself.
+- **Deliberately out of scope:** kernel TCP/IP, namespaces, seccomp — wrong trade for an 8-bit Unix.
+
+### 13.3 Practical consequences on the NEO
+
+- **Portable C89/C99 plus POSIX.1-1990** builds with a matching crt0 and libc. This is the sweet spot for Calypsi-generated code.
+- **Event loops using `select`** — track the upstream work; until it lands, poll with `O_NDELAY`.
+- **`/proc` parsers** — rewrite against `ps`/`free`/`uptime` or `/dev/proc` ioctls.
+- **Threaded designs** — refactor into forked processes plus pipes. With 2 MB RAM (16 banks configured today, expandable to ~29–31) this is idiomatic, not a compromise.
+- **`mmap`-heavy designs** — `open`/`read` into buffers.
+- **Socket code** — works, but throughput is bounded by user-space uIP and there are no zero-copy paths.
+
+### 13.4 What would be most valuable to add
+
+Ranked by value **to the NEO specifically**, not by generality.
+
+| # | Addition | Why it matters here | Effort | Lands |
+|---|---|---|---|---|
+| 1 | Soft-float primitives in upstream `fcc` libc from the in-house IEEE library | Turns upstream `fcc` "no FP" into "FP" (Calypsi userland already has FP locally); reuses tested work | medium | upstream |
+| 2 | Finish `select`/`poll` | Unblocks `netd`, `cu`, `httpd`, editors, a live second session once a link exists | medium | upstream |
+| 3 | `ptrace` plus CPLD single-step integration | Hardware NMI-per-instruction stepping under a Unix debugger — unique to NEO | large | local + upstream |
+| 4 | Multi-bank (>56 KB) user executables (or upstream Split-I/D) | Extends NEO's 24-bit relocation loader across multiple 64 K banks so Fortran, MicroPython, Go VM and big editors run natively | large | local + upstream |
+| 5 | Shared text segments (V7-style) | Many resident copies of `sh`/`ls` currently allocate separate banks | medium | upstream |
+| 6 | Symbolic links | Cheap quality-of-life; long-standing TODO | small | upstream |
+| 7 | 64-bit `long long` / `time_t` in upstream `fcc` | Removes the cc65 type limitation upstream (Calypsi userland already supports `long long`) | medium | upstream |
+| 8 | Existing language runtimes as FUZIX processes | MicroPython, Go VM and Fortran already build in this tree | medium | local |
+| 9 | `/dev/fpu` backed by the Teensy | Hardware FP for any process regardless of map layout | small | local |
+| 10 | SD-DOS volume reader alongside `dosread` | Native interop with your own disk format, not just FAT | small | local |
+
+**1. Floating point — the highest-leverage upstream contribution.** Upstream's notes state the 6803 port lacks FP only because nobody has written the base soft-FP routines, and the 6502/65C816 side is blocked by cc65's lack of float. Locally on the NEO, Calypsi large-model userland already gives you full FP, and the repo also has a complete, tested single-precision IEEE-754 assembler library (`fp_opt.s`, `fp_trans.s`), a Math ROM with exported symbols (`math_syms.inc` / `math_syms.h`), and a Fortran code generator emitting 32-bit numeric calls (`cg_num32.c`). Wrapping those primitives in the `fcc` FP helper ABI closes the gap for an entire upstream CPU family.
+
+**2. `select`/`poll` — the unblocker.** `netd`, `cu`, `httpd`, the editors and any terminal multiplexer all want one place to wait for "keyboard or serial or socket". It is already in progress upstream, so this is joining a moving train rather than starting one. On the NEO it is what makes a network link a live second session rather than a polling curiosity — see section 8 for transports, since channel B is already the I2C bridge.
+
+**3. `ptrace` plus CPLD single-step — the unique one.** No other FUZIX platform can offer hardware single-step under CPLD control with an NMI per instruction. A `ptrace` layer plus a debugger that can drop from process context into hardware stepping and back would be a genuinely novel capability: a Unix-hosted debugger on a 65C816 with instruction-accurate control. It is also the natural bridge between the Monitor heritage and the Unix side.
+
+**What not to add:** `/proc`, `epoll`, `io_uring`, `mmap`, namespaces, cgroups, kernel threads. These are Linux answers to Linux-scale problems. At 2 MB the RAM is better spent on resident processes than on kernel plumbing, and the fixed-bank model already substitutes for `mmap`.
+
+**Strategic split:** contribute upward the things FUZIX already wants — FP primitives, `select`/`poll`, symlinks, banked/split-I/D binaries, shared text. Keep the NEO-specific specialties — CPLD stepping, Teensy FPU, SD-DOS interop — as local platform code.
+
+---
+
+## 14. Honest limits
+
+- No `ptrace`, most of `ulimit`, no symbolic links, single-bank (`<= 56 KiB` code+data+heap) user executables today
+- `select`/`poll` still in progress; filesystems larger than 32 MB unsupported
+- Split-I/D user programs (64 K code + 64 K data) and shared text segments not implemented
+- No `awk`, no `bc` in the tree
+- No FP and no `long long` on cc65-built targets (closed locally on NEO via Calypsi large-model userland; see section 10)
+- Swap is unimplemented on the 65C816 port — immaterial at 2 MB, but there is no overflow safety net
+
+---
+
+## 15. First session quick reference
+
+### Building and cold-booting from Flash Bank `$27`
+
+    make fuzix                                  # kernel + Fuzix_ROM.raw + libc + 59 apps + build/fuzix_sd.img
+    make flash-image                            # 512 KiB SST39VF040 image -> build/rom/aim65_neo_flash_512k.bin
+    ./run_sim.sh --sd-image build/fuzix_sd.img  # cold-boot hda1 from $FFFC via Bank $27 (hold ESC to stay in Monitor)
+    make dual-sd && ./run_sim.sh --sd-image build/dual_sd.img  # dual-boot: Monitor/SD-DOS default, run SD> FUZIX for hda2
+    make dual-sd DUAL_ACTIVE=fuzix && ./run_sim.sh --sd-image build/dual_sd.img  # dual-boot: auto-boot FUZIX hda2
+
+### Ready out of the box on `build/fuzix_sd.img` today
+
+    uname -a
+    free
+    ps
+    df
+    uptime
+    ls -l /bin
+    fsh                              # interactive Bourne shell with line editing
+    tree /etc
+    tar -cf /tmp/etc.tar /etc
+    tar -tf /tmp/etc.tar
+    echo /etc/profile | xargs fgrep PATH
+    cal 12 2026
+    echo n | fsck -a /dev/hda1       # non-destructive superblock check on live root
+
+### Once optional upstream packages (`cc`, `vi`/`levee`, `dosread`, `netd`) are added
+
+    man 1 ls
+    vi hello.c
+    cc -o hello hello.c
+    ./hello &
+    dosdir /dev/hda2
+    netd &
+    ifconfig eth0 192.168.1.50
+    ping 192.168.1.1
+
+---
+
+## 16. Package sets
+
+FUZIX ships selectable package manifests so a target takes only what it needs:
+
+| Package | Contents |
+|---|---|
+| `util-mini` | minimum bootable command set |
+| `util` | the full utility set |
+| `V7-cmd` | V7 commands: diff, dc, cron, crypt, join, look, sort helpers |
+| `MWC` | Mark Williams Coherent commands: find, expr, m4, make, units, calendar |
+| `netd` | TCP/IP daemon and clients |
+| `games`, `cursesgames` | adventures, interpreters, board and arcade games |
+| `V7-cmd-man` | manual pages (droppable on storage-limited targets) |
+
+With 2 MB of RAM and an SD card, the NEO has no reason to trim: take the full sets.
+
+---
+
+## 17. Sources
+
+- `ReleaseNotes-0.5.md`, `README.md` — FUZIX 0.5 status, processor and platform lists
+- `Kernel/cpu-65c816/README` — bank-register MMU model and application-space rules
+- `Applications/util/fuzix-util.pkg`, `Applications/V7/cmd/fuzix-cmd.pkg` — exact installed command lists
+- `Applications/netd`, `Applications/games`, `Applications/cursesgames`, `Applications/emulators`
+- `fuzix.org` — prebuilt images and per-platform notes
+- Background: The Register, *ELKS and Fuzix: Linux and Unix, writ very, very small* (Oct 2023)

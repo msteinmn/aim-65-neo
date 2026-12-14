@@ -11,6 +11,7 @@
 * **Hierarchical Directories & Wildcards:** Full subdirectory support (`/`, `.`, `..`, multi-segment relative and absolute paths, `/` or `\` separators) with `?` and `*` wildcard matching and interactive `TAB` path completion.
 * **24-Bit `.PGZ` Executable Loader:** Streams multi-segment 65C816 native `.PGZ` (`'Z'` 24-bit and `'z'` 32-bit header) binaries into user SRAM (`$00:0200–$00:9FFF` and `$01:0000–$1E:FFFF`) via hardware-protected `MVN` block transfers, with automatic `/BIN` command lookup.
 * **Dual-Slot Non-Interactive API:** Provides silent, binary-safe `JSL` entry points supporting **two simultaneous open input streams** and **two simultaneous open output streams** for Calypsi C (`stdio` / POSIX-like calls), `FOR-NEO` Fortran 77, and 65C816 assembly programs.
+* **Dual-Boot & FUZIX 0.5 Coexistence:** Bank `$20` firmware (`FUZIX_AUTO_BOOT_ENTRY`) checks Flash Bank `$27` (`"FZ81"` magic + CRC16-CCITT) and the SD card MBR at reset, booting FUZIX automatically on FUZIX-only or FUZIX-active (`$80`) dual-partition cards (hold `ESC` for Monitor). FAT16 formatters (`SD> INIT` and Monitor `8`) preserve MBR Partitions 2–4 and cap Partition 1 below Partition 2, while `SD> FUZIX [1-4]` launches FUZIX on demand.
 
 ### Memory & Hardware Resources
 
@@ -32,7 +33,7 @@ From the AIM-65 NEO Monitor prompt (`<`), several single-keystroke commands inte
 | **`7`** | `VIEW_DIR_ENTRY` | *(immediate)* | Lists the current working directory on the SD card (`FILENAME EXT     SIZE   SECT`). |
 | **`L`** | `LOAD_ENTRY` | `LOAD FILE: <path>` -> `FROM=<24-bit addr>` | Loads a raw binary file (including `> 64 KB` multi-bank files up to 1,920 KB) from any FAT16 path into 24-bit SRAM. Enforces `PGZ_VALIDATE_RANGE` protection (`$00:0200–$00:9FFF` in Bank `$00`, `$01:0000–$1E:FFFF` in extended SRAM; rejects Bank `$00 < $0200` / `>= $A000` and Bank `>= $1F` with `PROT ERR`). |
 | **`D`** | `DUMP_ENTRY` | `FROM=<addr> TO=<addr>` -> `F=<path>` | Dumps an inclusive 24-bit memory range (`[FROM..TO]`, `> 64 KB` multi-bank capable up to 1,920 KB) to a new binary file on the SD card. Enforces `$00:0200–$00:9FFF` and `$01:0000–$1E:FFFF` bounds (`PROT ERR` outside), and fails with `EXISTS` if the file already exists. |
-| **`I`** | `INIT_DISK_ENTRY` | `ERASE ALL? ` (`Y` to confirm) | Formats the SD card with a standard MBR (LBA 0) + FAT16B partition at LBA 2048 (`AIM-65 NEO` volume label, auto-sized up to 4 GiB). |
+| **`8`** | `INIT_DISK_ENTRY` | `ERASE ALL? ` (`Y` to confirm) | Formats Partition 1 with a standard MBR (LBA 0) + FAT16B volume at LBA 2048 (`AIM-65 NEO` volume label, auto-sized up to 4 GiB). On dual-partition cards, preserves Partition 1's active flag (`$00`/`$80`) and MBR Partitions 2–4 (such as FUZIX `$7F`/`$7E`), capping Partition 1 strictly below Partition 2. |
 
 ### Monitor Character Stream Redirection (Paper-Tape / BASIC / Assembler I/O)
 
@@ -139,8 +140,9 @@ FORT     PGZ    248 K     58
 | **`RUN`** *(or implicit verb)* | `[RUN] <prog> [args...]` | Loads and executes a `.PGZ` native 65C816 program, passing `<prog> [args...]` in `SD_CMD_BUF`. Any unrecognized command verb at `SD>` is automatically dispatched to `RUN`! |
 | **`FREE`** | `FREE` | Scans FAT #1 and prints free vs. total data capacity in kilobytes: `FREE: <free>/<total> KB`. |
 | **`STAT`** | `STAT` | Prints internal mount diagnostics in hex: `STAT: MNT=<00\|01> SPC=<sec_per_clus> DIR=<cwd_cluster>`. |
-| **`INIT`** | `INIT` | Prompts `ERASE ALL? `; typing `Y` re-initializes the card and formats a clean MBR + FAT16 volume (`READY`). Any other key aborts safely. |
-| **`HELP`** | `HELP` | Lists all built-in commands and standard `/BIN` OS utilities. |
+| **`INIT`** | `INIT` | Prompts `ERASE ALL? `; typing `Y` reformats Partition 1 as FAT16 (`READY`). On dual-partition cards, preserves Partition 1's active flag and MBR Partitions 2–4 (capping Partition 1 below Partition 2). Any other key aborts safely. |
+| **`FUZIX`** | `FUZIX [1-4]` | Verifies Flash Bank `$27` (`"FZ81"` magic + CRC16-CCITT), writes the `"FZBT"` + `"hda<1..4>"` boot mailbox, unpacks the kernel via `MVN`, and boots **FUZIX 0.5** on demand. With no argument, auto-selects the active (`$80`) or first `$7F`/`$7E` partition; prints `SD ERR` if no FUZIX partition exists or Bank `$27` fails verification. |
+| **`HELP`** | `HELP` | Lists all built-in commands (including `FUZIX`) and standard `/BIN` OS utilities. |
 
 ### External `/BIN` OS Utilities & Compiler Suite (`.PGZ`)
 
@@ -187,7 +189,7 @@ You can also inspect or toggle `$00:105F` directly from the AIM-65 NEO Monitor p
 | `?` | Syntax error, missing argument, wildcard in prohibited position, or self-copy/self-move |
 | `?BAD CMD - INSERT OS SD CARD` | Unknown command verb and `/BIN` directory (or `/BIN/<VERB>.PGZ`) was not found on the card |
 | `NO CARD` | No SD card detected (`PA6 == 0`) |
-| `SD ERR` | SPI communication timeout, unformatted/corrupt FAT16 BPB, or sector read/write error |
+| `SD ERR` | SPI communication timeout, unformatted/corrupt FAT16 BPB, sector read/write error, or `FUZIX` missing partition / invalid partition number / Bank `$27` CRC16 failure |
 | `NOT FOUND` | Target file or intermediate directory does not exist |
 | `EXISTS` | Target file/directory already exists (`DUMP`, `MKDIR`, `MV`) |
 | `IS DIR` / `NOT DIR` | File operation attempted on a directory (`RM`, `CP`, `RUN`), or `CD`/`RMDIR` attempted on a file |

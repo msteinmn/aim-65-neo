@@ -41,7 +41,8 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 ### Installed Automatically
 
 - **Python test dependencies** — `pytest`, `pytest-xdist`, `pytest-sugar` (installed by `make setup-deps`)
-- **MicroPython source (`v1.29.0`)** — cloned into `Python/micropython/` and patched with `Python/patches/calypsi-518.patch` by `make setup-deps`
+- **MicroPython source (`v1.29.0`)** — cloned into `Python/micropython/` and patched by `make setup-deps` / `make python-vm`
+- **FUZIX 0.5 upstream source** — sparse-cloned into `fuzix/upstream/fuzix-65816/` at pinned commit `f469e587` and patched from `fuzix/patches/01`–`07` automatically by `make fuzix`
 
 > **Which target needs what:** `make` / `make build-all` need the Core Build + Host
 > tools. `make test-full` optionally needs `gfortran`. `make cpld` additionally
@@ -52,8 +53,8 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | Command | Description |
 |---|---|
 | `make setup-deps` | Install Python test dependencies and audit all required/optional tools (fails if a required tool is missing) |
-| `make` | Full clean (`distclean`) then complete rebuild of everything (Monitor, SD-DOS, Editor, Language ROMs, Calypsi C runtime, commands, Fortran, OS SD image) |
-| `make build-all` | **Incremental** build of all ROMs, libraries, commands, host tools, and OS SD image (skips if up-to-date) |
+| `make` | Full clean (`distclean`) then complete rebuild of everything (Monitor, SD-DOS, Editor, Language ROMs, Math ROM, Calypsi C runtime, commands, Fortran, Go VM, MicroPython, OS SD image, FUZIX 0.5 + Bank `$27` ROM, and 512 KB Flash image) |
+| `make build-all` | **Incremental** build of all ROMs, libraries, commands, host tools, OS SD image, FUZIX 0.5, and unified 512 KB Flash image (skips if up-to-date) |
 | `make neo` | Build only the Monitor + SD-DOS + Editor + Language ROM `.raw` images |
 | `make math-rom` | Build the 16 KB Shared Math ROM (`build/rom/Math_ROM.raw` at `$250000`) and generate `math_syms.h`/`.inc` |
 | `make calypsi` | Build only the Calypsi C runtime library (`libaim65neo.a`) and example `.hex` apps |
@@ -62,12 +63,16 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | `make fort-host` | Build the Fortran compiler as a **native host** binary (`build/fort_host`) |
 | `make go-vm` | Build the `gozc` Go bytecode compiler, host VM (`goz_vm_host`), and 65C816 Go VM (`build/cmd/GO.PGZ`) |
 | `make python-vm` | Build MicroPython for AIM-65 NEO (`build/cmd/PYTHON.PGZ`) |
-| `make os-sd` | Generate the OS SD-card image (`build/os_sd.img`, including `/BIN/*.PGZ`, `/FORTRAN/*.FOR`, and `/GO/*.GOZ`) |
+| `make os-sd` | Generate the FAT16 OS SD-card image (`build/os_sd.img`, including `/BIN/*.PGZ`, `/FORTRAN/*.FOR`, and `/GO/*.GOZ`) |
+| `make fuzix` | Clone/patch upstream FUZIX 0.5 and build kernel, Bank `$27` `Fuzix_ROM.raw`, `libc.a`, 59 userland binaries (+ 3 hard links), and `build/fuzix_sd.img` |
+| `make fuzix-rom` | Rebuild only the packed 64 KB Bank `$27` FUZIX Flash image (`build/rom/Fuzix_ROM.raw`) |
+| `make dual-sd` | Combine `build/os_sd.img` (Partition 1, FAT16, macOS-mountable) and `build/fuzix_sd.img` (Partition 2, FUZIX `$7F`, `hda2`) into `build/dual_sd.img` (`DUAL_ACTIVE=fat\|fuzix`, default `fat`) |
+| `make flash-image` | Assemble Banks `$20`–`$25` and `$27` into the unified 512 KB SST39VF040 Flash image (`build/rom/aim65_neo_flash_512k.bin`; Bank `$26` erased `0xFF`) |
 | `make parity` | Run byte-exact parity verification of disassembled Language ROMs against originals |
-| `make checksum` | Print SHA-256 checksums of all generated `.raw` ROM images |
+| `make checksum` | Print SHA-256 checksums of all generated `.raw` ROM images and `aim65_neo_flash_512k.bin` |
 | `make cpld` | Synthesize & verify the CPLD design (Altera MAX II EPM570T100C5 via Docker Quartus) |
 | `make cpld-clean` | Remove build/cpld/ synthesis artifacts |
-| `make clean` | Remove `build/` artifacts (including Calypsi, commands, and Fortran sub-builds) |
+| `make clean` | Remove `build/` artifacts, sub-builds, and fetched `fuzix/upstream/` + `Python/micropython/` trees |
 | `make distclean` | Remove `build/` **and** generated `languages/src/` files |
 
 ### Build Pipeline
@@ -83,14 +88,17 @@ make build-all   →  incremental rebuild:
                      and verify byte-exact SHA-256 parity against originals
   neo            →  STAGE 2: assemble Monitor, SD-DOS, Editor, and Language
                      sources; link via linker/neo_system.scm into .raw images
-  math-rom       -> build 16 KB Shared Math ROM (Math_ROM.raw) + math_syms.h/.inc
-  checksum       →  print SHA-256 of all .raw ROM images
+  math-rom       →  build 16 KB Shared Math ROM (Math_ROM.raw) + math_syms.h/.inc
   calypsi        →  build Calypsi C runtime library and example apps
   cmd            →  build Unix-like command .PGZ utilities
   fort-host      →  build native Fortran compiler host binary
   python-vm      →  build MicroPython (/BIN/PYTHON.PGZ)
-  os-sd          →  generate OS SD-card image (build/os_sd.img)
+  os-sd          →  generate FAT16 OS SD-card image (build/os_sd.img)
   go-vm          →  build gozc compiler, host Go VM, and /BIN/GO.PGZ
+  fuzix          →  build FUZIX 0.5 kernel, Fuzix_ROM.raw (Bank $27), libc, 59 binaries & build/fuzix_sd.img
+  flash-image    →  assemble unified 512 KB SST39VF040 Flash image (build/rom/aim65_neo_flash_512k.bin)
+  checksum       →  print SHA-256 of all .raw ROM images + aim65_neo_flash_512k.bin
+  teensy-fpu-host → build & verify Teensy 4.1 hardware FPU host simulation
 ```
 
 ### Language ROM Parity Verification
@@ -111,7 +119,7 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 
 | Directory | Contents |
 |---|---|
-| `build/rom/` | Final `.raw` ROM images and `aim65_neo.txt` listing |
+| `build/rom/` | Final `.raw` ROM images (including `Math_ROM.raw` and `Fuzix_ROM.raw`), `aim65_neo_flash_512k.bin`, and `aim65_neo.txt` listing |
 | `build/obj/` | Assembled `.o` object files and `.lst` listings |
 | `build/lang_orig/` | Concatenated/converted original Language ROM binaries |
 | `build/parity/` | Parity-verification reassembled `.raw` images |
@@ -121,21 +129,24 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 | `go_neo/build/phase2/` | `gozc` Go bytecode compiler and `goz_vm_host` host reference VM |
 | `build/build_math_rom` | Host builder merging `cg_num32.c` + hand-tuned 65C816 assembly into `Math_ROM.raw` |
 | `build/fort_host` | Native (host) Fortran compiler binary |
-| `build/os_sd.img` | Pre-built OS SD-card image |
+| `build/os_sd.img` | Pre-built FAT16 SD-DOS SD-card image |
+| `build/fuzix_sd.img` | Pre-built bootable FUZIX 0.5 SD-card image (MBR partition 1 type `$7F`, 59 binaries + 3 hard links) |
+| `build/dual_sd.img` | Pre-built dual-boot SD-card image (Partition 1: FAT16 SD-DOS, Partition 2: FUZIX 0.5 `hda2`; built via `make dual-sd`) |
 | `build/cpld/` | CPLD synthesis artifacts |
 
 ## Running Tests
 
-The project has **476 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Teensy 4.1 hardware FPU (including host bus/FPU & simulator tests), RP2040 CPLD programmer & display driver tests, Fortran (`FOR-NEO`), and Go (`GO.PGZ`).
+The project has **511 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Teensy 4.1 hardware FPU (including host bus/FPU & simulator tests), RP2040 CPLD programmer & display driver tests, Fortran (`FOR-NEO`), Go (`GO.PGZ`), MicroPython (`PYTHON.PGZ`), and FUZIX 0.5 (kernel/boot, 59-binary userland, and Flash Bank `$27` autonomous cold boot).
 
 | Command | Description |
 |---|---|
 | `make test` | Fast suite (`-m "not slow"`, skips the stress/4GB/8GB tests) |
-| `make test-full` | Full 359-test regression suite |
+| `make test-full` | Full 511-test regression suite (including slow stress tests and full FUZIX suites) |
 | `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
 | `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
 | `make test-go-vm` | 3-way differential Go VM suite (`go run` vs. `goz_vm_host` vs. 65C816 simulator) |
 | `make test-python-vm` | MicroPython VM, MathROM float, and `machine`/`time` M0 suites (`tests/test_python*.py`) |
+| `make test-fuzix` | FUZIX 0.5 kernel/boot (13), userland runtime (4), and Flash Bank `$27` / dual-boot SD (12) suites (`tests/test_fuzix*.py`) |
 | `python3 go_neo/bench_neo.py` | 65C816 simulator benchmark suite for `/BIN/GO.PGZ` |
 | `python3 -m pytest tests/test_math_rom_*.py` | Shared Math ROM ABI, IEEE-754 ULP accuracy, Calypsi C, and Fortran integration suites |
 | `python3 tests/bench_math_rom.py --compare` | Deterministic A/B instruction-count benchmark (`cg_num32.c` baseline vs. hand-tuned 65C816 assembly) |
@@ -220,6 +231,18 @@ The script automatically:
 
 Any extra arguments are forwarded to the simulator (e.g., `--debug`, `--trace`).
 
+To cold-boot **FUZIX 0.5** autonomously from Flash Bank `$27` (`Fuzix_ROM.raw`) through the hardware reset vector (`$FFFC`), pass the FUZIX SD image:
+
+    ./run_sim.sh --sd-image build/fuzix_sd.img -q
+
+To test a **dual-boot SD card** (Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX `hda2`), build and boot `build/dual_sd.img`:
+
+    make dual-sd                                # default: FAT16 active (boot Monitor; run SD> FUZIX for hda2)
+    make dual-sd DUAL_ACTIVE=fuzix              # FUZIX active (cold-boot hda2; hold ESC for Monitor)
+    ./run_sim.sh --sd-image build/dual_sd.img -q
+
+At reset, Bank `$20` firmware (`FUZIX_AUTO_BOOT_ENTRY`) checks Bank `$27` (`"FZ81"` magic + CRC16-CCITT) and inspects the SD card MBR: no SD card, a FAT16 card, a dual-partition card with FAT16 active (`$80`), a corrupt Bank `$27` CRC, or holding any key (e.g., `ESC`) enters the AIM-65 Monitor `<` prompt; a FUZIX-only card or a dual-partition card with FUZIX active (`$80`) unpacks Bank `$27` into Bank `$00` SRAM via `MVN` and boots straight into `/init` -> `/bin/sh` (`# `).
+
 ### Memory Map
 
 ```
@@ -233,7 +256,9 @@ Flash Bank $21 ($21B000–$21DFFF): BASIC (8 KB) + Assembler (4 KB)
 Flash Bank $22 ($22B000–$22DFFF): Forth (8 KB) + Mathpack (4 KB)
 Flash Bank $23 ($23B000–$23CFFF): PL/65 (8 KB)
 Flash Bank $24 ($244000–$24BFFF): Pascal 16K P2–P5 (16 KB) + Pascal P6 (4 KB)
-Flash Bank $25 ($250000-$253FFF): Shared Math ROM (16 KB: int32, IEEE-754 FP & transcendentals)
+Flash Bank $25 ($250000–$253FFF): Shared Math ROM (16 KB: int32, IEEE-754 FP & transcendentals)
+Flash Bank $26 ($260000–$26FFFF): Reserved / Erased (0xFF) for user & FLASHRAW
+Flash Bank $27 ($270000–$27FFFF): FUZIX 0.5 Kernel ROM (64 KB packed image, "FZ81" header + MVN segment table)
 ```
 
 ROM images loaded by `run_sim.sh`:
@@ -254,6 +279,8 @@ ROM images loaded by `run_sim.sh`:
 | `PL65_ROM.raw` | `$23B000` | PL/65 (8 KB) |
 | `Pascal16K_ROM.raw` | `$244000` | Pascal P2–P5 (16 KB) |
 | `PascalP6_ROM.raw` | `$24B000` | Pascal P6 (4 KB) |
+| `Math_ROM.raw` | `$250000` | Shared Math ROM (16 KB) |
+| `Fuzix_ROM.raw` | `$270000` | FUZIX 0.5 Packed Kernel ROM (64 KB) |
 
 ## AIM-65 NEO Calypsi C Examples (`.PGZ` Executables)
 
@@ -435,6 +462,12 @@ card in Finder.
 
 Run `dot_clean -m "/Volumes/<CARD_NAME>"` (optional, keeps `DIR` clean) and
 click Eject in Finder before removing the card.
+
+### Physical Flash & FUZIX SD Card (for Hardware)
+
+- **SST39VF040 512 KB Flash:** Burn `build/rom/aim65_neo_flash_512k.bin` (built by `make flash-image`) using a Flash programmer or Teensy, or update individual banks (such as `$27:0000` for `Fuzix_ROM.raw`) in-system with `FLASHRAW.PGZ`.
+- **FUZIX-Only SD Card:** Write `build/fuzix_sd.img` as a raw disk image to a dedicated SD card (`diskutil unmountDisk /dev/diskN && sudo dd if=build/fuzix_sd.img of=/dev/rdiskN bs=1m`). Inserting this card at power-on boots FUZIX 0.5 (`hda1`) automatically; hold `ESC` during reset to enter the Monitor instead.
+- **Dual-Boot SD Card (macOS-Mountable):** Build `build/dual_sd.img` (`make dual-sd` or `make dual-sd DUAL_ACTIVE=fuzix`) and write it with `dd` (`diskutil unmountDisk /dev/diskN && sudo dd if=build/dual_sd.img of=/dev/rdiskN bs=1m`). Partition 1 (FAT16, type `$06`) mounts natively in macOS Finder (and via `hdiutil attach build/dual_sd.img`) while macOS silently ignores Partition 2 (FUZIX `$7F`, `hda2`). Reformatting FAT16 from the board via `SD> INIT` or Monitor `8` caps Partition 1 below Partition 2 and preserves Partitions 2–4 intact.
 
 ## Running in SD-DOS
 

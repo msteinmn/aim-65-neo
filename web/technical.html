@@ -229,6 +229,16 @@ code{font-family:var(--mono);font-size:.88em;background:var(--alt);border:1px so
 .qs-code,.term pre{max-width:100%}
 @media(max-width:900px){.qs{grid-template-columns:1fr;gap:24px}}
 
+/* toolchain shout-out */
+.shout{margin-top:44px;display:grid;grid-template-columns:1.35fr auto;gap:24px 32px;align-items:center;background:linear-gradient(135deg,#f6f9ff,#f8f5ff 55%,#f3fbf6);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:12px;padding:26px 28px;box-shadow:0 6px 22px rgba(31,35,40,.06)}
+.shout-k{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+.shout h3{font-size:20px;font-weight:800;letter-spacing:-.015em;margin-bottom:8px}
+.shout p{font-size:14px;color:var(--muted);line-height:1.62;margin:0}
+.shout strong{color:var(--text)}
+.shout-acts{display:flex;flex-direction:column;gap:9px;min-width:190px}
+.shout-acts .btn{justify-content:center;padding:10px 18px;font-size:13px}
+@media(max-width:900px){.shout{grid-template-columns:1fr}.shout-acts{flex-direction:row;flex-wrap:wrap}}
+
 /* footer */
 footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
 .f-in{display:flex;flex-direction:column;align-items:center;gap:15px;text-align:center}
@@ -264,6 +274,7 @@ footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
       <a href="#hardware" data-sec="hardware">Hardware</a>
       <a href="#coprocessors" data-sec="coprocessors">Co-Processors</a>
       <a href="#quickstart" data-sec="quickstart">Quick Start</a>
+      <a href="fuzix.html" class="keep">FUZIX</a>
       <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       <a href="docs.html" class="cta">Documentation →</a>
     </nav>
@@ -353,7 +364,7 @@ FORT     PGZ    18224
           <div class="sram"><b>SRAM · 2 MB</b><span>$000000 – $1FFFFF</span></div>
           <p style="margin-top:18px">Flash occupies eight 64 KB banks from <code>$200000</code> to <code>$27FFFF</code>.
              Bank&nbsp;$20 carries the resident system: Monitor, SD-DOS, the Editor, the Monitor API, the Disassembler.</p>
-          <p>Banks $21–$24 hold the original language ROMs; Bank&nbsp;$25 holds the 16 KB Shared Math ROM (<code>Math_ROM.raw</code>).</p>
+          <p>Banks $21–$24 hold the original language ROMs; Bank&nbsp;$25 holds the 16 KB Shared Math ROM (<code>Math_ROM.raw</code>); Bank&nbsp;$26 remains erased (<code>0xFF</code>) for user <code>FLASHRAW</code> writes; and Bank&nbsp;$27 holds the packed 64 KB <a href="fuzix.html" style="color:var(--accent);font-weight:600;text-decoration:none">FUZIX 0.5 Kernel ROM</a> (<code>Fuzix_ROM.raw</code>), unpacked to Bank&nbsp;0 SRAM via <code>MVN</code> on cold boot when a FUZIX SD card is inserted.</p>
           <p>In the simulator each image is loaded on start. For the actual HW the FLASH is either programmed in a FLASH
           programmer, or in-system via the Teensy co-processor, or via the FLASHRAW.PGZ utility by the CPU.</p>
           <div class="mm-legend">
@@ -363,6 +374,7 @@ FORT     PGZ    18224
             <span class="lg"><i style="background:#1b7c83"></i>PL/65</span>
             <span class="lg"><i style="background:#cf222e"></i>Pascal</span>
             <span class="lg"><i style="background:#b08800"></i>Math ROM</span>
+            <span class="lg"><i style="background:#116329"></i>FUZIX OS</span>
             <span class="lg"><i style="background:#1a7f37"></i>SRAM</span>
           </div>
         </div>
@@ -392,6 +404,12 @@ FORT     PGZ    18224
           <div class="bank rv"><div class="bank-id">$25<small>MATH</small></div><div class="segs">
             <span class="seg" style="--c:#b08800">Shared Math ROM 16K <small>$250000</small></span>
           </div></div>
+          <div class="bank rv"><div class="bank-id">$26<small>USER</small></div><div class="segs">
+            <span class="seg" style="--c:#6e7781">Free / FLASHRAW 64K <small>$260000</small></span>
+          </div></div>
+          <div class="bank rv"><div class="bank-id">$27<small>UNIX</small></div><div class="segs">
+            <span class="seg" style="--c:#116329">FUZIX 0.5 Kernel ROM 64K <small>$270000</small></span>
+          </div></div>
         </div>
       </div>
 
@@ -419,6 +437,8 @@ FORT     PGZ    18224
         <div class="step rv"><b>python-vm</b><span>Compile MicroPython for NEO to run native Python3 programs (<code>PYTHON.PGZ</code>).</span></div>
         <div class="step rv"><b>go-vm</b><span>Build the Go compiler and VM bytecode interpreter for NEO.</span></div>
         <div class="step rv"><b>os-sd</b><span>Generate the bootable <code>build/os_sd.img</code> (aggregates ROMs, commands, Fortran, Go, and Python).</span></div>
+        <div class="step rv"><b>fuzix</b><span>Clone/patch upstream FUZIX 0.5, build kernel, Bank&nbsp;$27 <code>Fuzix_ROM.raw</code>, <code>libc.a</code>, 59 binaries, and <code>build/fuzix_sd.img</code>.</span></div>
+        <div class="step rv"><b>flash-image</b><span>Assemble Banks&nbsp;$20–$25 and&nbsp;$27 into the unified 512&nbsp;KB SST39VF040 image (<code>aim65_neo_flash_512k.bin</code>).</span></div>
         <div class="step rv"><b>cpld</b><span>Synthesize and verify the Altera MAX II CPLD design via Docker Quartus.</span></div>
         <div class="step rv"><b>test</b><span>Run the fast or full <code>pytest</code> regression suite (use <code>test-full</code> to include slow tests).</span></div>
       </div>
@@ -442,6 +462,7 @@ FORT     PGZ    18224
         <a class="d rv" href="docs.html?file=./docs/Math_ROM/Math-ROM%20Dev%20Guide.md"><h3>Shared Math ROM</h3><p>16 KB Bank&nbsp;$25 IEEE-754 FP &amp; transcendental API, <code>DPR=$1000</code> ABI, and benchmarks.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/Python/Python_Student_Programmers_Guide.md"><h3>Python 3</h3><p>MicroPython implementation with full AIM-65 NEO HW support and lot's of examples.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/Go/Go-User-Guide.md"><h3>Go Compiler / VM</h3><p>Running Go programs on AIM-65 NEO with a preemptive scheduler.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/fuzix-aim65-neo.md"><h3>FUZIX 0.5 Unix OS</h3><p>Capabilities reference, Bank&nbsp;$27 Flash auto-boot, 59 utilities, V7 Bourne shell, and 24-bit ABI architecture.</p><em>Open →</em></a>
       </div>
 
       <div id="hardware">
@@ -582,6 +603,26 @@ FORT     PGZ    18224
 <span class="k">make test / make test-full</span></pre>
         </div>
       </div>
+
+      <aside class="shout rv" aria-label="Calypsi 65816 Toolchain Shout-Out">
+        <div>
+          <div class="shout-k">Toolchain Shout-Out · Built with Calypsi</div>
+          <h3>Powered end-to-end by Calypsi 65816</h3>
+          <p>
+            A huge thank-you to <strong>H&aring;kan Th&ouml;rngren (<code>hth313</code>)</strong> for creating and maintaining the
+            <strong>Calypsi 65816</strong> toolchain. One coherent set of tools — <code>cc65816</code>, <code>as65816</code>,
+            <code>ln65816</code>, and <code>nlib</code> — compiles and links the entire AIM-65 NEO software stack: the Monitor,
+            SD-DOS, byte-exact vintage language ROMs, the 16&nbsp;KB Shared Math ROM, <code>libaim65neo.a</code>, Fortran&nbsp;77,
+            the Go VM, MicroPython, and the <strong>FUZIX&nbsp;0.5</strong> kernel plus its 24-bit large-model 59-utility Unix
+            userland. Modern C99, native IEEE-754 floating point, 64-bit <code>long long</code>, and clean 24-bit memory models
+            make serious 65C816 systems programming a genuine joy.
+          </p>
+        </div>
+        <div class="shout-acts">
+          <a class="btn btn-p" href="https://www.calypsi.cc/" target="_blank" rel="noopener noreferrer">Visit calypsi.cc ↗</a>
+          <a class="btn btn-s" href="https://[github.com/hth313/Calypsi-tool-chains](https://github.com/hth313/Calypsi-tool-chains)" target="_blank" rel="noopener noreferrer">Releases on GitHub ↗</a>
+        </div>
+      </aside>
     </div>
   </section>
 </main>
@@ -590,6 +631,7 @@ FORT     PGZ    18224
   <div class="wrap f-in">
     <div class="f-links">
       <a href="index.html">← The Story</a>
+      <a href="fuzix.html">FUZIX</a>
       <a href="docs.html">Documentation</a>
       <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
       <a href="https://www.calypsi.cc/" target="_blank" rel="noopener noreferrer">Calypsi Toolchain ↗</a>

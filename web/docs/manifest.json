@@ -48,10 +48,28 @@
       "pdf": []
     },
     {
+      "name": "Fuzix",
+      "md": [
+        "Fuzix-65816-ABI-architecture.md",
+        "Fuzix-AIM-65-NEO.md",
+        "Fuzix-shell-manual.md",
+        "Fuzix-userland.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Go",
       "md": [
         "Go-Specification.md",
         "Go-User-Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Logic_Analyzer",
+      "md": [
+        "Teensy_Bus_Tracer_Spec.md",
+        "Teensy_Firmware_Spec.md"
       ],
       "pdf": []
     },
@@ -61,8 +79,6 @@
         "Math-ROM Dev Guide.md",
         "Math_ROM_Specification.md",
         "MathROM_Improvements.md",
-        "Teensy_Bus_Tracer_Spec.md",
-        "Teensy_Firmware_Spec.md",
         "Teensy_FPU_CoProcessor_Spec.md"
       ],
       "pdf": []
