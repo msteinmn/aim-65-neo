@@ -100,6 +100,7 @@ _halt:
         wai
         bra     _halt
 
+
         .section zfar, bss
         .public environ
 environ:

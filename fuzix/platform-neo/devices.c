@@ -7,6 +7,8 @@
 #include <tty.h>
 #include <devtty.h>
 
+extern void neo_rtc_sync_tod(void);
+
 struct devsw dev_tab[] =
 {
   /* 0: /dev/hd (block) */
@@ -36,6 +38,7 @@ void device_init(void)
     *(volatile uint8_t *)0xA805 = 0x9C; /* T1C-H (starts timer) */
     *(volatile uint8_t *)0xA80E = 0xC0; /* IER: Enable T1 IRQ */
 
+    neo_rtc_sync_tod();
     devsd_init();
 
     /* Check Flash bootloader mailbox at $00:04F0 ("FZBT" + "hdaN\0") */

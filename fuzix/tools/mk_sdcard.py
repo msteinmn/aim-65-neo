@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import struct
+import time
 import sys
 from pathlib import Path
 
@@ -140,7 +141,7 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         print(f"      - {name:6s} -> {out_bin.relative_to(REPO_ROOT)} ({len(data)} bytes, magic=0x{magic:04X})")
 
     print(f"[2/3] Formatting FUZIX filesystem ({fs_blocks} blocks @ 512B)...")
-    inode_blocks = 62  # blocks 2..63 -> 62 * 8 = 496 inodes
+    inode_blocks = min(512, max(62, fs_blocks // 64))
     first_data_blk = 2 + inode_blocks  # block 64
 
     inodes = bytearray(inode_blocks * 512)
@@ -169,7 +170,8 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     def write_inode(ino: int, mode: int, nlink: int, size: int, blks: list[int]) -> None:
         assert len(blks) <= 18 + 256, f"File exceeds single-indirect limit ({len(blks)} blocks)"
         off = ino * 64
-        struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, 0, 0, size, 0, 0, 0)
+        ts = int(time.time())
+        struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, 0, 0, size, ts, ts, ts)
         for idx, b in enumerate(blks[:18]):
             struct.pack_into("<H", inodes, off + 24 + idx * 2, b)
         if len(blks) > 18:
@@ -222,6 +224,9 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     dev_null_ino = make_dev_node(S_IFCHR | 0o666, 0x0400)
     dev_zero_ino = make_dev_node(S_IFCHR | 0o666, 0x0402)
     dev_proc_ino = make_dev_node(S_IFCHR | 0o444, 0x0403)
+    dev_rtc_ino  = make_dev_node(S_IFCHR | 0o644, 0x0405)
+    dev_dosA_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
+    dev_dosB_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
 
     eb = extra_bins or {}
     sh_ino = make_reg_file(eb.get("sh") or bins["sh"], S_IFREG | 0o755)
@@ -260,7 +265,12 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
             built_inos[bname] = b_ino
             bin_entries.append((b_ino, bname))
     # Hard links for multi-call / standard aliases
-    link_pairs = [("mv", "cp"), ("ln", "cp"), ("[", "test")]
+    link_pairs = [
+        ("mv", "cp"), ("ln", "cp"), ("[", "test"),
+        ("vi", "vile"), ("ue", "fleamacs"),
+        ("halt", "reboot"), ("shutdown", "reboot"),
+        ("dosdir", "dosread"), ("doswrite", "dosread"), ("dosdel", "dosread"),
+    ]
     extra_links_by_ino: dict[int, int] = {}
     for alias, target in link_pairs:
         if target in built_inos:
@@ -270,9 +280,10 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     bin_sz, bin_blks = pack_dir_entries(bin_entries)
     write_inode(bin_ino, S_IFDIR | 0o755, 2, bin_sz, bin_blks)
     for t_ino, inc in extra_links_by_ino.items():
-        # Bump i_nlink (offset 4, uint16 LE) on linked target inodes
-        cur_nlink = struct.unpack_from("<H", inodes, (t_ino - 1) * 64 + 4)[0]
-        struct.pack_into("<H", inodes, (t_ino - 1) * 64 + 4, cur_nlink + inc)
+        # Bump i_nlink (offset +2, uint16 LE) at slot t_ino * 64
+        off = t_ino * 64 + 2
+        cur_nlink = struct.unpack_from("<H", inodes, off)[0]
+        struct.pack_into("<H", inodes, off, cur_nlink + inc)
 
     dev_sz, dev_blks = pack_dir_entries([
         (dev_ino, "."),
@@ -286,13 +297,30 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         (dev_null_ino, "null"),
         (dev_zero_ino, "zero"),
         (dev_proc_ino, "proc"),
+        (dev_rtc_ino, "rtc"),
+        (dev_dosA_ino, "dosA"),
+        (dev_dosB_ino, "dosB"),
     ])
     write_inode(dev_ino, S_IFDIR | 0o755, 2, dev_sz, dev_blks)
 
     passwd_ino = make_reg_file(b"root:x:0:0:root:/:/bin/sh\n", S_IFREG | 0o644)
     group_ino = make_reg_file(b"root:x:0:root\n", S_IFREG | 0o644)
     profile_ino = make_reg_file(
-        b"PATH=/bin:/usr/bin:.\nCTTY=/dev/tty1\nexport PATH CTTY\n",
+        b"PATH=/bin:/usr/bin:.\nCTTY=/dev/tty1\nTERM=vt100\nexport PATH CTTY TERM\n",
+        S_IFREG | 0o644,
+    )
+    termcap_ino = make_reg_file(
+        (
+            "vt100|vt100-am|dec vt100:\\\n"
+            "\t:am:bs:mi:ms:xn:xo:co#80:li#24:it#8:\\\n"
+            "\t:cl=\\E[H\\E[2J:cm=\\E[%i%d;%dH:ce=\\E[K:cd=\\E[J:\\\n"
+            "\t:ho=\\E[H:up=\\E[A:do=^J:nd=\\E[C:le=^H:sr=\\EM:\\\n"
+            "\t:so=\\E[7m:se=\\E[m:us=\\E[4m:ue=\\E[m:md=\\E[1m:me=\\E[m:\\\n"
+            "\t:ku=\\E[A:kd=\\E[B:kr=\\E[C:kl=\\E[D:kb=^H:\\\n"
+            "\t:cs=\\E[%i%d;%dr:al=\\E[L:dl=\\E[M:\n"
+            "ansi|ansi-bbs|xterm|linux:\\\n"
+            "\t:tc=vt100:\n"
+        ).encode("ascii"),
         S_IFREG | 0o644,
     )
     mtab_ino = make_reg_file(
@@ -307,6 +335,7 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         (group_ino, "group"),
         (profile_ino, "profile"),
         (mtab_ino, "mtab"),
+        (termcap_ino, "termcap"),
     ])
     write_inode(etc_ino, S_IFDIR | 0o755, 2, etc_sz, etc_blks)
 
@@ -364,6 +393,7 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     struct.pack_into("<h", sb, 108, len(sb_free_inos))
     for k, ino in enumerate(sb_free_inos):
         struct.pack_into("<H", sb, 110 + k * 2, ino)
+    struct.pack_into("<I", sb, 210, int(time.time()))
     struct.pack_into("<HH", sb, 216, total_free_blks, len(all_free_inos))
 
     print(f"[3/3] Writing SD card image -> {out_path} ...")
@@ -395,8 +425,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Build bootable AIM-65 NEO FUZIX SD card image.")
     ap.add_argument("-o", "--output", type=Path, default=REPO_ROOT / "build" / "fuzix_sd.img",
                     help="Output SD image path (default: build/fuzix_sd.img)")
-    ap.add_argument("--blocks", type=int, default=4096,
-                    help="Filesystem size in 512-byte blocks (default: 4096 = 2 MiB partition)")
+    ap.add_argument("--blocks", type=int, default=32768,
+                    help="Filesystem size in 512-byte blocks (default: 32768 = 16 MiB partition)")
     args = ap.parse_args()
     extra: dict[str, bytes] = {}
     bin_dir = UDIR / "bin"

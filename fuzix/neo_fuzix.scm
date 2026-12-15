@@ -6,15 +6,15 @@
     (memory KernelStack (address (#x000200 . #x0003ff)) (type ram)
       (section stack))
 
-    (memory KernelLow (address (#x002600 . #x009fff)) (type rom)
+    (memory KernelLow (address (#x001000 . #x009fff)) (type rom)
       (section code cdata switch data_init_table idata))
 
     ;; $00A000 - $00AFFF reserved for AIM-65 NEO I/O (CPLD, SD, VIA, DUART)
 
-    (memory KernelHighCode (address (#x00b000 . #x00d3ff)) (type rom)
+    (memory KernelHighCode (address (#x00b000 . #x00cbff)) (type rom)
       (section code cdata switch data_init_table idata))
 
-    (memory KernelHighBss (address (#x00d400 . #x00ffe3)) (type ram)
+    (memory KernelHighBss (address (#x00cc00 . #x00ffe3)) (type ram)
       (section data zdata bss zbss common))
 
     (memory Vectors (address (#x00ffe4 . #x00ffff)) (type rom)

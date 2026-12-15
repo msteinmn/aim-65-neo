@@ -14,8 +14,10 @@
 #undef CONFIG_VT
 
 #define CONFIG_BANK_65C816
+#define CONFIG_CUSTOM_VALADDR
 #define KERNEL_BANK         0
-#define MAX_MAPS            16
+#define MAX_MAPS            31
+#define PTABSIZE            31
 #define MAP_SIZE            0xF000
 #define STACK_BANKOFF       0x04
 
@@ -34,8 +36,13 @@
 #define TTYDEV              BOOT_TTY
 #define NBUFS               8
 #define NMOUNTS             2
-#define OFTSIZE             24
-#define ITABSIZE            32
+#define OFTSIZE             32
+#define ITABSIZE            40
+
+/* Hardware DS3231M RTC via DUART Ch B -> SC18IM704 I2C bridge */
+#define CONFIG_RTC
+#define CONFIG_RTC_FULL
+#define CONFIG_RTC_INTERVAL 100
 
 #define plt_discard()
 #define plt_copyright()

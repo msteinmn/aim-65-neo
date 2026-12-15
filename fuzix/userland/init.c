@@ -1,7 +1,7 @@
 #include "fuzix_sys.h"
 
 static char *sh_argv[2];
-static char *sh_envp[1];
+static char *sh_envp[3];
 static int status_word;
 static char root_dev_path[12];
 static char mtab_line[32];
@@ -59,10 +59,25 @@ int main(int argc, char **argv)
             umount("/hda1", 128);
     }
 
+    /* Sync kernel wall-clock time from /dev/rtc (DS3231M) after root mount */
+    pid = fork();
+    if (pid == 0) {
+        sh_argv[0] = "setdate";
+        sh_argv[1] = 0;
+        execve("/bin/setdate", sh_argv, sh_envp);
+        _exit(0);
+    }
+    if (pid > 0) {
+        while (waitpid(-1, &status_word, 0) != pid)
+            ;
+    }
+
     puts_out("\r\nAIM-65 NEO FUZIX userland init\r\n");
     sh_argv[0] = "-sh";
     sh_argv[1] = 0;
-    sh_envp[0] = 0;
+    sh_envp[0] = "PATH=/bin:/usr/bin:.";
+    sh_envp[1] = "TERM=vt100";
+    sh_envp[2] = 0;
 
     for (;;) {
         pid = fork();

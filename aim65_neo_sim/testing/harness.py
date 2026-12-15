@@ -147,9 +147,12 @@ class AIM65TestHarness:
     def step(self, instructions: int = 1) -> int:
         """Execute up to `instructions` CPU steps; returns actual instructions executed."""
         executed = 0
-        while executed < instructions and not self.cpu.halted:
-            self.cpu.step()
-            self.via.tick(4)
+        cpu_step = self.cpu.step
+        via_tick = self.via.tick
+        cpu = self.cpu
+        while executed < instructions and not cpu.halted:
+            cycles = cpu_step()
+            via_tick(cycles if cycles > 0 else 4)
             executed += 1
         return executed
 

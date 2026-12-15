@@ -90,8 +90,5 @@ void tty_poll(void)
         uint8_t ch = uart_a[REG_RHR_THR];
         tty_inproc(1U, ch);
     }
-    while (uart_b[REG_LSR] & 0x01U) {
-        uint8_t ch = uart_b[REG_RHR_THR];
-        tty_inproc(2U, ch);
-    }
+    /* DUART Channel B ($A908) is wired to the SC18IM704 I2C bridge (DS3231M RTC) */
 }

@@ -59,6 +59,35 @@ class CPU65C816:
         self.halted: bool = False
         self.halt_reason: str = HaltReason.NONE
         self.step_count: int = 0
+        self.irq_check = None
+        self._cpld = getattr(mem, "cpld", None)
+        self._dispatch_table = self._build_dispatch_table()
+
+    def _build_dispatch_table(self) -> list:
+        m_imm = {"LDA", "ADC", "SBC", "AND", "ORA", "EOR", "CMP", "BIT"}
+        x_imm = {"LDX", "LDY", "CPX", "CPY"}
+        table = [None] * 256
+        for opcode in range(256):
+            lookup = REVERSE_OPCODES_65C816.get(opcode)
+            if lookup is None:
+                continue
+            mnemonic, mode = lookup
+            handler = getattr(self, f"_op_{mnemonic}", None)
+            if mode == IMM:
+                if mnemonic in m_imm:
+                    kind = 1  # 2 operand bytes when M=0 (native 16-bit A), else 1
+                    base = 1
+                elif mnemonic in x_imm:
+                    kind = 2  # 2 operand bytes when X=0 (native 16-bit X/Y), else 1
+                    base = 1
+                else:
+                    kind = 0
+                    base = MODE_SIZE_65C816.get(mode, 1) - 1
+            else:
+                kind = 0
+                base = MODE_SIZE_65C816.get(mode, 1) - 1
+            table[opcode] = (handler, mode, base, kind, mnemonic)
+        return table
 
     @property
     def _in_emulation_mode(self) -> bool:
@@ -325,50 +354,57 @@ class CPU65C816:
             hi = self.mem.read(0x00FFEF)
             self.pc = (hi << 8) | lo
 
-    def step(self) -> None:
+    def step(self) -> int:
         if self.halted:
-            return
+            return 0
 
-        irq_fn = getattr(self, "irq_check", None)
-        if irq_fn is not None and not (self.p & FLAG_I) and irq_fn():
+        p = self.p
+        irq_fn = self.irq_check
+        if irq_fn is not None and not (p & FLAG_I) and irq_fn():
             self._service_irq()
             self.step_count += 1
-            return
+            return 7
 
         current_pc = self.pc
         opcode = self.mem.read(current_pc & 0xFFFFFF)
-        lookup = REVERSE_OPCODES_65C816.get(opcode)
+        entry = self._dispatch_table[opcode]
 
-        if lookup is None:
+        if entry is None:
             self._halt(f"{HaltReason.ILLEGAL_OPCODE}: ${opcode:02X} at ${current_pc:06X}")
-            return
+            return 0
 
-        mnemonic, mode = lookup
-        operand_bytes = self._operand_size(mode, mnemonic)
-        next_pc = self._prog_bank_addr(((current_pc & 0xFFFF) + 1 + operand_bytes) & 0xFFFF)
+        handler, mode, operand_bytes, kind, mnemonic = entry
+        if kind and not self.e:
+            if kind == 1:
+                if not (p & FLAG_M):
+                    operand_bytes = 2
+            elif not (p & FLAG_X):
+                operand_bytes = 2
 
-        handler = getattr(self, f"_op_{mnemonic}", None)
+        next_pc = (current_pc & 0xFF0000) | (((current_pc & 0xFFFF) + 1 + operand_bytes) & 0xFFFF)
+
         if handler is None:
             self._halt(f"{HaltReason.ILLEGAL_OPCODE}: No handler for {mnemonic}")
-            return
+            return 0
 
+        self._last_step_cycles = 4
+        self._last_step_units = 1
         try:
             new_pc = handler(mode, next_pc)
             self.pc = new_pc if new_pc is not None else next_pc
         except Exception as e:
             self._halt(f"Execution error at ${current_pc:06X}: {e}")
-            return
+            return 0
 
-        self.step_count += 1
+        self.step_count += self._last_step_units
 
-        step_active = self.single_step_enabled or (
-            getattr(self.mem, "cpld", None) is not None and self.mem.cpld.step_nmi_en
-        )
-        if step_active:
+        cpld = self._cpld
+        if self.single_step_enabled or (cpld is not None and cpld.step_nmi_en):
             in_bank0_user = (self.ss_range_start <= current_pc <= self.ss_range_end)
             in_ext_sram = (0x010000 <= current_pc <= 0x1FFFFF)
             if in_bank0_user or in_ext_sram:
                 self._trigger_nmi()
+        return self._last_step_cycles
 
     def _trigger_nmi(self) -> None:
         ret_addr = self.pc
@@ -1138,10 +1174,58 @@ class CPU65C816:
     def _op_NOP(self, mode: str, next_pc: int) -> None: pass
     def _op_WDM(self, mode: str, next_pc: int) -> None: pass
 
+    def _can_fast_block_range(self, bank: int, start_off: int, count: int, is_write: bool) -> bool:
+        """True only when [start_off .. start_off+count-1] in `bank` has zero I/O, overlay, or Flash FSM side effects."""
+        if start_off < 0 or (start_off + count) > 0x10000:
+            return False
+        if getattr(self.mem, "system", "") != "neo":
+            return False
+        if bank == 0x00:
+            # Never touch $00:A000-$00:FFFF (I/O peripherals $A000-$AFFF and CPLD overlay / MON_WP $E000-$FFFF)
+            return (start_off + count) <= 0xA000
+        if 0x01 <= bank <= 0x1F:
+            return True
+        if not is_write and 0x20 <= bank <= 0x27:
+            fc = getattr(self.mem, "flash_chip", None)
+            return fc is not None and fc.state == fc.IDLE and fc.poll_reads_left == 0
+        return False
+
     def _op_MVP(self, mode: str, next_pc: int) -> Optional[int]:
         dest_bank = self.mem.read(self._pc_offset(1))
         src_bank = self.mem.read(self._pc_offset(2))
         self.db = dest_bank
+        step_active = self.single_step_enabled or (
+            getattr(self.mem, "cpld", None) is not None and self.mem.cpld.step_nmi_en
+        )
+        if not step_active and self.is_index_16bit:
+            rem = (self.a & 0xFFFF) + 1
+            max_chunk = 4096 if (self.p & FLAG_I) else 64
+            x0 = self.x & 0xFFFF
+            y0 = self.y & 0xFFFF
+            n = min(rem, max_chunk, x0 + 1, y0 + 1)
+            if n > 1:
+                src_start = x0 - n + 1
+                dst_start = y0 - n + 1
+                no_overlap = (src_bank != dest_bank) or (dst_start + n <= src_start) or (src_start + n <= dst_start)
+                if (
+                    no_overlap
+                    and self._can_fast_block_range(src_bank, src_start, n, is_write=False)
+                    and self._can_fast_block_range(dest_bank, dst_start, n, is_write=True)
+                ):
+                    dst_base = (dest_bank << 16) + dst_start
+                    if src_bank < 0x20:
+                        src_base = (src_bank << 16) + src_start
+                        self.mem.ram[dst_base : dst_base + n] = self.mem.ram[src_base : src_base + n]
+                    else:
+                        src_base = ((src_bank - 0x20) << 16) + src_start
+                        self.mem.ram[dst_base : dst_base + n] = self.mem.flash[src_base : src_base + n]
+                    self.x = (x0 - n) & 0xFFFF
+                    self.y = (y0 - n) & 0xFFFF
+                    self.a = (self.a - n) & 0xFFFF
+                    self._last_step_cycles = 7 * n
+                    self._last_step_units = n
+                    return self.pc if self.a != 0xFFFF else None
+
         src_addr = (src_bank << 16) | (self.x & 0xFFFF)
         dest_addr = (dest_bank << 16) | (self.y & 0xFFFF)
         self.mem.write(dest_addr, self.mem.read(src_addr))
@@ -1149,6 +1233,7 @@ class CPU65C816:
         self.x = (self.x - 1) & idx_mask
         self.y = (self.y - 1) & idx_mask
         self.a = (self.a - 1) & 0xFFFF
+        self._last_step_cycles = 7
         if self.a != 0xFFFF:
             return self.pc
         return None
@@ -1157,6 +1242,37 @@ class CPU65C816:
         dest_bank = self.mem.read(self._pc_offset(1))
         src_bank = self.mem.read(self._pc_offset(2))
         self.db = dest_bank
+        step_active = self.single_step_enabled or (
+            getattr(self.mem, "cpld", None) is not None and self.mem.cpld.step_nmi_en
+        )
+        if not step_active and self.is_index_16bit:
+            rem = (self.a & 0xFFFF) + 1
+            max_chunk = 4096 if (self.p & FLAG_I) else 64
+            x0 = self.x & 0xFFFF
+            y0 = self.y & 0xFFFF
+            n = min(rem, max_chunk, 0x10000 - x0, 0x10000 - y0)
+            if n > 1:
+                # Forward-copy overlap check: if src_bank == dest_bank and x0 < y0 < x0 + n, MVN propagates bytes
+                no_overlap = (src_bank != dest_bank) or not (x0 < y0 < x0 + n)
+                if (
+                    no_overlap
+                    and self._can_fast_block_range(src_bank, x0, n, is_write=False)
+                    and self._can_fast_block_range(dest_bank, y0, n, is_write=True)
+                ):
+                    dst_base = (dest_bank << 16) + y0
+                    if src_bank < 0x20:
+                        src_base = (src_bank << 16) + x0
+                        self.mem.ram[dst_base : dst_base + n] = self.mem.ram[src_base : src_base + n]
+                    else:
+                        src_base = ((src_bank - 0x20) << 16) + x0
+                        self.mem.ram[dst_base : dst_base + n] = self.mem.flash[src_base : src_base + n]
+                    self.x = (x0 + n) & 0xFFFF
+                    self.y = (y0 + n) & 0xFFFF
+                    self.a = (self.a - n) & 0xFFFF
+                    self._last_step_cycles = 7 * n
+                    self._last_step_units = n
+                    return self.pc if self.a != 0xFFFF else None
+
         src_addr = (src_bank << 16) | (self.x & 0xFFFF)
         dest_addr = (dest_bank << 16) | (self.y & 0xFFFF)
         self.mem.write(dest_addr, self.mem.read(src_addr))
@@ -1164,6 +1280,7 @@ class CPU65C816:
         self.x = (self.x + 1) & idx_mask
         self.y = (self.y + 1) & idx_mask
         self.a = (self.a - 1) & 0xFFFF
+        self._last_step_cycles = 7
         if self.a != 0xFFFF:
             return self.pc
         return None

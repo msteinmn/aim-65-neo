@@ -1,0 +1,171 @@
+diff --git a/Applications/util/dosread.c b/Applications/util/dosread.c
+index 6776ff7c..7cdea3ca 100644
+--- a/Applications/util/dosread.c
++++ b/Applications/util/dosread.c
+@@ -132,7 +132,7 @@ static BOOL big_endian;
+ #ifdef MSX_UZIX_TARGET
+ #define COOKED_SIZE		512
+ #else
+-#define COOKED_SIZE		8192
++#define COOKED_SIZE		2048
+ #endif
+ /* raw FAT. Only used for 12bit FAT to make conversion easier 
+  */
+@@ -315,10 +315,7 @@ void determine(void)
+ 	++errcount;
+   }
+ #ifndef CACHE_ROOT
+-  if (dirents * DIR_SIZE > MAX_CLUSTER_SIZE) {
+-  	fprintf(stderr, "%s: root directory too big\n", cmnd);
+-  	++errcount;
+-  }
++  /* Root directory is streamed in MAX_CLUSTER_SIZE chunks in directory(). */
+ #endif
+   
+   disk_io(READ, fat_start, &fat_info, 1);
+@@ -523,12 +520,15 @@ DIRECTORY *directory(DIRECTORY *dir, int entries, int function, char *pathname)
+ {
+   register DIRECTORY *dir_ptr = dir;
+   DIRECTORY *mem = NIL_DIR;
+-  unsigned short cl_no = dir->d_cluster;
++  unsigned short cl_no = (dir != NULL) ? dir->d_cluster : 0;
+   unsigned short type, last = 0;
+   char file_name[14];
+   char dir_bkp[DIR_SIZE];
+   char *name;
+   int i = 0;
++  int root_off = 0;
++  int chunk_entries = entries;
++  int stop_root = 0;
+ 
+   if (dir != NULL) {
+   	memcpy((char *)dir_bkp, (char *)dir, DIR_SIZE);
+@@ -556,27 +556,41 @@ DIRECTORY *directory(DIRECTORY *dir, int entries, int function, char *pathname)
+ 		mem = dir_ptr = read_cluster(cl_no);
+ 		last = cl_no;
+ 		cl_no = next_cluster(cl_no);
++		chunk_entries = entries;
+ 	}
+ #ifndef CACHE_ROOT
+ 	 else {
+-		disk_io(READ, root_address, buffer, root_entries * DIR_SIZE);
++		int max_chunk = MAX_CLUSTER_SIZE / DIR_SIZE;
++		chunk_entries = entries - root_off;
++		if (chunk_entries > max_chunk)
++			chunk_entries = max_chunk;
++		disk_io(READ, root_address + (long)root_off * (long)DIR_SIZE,
++			buffer, (unsigned)(chunk_entries * DIR_SIZE));
+ 		dir_ptr = (void *)buffer;
+-		cl_no = dir_ptr->d_cluster;		
+ 	}
+-#endif	
+-	for (i = 0; i < entries; i++, dir_ptr++) {
++#endif
++	for (i = 0; i < chunk_entries; i++, dir_ptr++) {
+ 		type = dir_ptr->d_name[0] & 0x0FF;
+ 		if (!mem)
+-			mark = root_address + (long) i *(long) DIR_SIZE;
++			mark = root_address + (long)(root_off + i) * (long)DIR_SIZE;
+ 		else
+-			mark = clus_add(last) + (long) i *(long) DIR_SIZE;
++			mark = clus_add(last) + (long)i * (long)DIR_SIZE;
+ 		if (function == ENTRY) {
+-			if (type == NOT_USED || type == ERASED) return dir_ptr;
++			if (type == NOT_USED || type == ERASED) {
++				memcpy((char *)&save_entry, (char *)dir_ptr, DIR_SIZE);
++				return &save_entry;
++			}
+ 			continue;
+ 		}
+-		if (type == NOT_USED) break;
++		if (type == NOT_USED) {
++			stop_root = 1;
++			break;
++		}
+ 		if (dir_ptr->d_attribute & 0x08) {
+-			if (function == LABEL) return dir_ptr;
++			if (function == LABEL) {
++				memcpy((char *)&save_entry, (char *)dir_ptr, DIR_SIZE);
++				return &save_entry;
++			}
+ 			continue;
+ 		}
+ 		if (type == DIR || type == ERASED || function == LABEL)
+@@ -601,11 +615,9 @@ DIRECTORY *directory(DIRECTORY *dir, int entries, int function, char *pathname)
+ 				dir_ptr = find_entry(dir_ptr,
+ 					 sub_entries, pathname + 1);
+ 			}
+-			if (mem) {
+-				if (dir_ptr) {
+-					memcpy((char *)&save_entry, (char *)dir_ptr, DIR_SIZE);
+-					dir_ptr = &save_entry;
+-				}
++			if (dir_ptr) {
++				memcpy((char *)&save_entry, (char *)dir_ptr, DIR_SIZE);
++				dir_ptr = &save_entry;
+ 			}
+ 			return dir_ptr;
+ 		} else {
+@@ -617,13 +629,22 @@ DIRECTORY *directory(DIRECTORY *dir, int entries, int function, char *pathname)
+ 				list_dir(dir_ptr, sub_entries, FALSE);
+ 				add_path(NIL_PTR, FALSE);
+ #ifndef CACHE_ROOT
+-				/* Re-read directory from disk */
+-				mem = dir_ptr = read_cluster(cl_no);
++				if (dir != root) {
++					mem = dir_ptr = read_cluster(last);
++					dir_ptr += i;
++				} else {
++					disk_io(READ, root_address + (long)root_off * (long)DIR_SIZE,
++						buffer, (unsigned)(chunk_entries * DIR_SIZE));
++					dir_ptr = ((DIRECTORY *)buffer) + i;
++				}
+ #endif
+ 			}
+ 		}
+ 	}
+-  } while (cl_no != LAST_CLUSTER && mem);
++	if (!mem) {
++		root_off += chunk_entries;
++	}
++  } while ((mem && cl_no != LAST_CLUSTER) || (!mem && !stop_root && root_off < entries));
+ 
+   switch (function) {
+       case FIND:
+@@ -1047,7 +1068,7 @@ void read_fat (unsigned int cl_no)
+ 		}
+ 	}
+   }
+-  fat_low = cl_no; /* / cache_size * cache_size; ??? */
++  fat_low = (unsigned short)((cl_no / cache_size) * cache_size);
+ 
+   /* for FAT 12, round fat_low to a multiple of 2, so, when reading FAT from 
+    * disk, we start at this cluster or previous one */
+@@ -1077,7 +1098,11 @@ void read_fat (unsigned int cl_no)
+ 	assert (sizeof (short) == 2);
+ 	assert (CHAR_BIT == 8);		/* just in case */
+ 
+-	disk_io (READ, fat_start + fat_low * 2, (void *)cooked_fat, cache_size * 2);
++	{
++		unsigned long off = (unsigned long)fat_low * 2UL;
++		unsigned bytes = (unsigned)((off + (unsigned long)cache_size * 2UL > fat_size) ? (fat_size - off) : (unsigned long)cache_size * 2UL);
++		disk_io (READ, fat_start + off, (void *)cooked_fat, bytes);
++	}
+ 	if (big_endian) {
+ 		unsigned short	*cp;
+ 		unsigned char	*rp;
+@@ -1109,8 +1134,12 @@ void flush_fat(void)
+ 		     	*(rp + 1) = *cp >> 8;
+ 		}
+ 	}
+-	disk_io (WRITE, fat_start + fat_low * 2, (void *)cooked_fat, cache_size * 2);
+-	disk_io (WRITE, fat_start+ fat_size + fat_low * 2, (void *)cooked_fat, cache_size * 2);
++	{
++		unsigned long off = (unsigned long)fat_low * 2UL;
++		unsigned bytes = (unsigned)((off + (unsigned long)cache_size * 2UL > fat_size) ? (fat_size - off) : (unsigned long)cache_size * 2UL);
++		disk_io (WRITE, fat_start + off, (void *)cooked_fat, bytes);
++		disk_io (WRITE, fat_start + fat_size + off, (void *)cooked_fat, bytes);
++	}
+   } else {
+   	unsigned short	*cp;
+   	unsigned char	*rp;

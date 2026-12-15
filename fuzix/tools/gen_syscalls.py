@@ -200,7 +200,7 @@ for num, (name, nargs) in enumerate(zip(names, args)):
         if ret == "void":
             c_lines.append(f"{sig} {{ (void){call}; }}")
         elif ret == "sighandler_t":
-            c_lines.append(f"{sig} {{ return (sighandler_t)(uintptr_t){call}; }}")
+            c_lines.append(f"{sig} {{ uintptr_t _v = (uintptr_t){call}; if (_v == 0 || _v == 1 || _v == (uintptr_t)-1L) return (sighandler_t)_v; return (sighandler_t)(((uint32_t)__get_dbr() << 16) | (_v & 0xFFFFU)); }}")
         else:
             c_lines.append(f"{sig} {{ return ({ret}){call}; }}")
     else:

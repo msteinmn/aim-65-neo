@@ -64,6 +64,19 @@ _halt:
         wai
         bra     _halt
 
+        .public neo_hard_reset
+neo_hard_reset:
+        sei
+        cld
+        sep     #0x30
+        lda     #0x7F
+        sta     0xA80E                  ; Disable all VIA IRQs
+        lda     #0x00
+        sta     0xA000                  ; Re-enable Flash overlay at $E000-$FFFF
+        sec
+        xce                             ; 6502 emulation mode for Monitor reset
+        jmp     (0xFFFC)
+
         .section native_vectors, root
         .word   plt_monitor             ; $FFE4 COP
         .word   unix_syscall_handler    ; $FFE6 BRK

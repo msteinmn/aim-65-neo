@@ -10,7 +10,6 @@
         .public sys_stubs
         .public program_vectors
         .public plt_monitor
-        .public plt_reboot
         .public need_resched
         .public plt_interrupt_all
         .public interrupt_handler
@@ -180,7 +179,7 @@ unix_syscall_handler:
 
 nmi_handler:
 plt_monitor:
-plt_reboot:
+_legacy_plt_reboot:
         sei
         wai
         bra     plt_monitor

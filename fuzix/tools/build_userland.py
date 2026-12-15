@@ -133,13 +133,17 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
         subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
         objs.append(str(obj))
 
-    libs = [str(p) for p in (extra_libs or [])] + [str(libc_a)]
+    libtc_a = LIBC_DIR / "libtermcap.a"
+    libs = [str(p) for p in (extra_libs or [])]
+    if libtc_a.is_file():
+        libs.append(str(libtc_a))
+    libs.append(str(libc_a))
     lst_final = APP_BUILD / f"{name}.lst"
 
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
         # Pass 1: measure image end and relocation count at Bank 1 & Bank 2
-        for p1_split in (0xC000, 0x8000, 0xA000):
+        for p1_split in (0xC000, 0xD000, 0x8000, 0xA000):
             try:
                 img_end1, b1 = _link_bank(td_p, "p1_b1", 1, p1_split - 1, p1_split, objs, libs)
                 img_end2, b2 = _link_bank(td_p, "p1_b2", 2, p1_split - 1, p1_split, objs, libs)
@@ -264,6 +268,19 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("umount",    ["Applications/util/umount.c"]),
     ("fsck",      ["Applications/util/fsck.c"]),
     ("fsck-fuzix",["Applications/util/fsck-fuzix.c"]),
+    # Milestone 2 interactive, system & FAT16 bridge toolkit
+    ("vile",      ["Applications/util/vile.c"]),
+    ("fleamacs",  ["Applications/util/fleamacs.c"]),
+    ("less",      ["Applications/util/less.c"]),
+    ("clear",     ["Applications/V7/cmd/clear.c"]),
+    ("diff",      ["Applications/V7/cmd/diff.c"]),
+    ("mkfs",      ["Applications/util/mkfs.c"]),
+    ("chmem",     ["Applications/util/chmem.c"]),
+    ("reboot",    ["Applications/util/reboot.c"]),
+    ("setdate",   ["Applications/util/setdate.c"]),
+    ("dosread",   ["Applications/util/dosread.c"]),
+    ("find",      ["LOCAL:find.c"]),
+    ("expr",      ["LOCAL:expr.c"]),
 
 ]
 
@@ -277,7 +294,7 @@ def build_batch(selected: list[str] | None = None) -> int:
         extra_cflags = entry[2] if len(entry) > 2 else None
         if selected and name not in selected:
             continue
-        srcs = [UPSTREAM / s for s in rel_srcs]
+        srcs = [(UDIR / s[len("LOCAL:"):]) if s.startswith("LOCAL:") else (UPSTREAM / s) for s in rel_srcs]
         out = bin_dir / f"{name}.bin"
         try:
             info = build_app(name, srcs, out, extra_cflags=extra_cflags)

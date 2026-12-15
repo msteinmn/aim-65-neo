@@ -35,8 +35,12 @@ _uget_bank_ok:
         sta     dp:.tiny (_Dp+6)        ; _Dp+6 = target user bank
         rep     #0x20
 _uget_loop:
+        cpx     ##0x1000
         sep     #0x20
-        lda     dp:.tiny (_Dp+6)
+        lda     #0x00
+        bcc     _uget_step_bank
+        lda     udata+2
+_uget_step_bank:
         pha
         plb                             ; DBR = target user bank
         lda     abs:0,x                 ; read byte from user
@@ -124,13 +128,17 @@ _uput_bank_ok:
 _uput_loop:
         sep     #0x20
         lda     abs:0,x                 ; read byte from kernel src (DBR=0)
-        pha
-        lda     dp:.tiny (_Dp+6)
+        phx                             ; save kernel src ptr (2 bytes)
+        pha                             ; save data byte (1 byte)
+        ldx     dp:.tiny (_Dp+4)
+        cpx     ##0x1000
+        lda     #0x00
+        bcc     _uput_step_bank
+        lda     udata+2                 ; DBR is still 0 here
+_uput_step_bank:
         pha
         plb                             ; DBR = target user bank
-        pla
-        phx
-        ldx     dp:.tiny (_Dp+4)
+        pla                             ; restore data byte (1 byte)
         sta     abs:0,x                 ; write byte to user dst
         inx
         stx     dp:.tiny (_Dp+4)

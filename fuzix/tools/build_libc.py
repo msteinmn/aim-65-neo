@@ -83,7 +83,8 @@ def main():
 
     # 2. Compile C sources
     src_c, src_rl = parse_sources()
-    all_c = list(dict.fromkeys(src_c + src_rl))
+    src_tc = ["termcap.c", "tgetent.c"]
+    all_c = list(dict.fromkeys(src_c + src_rl + src_tc))
     ok, fail = [], []
     with concurrent.futures.ThreadPoolExecutor() as ex:
         for cfile, success, err in ex.map(compile_one, all_c):
@@ -96,19 +97,23 @@ def main():
             print(f"[FAIL] {cfile}: {err}")
         sys.exit(1)
 
-    # 3. Archive libc.a and libreadline.a
+    # 3. Archive libc.a, libreadline.a, and libtermcap.a
     libc_a = BUILD_DIR / "libc.a"
     librl_a = BUILD_DIR / "libreadline.a"
-    for a in (libc_a, librl_a):
+    libtc_a = BUILD_DIR / "libtermcap.a"
+    for a in (libc_a, librl_a, libtc_a):
         if a.exists():
             a.unlink()
 
     libc_objs = [str(syscalls_asm_o), str(syscalls_c_o)] + [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_c]
     rl_objs = [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_rl]
+    tc_objs = [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_tc]
     subprocess.run(["nlib", str(libc_a)] + libc_objs, check=True)
     subprocess.run(["nlib", str(librl_a)] + rl_objs, check=True)
+    subprocess.run(["nlib", str(libtc_a)] + tc_objs, check=True)
     print(f"[OK] Built {libc_a} ({len(libc_objs)} objs, {libc_a.stat().st_size} bytes)")
     print(f"[OK] Built {librl_a} ({len(rl_objs)} objs, {librl_a.stat().st_size} bytes)")
+    print(f"[OK] Built {libtc_a} ({len(tc_objs)} objs, {libtc_a.stat().st_size} bytes)")
 
 if __name__ == "__main__":
     main()
