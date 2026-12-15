@@ -243,6 +243,39 @@ a{color:inherit}
 .la-feat h3{font-size:15.5px;font-weight:700;margin-bottom:6px}
 .la-feat p{font-size:13.2px;color:var(--dim);line-height:1.55}
 
+/* sd-card explorer */
+.explorer{background:linear-gradient(180deg,var(--ink),#060b12 50%,var(--ink))}
+.sd-stage{position:relative;border:1px solid var(--line2);border-radius:18px;overflow:hidden;background:#03060a;box-shadow:0 0 80px rgba(63,251,140,.08),0 34px 80px rgba(0,0,0,.72);transition:.25s}
+.sd-stage:hover{border-color:rgba(63,251,140,.45);box-shadow:0 0 96px rgba(63,251,140,.14),0 38px 90px rgba(0,0,0,.78)}
+.sd-bar{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--ink2);flex-wrap:wrap}
+.sd-bar .led{width:8px;height:8px}
+.sd-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sd-title strong{font-size:13.5px;font-weight:700;letter-spacing:.01em;color:var(--text)}
+.sd-title span{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.sd-pills{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;letter-spacing:.1em}
+.sd-pill{padding:3px 9px;border-radius:6px;border:1px solid var(--line2);background:var(--surface);color:var(--dim);white-space:nowrap}
+.sd-pill.fs{border-color:rgba(63,251,140,.4);background:var(--phos);color:#04140b;font-weight:800;letter-spacing:.12em}
+.sd-pill.ro{border-color:rgba(63,251,140,.35);color:var(--phos);background:rgba(63,251,140,.07)}
+.sd-tabbar{display:flex;align-items:center;gap:4px;padding:0 16px;border-bottom:1px solid var(--line);background:#070c14;overflow-x:auto;scrollbar-width:none}
+.sd-tabbar::-webkit-scrollbar{display:none}
+.sd-tabs{display:flex;align-items:center;gap:4px}
+.sd-tab{position:relative;font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;padding:12px 15px 10px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--faint);cursor:pointer;white-space:nowrap;transition:color .16s,border-color .16s,background .16s}
+.sd-tab:hover{color:var(--text);background:rgba(255,255,255,.025)}
+.sd-tab[aria-selected=true]{color:var(--phos);border-bottom-color:var(--phos);background:rgba(63,251,140,.045);text-shadow:0 0 14px rgba(63,251,140,.35)}
+.sd-meta{margin-left:auto;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;color:var(--faint);white-space:nowrap;padding-left:14px}
+.sd-shot{position:relative;padding:18px;background:radial-gradient(85% 75% at 50% 0%,rgba(63,251,140,.10),transparent 65%),#05090f;cursor:zoom-in}
+.sd-pane{display:none}
+.sd-pane.on{display:block}
+.sd-pane img{width:100%;height:auto;border-radius:10px;margin:0 auto;box-shadow:0 18px 50px rgba(0,0,0,.65);border:1px solid rgba(42,60,80,.65)}
+.sd-cap{padding:13px 16px;border-top:1px solid var(--line);background:var(--ink2);display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.sd-cap b{font-size:14px;font-weight:700;color:var(--text)}
+.sd-cap span{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--faint)}
+.sd-cap .mini{margin-left:auto;padding:7px 13px;font-size:10px}
+.sd-card{cursor:pointer;text-align:left;width:100%;font-family:var(--exo);color:var(--text)}
+.sd-card.act{border-color:var(--c,var(--phos));background:linear-gradient(155deg,var(--surface2),var(--ink2));box-shadow:0 10px 30px rgba(0,0,0,.45)}
+@media(max-width:860px){.sd-meta,.sd-pills{display:none}}
+@media(max-width:640px){.sd-cap .mini{margin-left:0}.sd-shot{padding:12px}}
+
 /* footer */
 footer{position:relative;z-index:1;border-top:1px solid var(--line);background:var(--ink2);padding:34px 0}
 .f-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
@@ -291,6 +324,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
       <a href="#story" data-sec="story">Story</a>
       <a href="#motivation" data-sec="motivation">Motivation</a>
       <a href="#analyzer" data-sec="analyzer">Analyzer</a>
+      <a href="#sd-explorer" data-sec="sd-explorer">SD Explorer</a>
       <a href="fuzix.html" class="keep">FUZIX</a>
       <a href="docs.html" class="keep">Docs</a>
       <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer" class="ext">GitHub ↗</a>
@@ -767,6 +801,90 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
     </div>
   </section>
 
+  <!-- SD-CARD EXPLORER -->
+  <section class="sec explorer" id="sd-explorer">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Read-only filesystem tooling</div>
+        <h2>The AIM-65 NEO SD-Card Explorer</h2>
+        <p>Inspect single-OS and dual-boot SD card images right in your browser without risking a single byte on disk.
+           Switch seamlessly between <strong>FAT16 SD-DOS</strong> and <strong>FUZIX</strong> partitions, trace every
+           file down to its physical 512-byte blocks, verify the superblock and free-block chain, and download or preview
+           on-disk binaries directly from the host.</p>
+      </div>
+
+      <figure class="sd-stage rv">
+        <div class="sd-bar">
+          <span class="led"></span>
+          <div class="sd-title">
+            <strong>AIM-65 NEO SD-Card Explorer</strong>
+            <span>FUZIX · FAT16 · READ-ONLY TOOLING</span>
+          </div>
+          <div class="sd-pills" aria-hidden="true">
+            <span class="sd-pill">dual_sd.img · 48.0 MB</span>
+            <span class="sd-pill fs">FUZIX</span>
+            <span class="sd-pill">MBR #2 · LBA 65536</span>
+            <span class="sd-pill ro">READ-ONLY</span>
+          </div>
+        </div>
+
+        <div class="sd-tabbar">
+          <div class="sd-tabs" role="tablist" aria-label="SD-Card Explorer views">
+            <button class="sd-tab" id="sdTabBrowser" role="tab" type="button" aria-selected="true" aria-controls="sdPaneBrowser" data-sd-view="browser">Browser</button>
+            <button class="sd-tab" id="sdTabDiskmap" role="tab" type="button" aria-selected="false" aria-controls="sdPaneDiskmap" data-sd-view="diskmap">Disk map</button>
+            <button class="sd-tab" id="sdTabSuperblock" role="tab" type="button" aria-selected="false" aria-controls="sdPaneSuperblock" data-sd-view="superblock">Superblock</button>
+            <button class="sd-tab" id="sdTabPartitions" role="tab" type="button" aria-selected="false" aria-controls="sdPanePartitions" data-sd-view="partitions">Partitions</button>
+          </div>
+          <span class="sd-meta" aria-hidden="true">Fuzix · 32768 blocks × 512 B · 89 files · 5 dirs</span>
+        </div>
+
+        <div class="sd-shot" id="sdShot" title="Click to view full size">
+          <div class="sd-pane on" id="sdPaneBrowser" role="tabpanel" aria-labelledby="sdTabBrowser" data-sd-pane="browser">
+            <img src="assets/img/sd-explorer-browser.png" alt="AIM-65 NEO SD-Card Explorer — Browser view showing the FUZIX /bin directory tree, POSIX file metadata, inode numbers, and per-file direct block list">
+          </div>
+          <div class="sd-pane" id="sdPaneDiskmap" role="tabpanel" aria-labelledby="sdTabDiskmap" data-sd-pane="diskmap">
+            <img src="assets/img/sd-explorer-diskmap.png" alt="AIM-65 NEO SD-Card Explorer — Disk map view showing the 32,768-block allocation bitmap, highlighted file extents, indirect blocks, and live hex block inspector">
+          </div>
+          <div class="sd-pane" id="sdPaneSuperblock" role="tabpanel" aria-labelledby="sdTabSuperblock" data-sd-pane="superblock">
+            <img src="assets/img/sd-explorer-superblock.png" alt="AIM-65 NEO SD-Card Explorer — Superblock view decoding struct filesys fields, free-block stack s_free[], free-inode cache s_inode[], and raw superblock hex dump">
+          </div>
+          <div class="sd-pane" id="sdPanePartitions" role="tabpanel" aria-labelledby="sdTabPartitions" data-sd-pane="partitions">
+            <img src="assets/img/sd-explorer-partitions.png" alt="AIM-65 NEO SD-Card Explorer — Partitions view decoding Master Boot Record LBA 0 with FAT16 SD-DOS (0x06) and FUZIX (0x7F) volumes">
+          </div>
+        </div>
+
+        <figcaption class="sd-cap">
+          <b id="sdCapTitle">Browser</b>
+          <span id="sdCapMeta">DIRECTORY TREE · POSIX METADATA · DIRECT BLOCKS · PREVIEW &amp; DOWNLOAD</span>
+          <button class="mini" id="sdZoomBtn" type="button">View full size ⤢</button>
+        </figcaption>
+      </figure>
+
+      <div class="la-feats">
+        <button class="la-feat sd-card act rv" type="button" style="--c:var(--phos)" data-sd-card="browser">
+          <b>BROWSER</b>
+          <h3>Directory tree &amp; inode inspector</h3>
+          <p>Browse FUZIX and FAT16 directories with wildcard search, POSIX modes, timestamps, block pointers, and direct file preview or download.</p>
+        </button>
+        <button class="la-feat sd-card rv" type="button" style="--c:var(--blue)" data-sd-card="diskmap">
+          <b>DISK MAP</b>
+          <h3>32,768-block allocation bitmap</h3>
+          <p>Visualizes boot, superblock, inode table, file extents, indirect blocks, and free-list chains with a live per-block hex and text inspector.</p>
+        </button>
+        <button class="la-feat sd-card rv" type="button" style="--c:var(--violet)" data-sd-card="superblock">
+          <b>SUPERBLOCK</b>
+          <h3>Decoded struct filesys &amp; free lists</h3>
+          <p>Verifies magic 12742, inode and block counts, the live s_free[] stack, s_inode[] cache, and raw bytes 0–255 of block 1.</p>
+        </button>
+        <button class="la-feat sd-card rv" type="button" style="--c:var(--amber)" data-sd-card="partitions">
+          <b>PARTITIONS</b>
+          <h3>Dual-boot MBR partition table</h3>
+          <p>Decodes LBA 0 (0x55AA) to show both the FAT16 SD-DOS (0x06) and FUZIX (0x7F) partitions side by side with one-click volume switching.</p>
+        </button>
+      </div>
+    </div>
+  </section>
+
   <div class="handoff">
     <div class="wrap">
       <div class="handoff-in rv">
@@ -930,6 +1048,55 @@ lb.addEventListener("click",closeLb);
 lbX.addEventListener("click",function(e){e.stopPropagation();closeLb();});
 lbImg.addEventListener("click",function(e){e.stopPropagation();});
 document.addEventListener("keydown",function(e){if(e.key==="Escape") closeLb();});
+
+/* ── sd-card explorer view switcher ── */
+(function(){
+  var SD_META={
+    browser:{title:"Browser",meta:"DIRECTORY TREE · POSIX METADATA · DIRECT BLOCKS · PREVIEW & DOWNLOAD"},
+    diskmap:{title:"Disk map",meta:"32,768-BLOCK BITMAP · FILE EXTENTS · INDIRECT BLOCKS · LIVE HEX INSPECTOR"},
+    superblock:{title:"Superblock",meta:"STRUCT FILESYS (MAGIC 12742) · FREE-BLOCK STACK · FREE-INODE CACHE · RAW HEX"},
+    partitions:{title:"Partitions",meta:"MASTER BOOT RECORD (LBA 0 · 0x55AA) · FAT16 SD-DOS + FUZIX DUAL-BOOT"}
+  };
+  var tabs=[].slice.call(document.querySelectorAll(".sd-tab"));
+  var panes=[].slice.call(document.querySelectorAll(".sd-pane"));
+  var cards=[].slice.call(document.querySelectorAll(".sd-card"));
+  var sdShot=$("sdShot"),sdZoomBtn=$("sdZoomBtn"),sdCapTitle=$("sdCapTitle"),sdCapMeta=$("sdCapMeta");
+  var curView="browser";
+  function showSd(view){
+    if(!SD_META[view]) return;
+    curView=view;
+    tabs.forEach(function(t){
+      var on=t.dataset.sdView===view;
+      t.setAttribute("aria-selected",String(on));
+      t.tabIndex=on?0:-1;
+    });
+    panes.forEach(function(p){p.classList.toggle("on",p.dataset.sdPane===view);});
+    cards.forEach(function(c){c.classList.toggle("act",c.dataset.sdCard===view);});
+    if(sdCapTitle) sdCapTitle.textContent=SD_META[view].title;
+    if(sdCapMeta) sdCapMeta.textContent=SD_META[view].meta;
+  }
+  function openSdLb(){
+    var pane=document.querySelector('.sd-pane[data-sd-pane="'+curView+'"] img');
+    if(pane) openLb(pane.src,pane.alt);
+  }
+  tabs.forEach(function(t,idx){
+    t.addEventListener("click",function(){showSd(t.dataset.sdView);});
+    t.addEventListener("keydown",function(e){
+      var next=-1;
+      if(e.key==="ArrowRight") next=(idx+1)%tabs.length;
+      else if(e.key==="ArrowLeft") next=(idx-1+tabs.length)%tabs.length;
+      else if(e.key==="Home") next=0;
+      else if(e.key==="End") next=tabs.length-1;
+      if(next>=0){e.preventDefault();showSd(tabs[next].dataset.sdView);tabs[next].focus();}
+    });
+  });
+  cards.forEach(function(c){
+    c.addEventListener("click",function(){showSd(c.dataset.sdCard);});
+  });
+  if(sdShot) sdShot.addEventListener("click",openSdLb);
+  if(sdZoomBtn) sdZoomBtn.addEventListener("click",openSdLb);
+  showSd("browser");
+})();
 })();
 </script>
 </body>

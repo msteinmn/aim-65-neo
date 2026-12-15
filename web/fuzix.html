@@ -474,7 +474,7 @@ footer{border-top:1px solid var(--border);padding:40px 0;background:var(--bg)}
         <p>
           TTY driver for DUART Channel A (<code>$A900</code>), 100 Hz preemptive tick
           from the 65C22 VIA (<code>$A800</code>), CPLD SPI block driver for SD storage
-          (<code>$A0E0</code>), and POSIX <strong>termios</strong>. Watch a keystroke travel
+          (<code>$A0E0</code>), RTC, and POSIX <strong>termios</strong> I/O. Watch a keystroke travel
           from the UART FIFO through the kernel to your shell's stdin.
         </p>
         <span class="tag">termios · /dev/tty1 · /dev/hda1</span>
@@ -485,7 +485,7 @@ footer{border-top:1px solid var(--border);padding:40px 0;background:var(--bg)}
         <p>
           System V signals (<code>kill</code>, <code>trap</code>, <code>sigaction</code>)
           and a 248-module Calypsi <strong>24-bit large-model <code>libc.a</code></strong>
-          with native IEEE-754 floating point, 64-bit <code>long long</code>, and load-time
+          with native IEEE-754 floating point, and load-time
           bank relocation — built to scale from tiny filters to full language runtimes.
         </p>
         <span class="tag">libc.a (248 modules) · 24-bit ABI</span>

@@ -2,7 +2,7 @@
 
 **Platform:** WDC 65C816 · 2 MB RAM · 512 KB Flash (shared with Monitor, SD-DOS, Editor, language ROMs) · DUART console via USB bridge · VIA 65C22 timer · SD card
 **Toolchain:** Calypsi 65816 (full FP) · in-house single-precision IEEE-754 assembler library · optional Teensy 4.1 hardware FPU
-**Port status:** Flash-resident kernel (`build/rom/Fuzix_ROM.raw` in Bank `$27`, assembled into the unified 512 KiB SST39VF040 image `build/rom/aim65_neo_flash_512k.bin` via `make flash-image`), autonomous SD MBR cold boot (`FUZIX_AUTO_BOOT_ENTRY` with `"FZ81"`/`"FZBT"` mailbox, CRC16-CCITT verification, dual-partition `$80` active-flag selection, DUART ESC escape hatch, and on-demand `SD> FUZIX [1-4]`), SD/VIA/DUART drivers, Calypsi 24-bit large-model userland ABI (`libc.a` with 248 modules + `libreadline.a`, 80 syscall wrappers, relocatable `execve()`, reloc-aware `fork()`, 2,304-byte Bank 0 user stack), all 59 core userland binaries (+ 3 hard links) including V7 Bourne shell (`/bin/sh`) and line-editing `/bin/fsh`, and automated single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD image generation are up and passing `tests/test_fuzix_boot.py` (13 tests), `tests/test_fuzix_userland.py` (4 end-to-end utility suites), and `tests/test_fuzix_flash_boot.py` (12 Flash cold-boot, CRC16, dual-boot, and formatter-preservation tests). This document describes *what the OS gives you*, not how to port it.
+**Port status:** Flash-resident kernel (`build/rom/Fuzix_ROM.raw` in Bank `$27`, assembled into the unified 512 KiB SST39VF040 image `build/rom/aim65_neo_flash_512k.bin` via `make flash-image`), autonomous SD MBR cold boot (`FUZIX_AUTO_BOOT_ENTRY` with `"FZ81"`/`"FZBT"` mailbox, CRC16-CCITT verification, dual-partition `$80` active-flag selection, DUART ESC escape hatch, and on-demand `SD> FUZIX [1-4]`), full 31-bank RAM (`MAX_MAPS = 31`, 1,984 KiB user RAM), DS3231M hardware RTC sync, 24-bit signal delivery trampoline, SD/VIA/DUART drivers, Calypsi 24-bit large-model userland ABI (`libc.a` with 248 modules + `libreadline.a` + `libtermcap.a`, 80 far-pointer-aware syscall wrappers, single- and multi-bank (>56 KiB) relocatable `execve()` and `fork()`, 2,304-byte Bank 0 user stack), all 71 userland binaries (+ 3 hard links) including V7 Bourne shell (`/bin/sh`), line-editing `/bin/fsh`, `vile`, `fleamacs`, `less`, and `dosread`, and automated 16 MiB single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD image generation are up and passing all 46 tests across `test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, and `test_fuzix_milestone3.py`. This document describes *what the OS gives you*, not how to port it.
 **FUZIX reference:** 0.5 (2 May 2026), pinned upstream commit `f469e587` (Dec 2026) auto-fetched and patched by `fuzix/Makefile` · upstream `codeberg.org/EtchedPixels/FUZIX` · images `fuzix.org`
 
 ---
@@ -12,11 +12,11 @@
 | NEO resource | What FUZIX does with it |
 |---|---|
 | 65C816 native mode | The CPU's own bank registers act as the MMU — each process gets a private 64 K map with no external mapper |
-| 2 MB RAM | 32 x 64 K physical banks (`MAX_MAPS = 16` / 1024 KiB user maps configured today, expandable up to ~29–31 resident maps). **Swapping is unnecessary** — the port's least-finished area simply does not apply |
-| 512 KB shared Flash | Packed 64 KiB FUZIX kernel (`build/rom/Fuzix_ROM.raw`, 39.6 KB payload + CRC16-CCITT) in Bank `$27` (`$270000–$27FFFF`), verified and unpacked to Bank 0 SRAM via `MVN` on cold boot or on demand via `SD> FUZIX [1-4]` (hold ESC at reset to stay in Monitor); Bank `$26` remains free for `FLASHRAW`. Every command, script and game is a disk-loaded user process |
-| SD card | Pre-populated 4096-block FUZIX root filesystem (`build/fuzix_sd.img` via `make fuzix`, `hda1`), or macOS-mountable dual-boot card (`build/dual_sd.img` via `make dual-sd`: Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX `hda2`, preserved across `SD> INIT` and Monitor `8`) |
+| 2 MB RAM | 32 x 64 K physical banks (`MAX_MAPS = 31` / 1,984 KiB user RAM available to processes), supporting both single-bank processes and multi-bank executables (>56 KiB, up to 16 logical banks). **Swapping is unnecessary** — the port's least-finished area simply does not apply |
+| 512 KB shared Flash | Packed 64 KiB FUZIX kernel (`build/rom/Fuzix_ROM.raw`, ~44.3 KB payload + CRC16-CCITT) in Bank `$27` (`$270000–$27FFFF`), verified and unpacked to Bank 0 SRAM via `MVN` on cold boot or on demand via `SD> FUZIX [1-4]` (hold ESC at reset to stay in Monitor); Bank `$26` remains free for `FLASHRAW`. Every command, script and game is a disk-loaded user process |
+| SD card | Pre-populated 32,768-block (16 MiB) FUZIX root filesystem (`build/fuzix_sd.img` via `make fuzix`, `hda1`), or macOS-mountable dual-boot card (`build/dual_sd.img` via `make dual-sd`: Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX `hda2`, preserved across `SD> INIT` and Monitor `8`) |
 | DUART channel A | Console over the USB bridge |
-| DUART channel B | Committed to the I2C bridge — not free for a second terminal or SLIP |
+| DUART channel B | Committed to the SC18IM704 I2C bridge (actively driving the DS3231M hardware RTC) — not free for a second terminal or SLIP |
 | VIA 65C22 | System tick (`100 Hz`, implemented) |
 | Calypsi FP + assembler IEEE library + Teensy FPU | Three independent ways to fill FUZIX's floating-point gap |
 
@@ -78,7 +78,7 @@ FUZIX keeps that tiny kernel but moves the API forward: from **V7** toward **Sys
 
 ## 5. Command inventory
 
-59 core V7 and `util` binaries (+ 3 hard links: `mv`, `ln`, `[`) are already compiled with Calypsi 65816 in 24-bit large model, installed into `/bin` on `build/fuzix_sd.img`, and runtime-verified (see `USERLAND.md` for the exact pre-installed list). Additional commands from the upstream inventory below can be added directly to `fuzix/tools/build_userland.py`.
+71 core V7, `util`, editor, and admin binaries (+ 3 hard links: `mv`, `ln`, `[`) are already compiled with Calypsi 65816 in 24-bit large model, installed into `/bin` on `build/fuzix_sd.img`, and runtime-verified (see `Fuzix-userland.md` for the exact pre-installed list). Additional commands from the upstream inventory below—including multi-bank binaries exceeding 56 KiB—can be added directly to `fuzix/tools/build_userland.py`.
 
 ### Core file and text
 `ls` `cat` `cp` `mv` `ln` `rm` `rmdir` `mkdir` `touch` `chmod` `chown` `chgrp` `dd` `tar` `cpio` `cmp` `diff` `diff3` `diffh` `comm` `grep` `fgrep` `sed` `cut` `tr` `sort` `uniq` `head` `tail` `wc` `tee` `rev` `join` `tsort` `ptx` `look` `split` `pr` `col` `colrm` `column` `expand` `deroff` `od`/`hd` `cksum` `sum` `xargs` `find` `expr` `m4` `basename` `dirname` `which` `seq` `yes` `echo` `env` `printenv` `true` `false` `test` `sleep` `time` `nice` `getopt` `mktemp` `tree`
@@ -203,7 +203,7 @@ What it does not give you, and why:
 - Filesystem: UZI-derived, **30-character filenames**, hard links, permissions, up to **32 MB per filesystem**, two mounts by default
 - `mkfs`/`fsck` on target and on the host (`fsck` and `fsck-fuzix` pre-installed on NEO); `fdisk` and `gptparse` for partitioning
 - FAT access via `dosread`/`dosdir`/`doswrite`/`dosdel` — the interop path with SD-DOS cards
-- Card images are **pre-populated at build time**: on the NEO, `fuzix/tools/mk_sdcard.py` (invoked by `make fuzix`) directly formats a 4096-block FUZIX partition at LBA 2048 and writes `/init`, `/bin` (59 binaries + 3 hard links), `/dev`, `/etc`, and `/tmp` into `build/fuzix_sd.img`. Upstream FUZIX also ships `.pkg` manifests and host tools (`ucp` `mkfs` `fsck` `chmem` `size` `sethint` `mkftl` `elf2aout`)
+- Card images are **pre-populated at build time**: on the NEO, `fuzix/tools/mk_sdcard.py` (invoked by `make fuzix`) directly formats a 32,768-block (16 MiB) FUZIX partition at LBA 2048 and writes `/init`, `/bin` (71 binaries + 3 hard links), `/dev`, `/etc`, and `/tmp` into `build/fuzix_sd.img`. Upstream FUZIX also ships `.pkg` manifests and host tools (`ucp` `mkfs` `fsck` `chmem` `size` `sethint` `mkftl` `elf2aout`)
 
 ---
 
@@ -215,7 +215,7 @@ Upstream builds 6502/65C816 with cc65, which has **no float and no 64-bit long l
 2. **Map the Math ROM into user maps.** Fixed entry points already exported via `math_syms.inc` / `math_syms.h`; no kernel changes, at the cost of a bank slot per map.
 3. **Expose the Teensy as `/dev/fpu`.** A character driver forwarding operations to the hardware FPU; works from any process regardless of map layout, at syscall cost.
 
-On the NEO today, the Calypsi 24-bit large-model `crt0_libc.s`, two-bank relocation pass (`build_userland.py`), 80-syscall ABI (`gen_syscalls.py`), `libc.a` (248 modules), `libreadline.a`, and all 59 userland utilities (`/bin/sh`, `/bin/fsh`, and the V7/`util` command suite) are implemented and verified—so Calypsi's native IEEE-754 floating point and 64-bit `long long` are directly usable in NEO userland C programs right now.
+On the NEO today, the Calypsi 24-bit large-model `crt0_libc.s`, single- and multi-bank link-diff relocation passes (`build_userland.py`), 80 far-pointer-aware syscall wrappers (`gen_syscalls.py`), `libc.a` (248 modules), `libreadline.a`, `libtermcap.a`, and all 71 userland utilities (`/bin/sh`, `/bin/fsh`, `vile`, `fleamacs`, `less`, and the V7/`util` command suite) are implemented and verified—so Calypsi's native IEEE-754 floating point and 64-bit `long long` are directly usable in NEO userland C programs right now.
 
 ---
 
@@ -313,7 +313,7 @@ The honest grouping:
 - **Portable C89/C99 plus POSIX.1-1990** builds with a matching crt0 and libc. This is the sweet spot for Calypsi-generated code.
 - **Event loops using `select`** — track the upstream work; until it lands, poll with `O_NDELAY`.
 - **`/proc` parsers** — rewrite against `ps`/`free`/`uptime` or `/dev/proc` ioctls.
-- **Threaded designs** — refactor into forked processes plus pipes. With 2 MB RAM (16 banks configured today, expandable to ~29–31) this is idiomatic, not a compromise.
+- **Threaded designs** — refactor into forked processes plus pipes. With 2 MB RAM (`MAX_MAPS = 31`, 1,984 KiB user RAM) this is idiomatic, not a compromise.
 - **`mmap`-heavy designs** — `open`/`read` into buffers.
 - **Socket code** — works, but throughput is bounded by user-space uIP and there are no zero-copy paths.
 
@@ -326,7 +326,7 @@ Ranked by value **to the NEO specifically**, not by generality.
 | 1 | Soft-float primitives in upstream `fcc` libc from the in-house IEEE library | Turns upstream `fcc` "no FP" into "FP" (Calypsi userland already has FP locally); reuses tested work | medium | upstream |
 | 2 | Finish `select`/`poll` | Unblocks `netd`, `cu`, `httpd`, editors, a live second session once a link exists | medium | upstream |
 | 3 | `ptrace` plus CPLD single-step integration | Hardware NMI-per-instruction stepping under a Unix debugger — unique to NEO | large | local + upstream |
-| 4 | Multi-bank (>56 KB) user executables (or upstream Split-I/D) | Extends NEO's 24-bit relocation loader across multiple 64 K banks so Fortran, MicroPython, Go VM and big editors run natively | large | local + upstream |
+| 4 | Multi-bank (>56 KB) user executables *(implemented locally on NEO)* | Kernel/loader/relocator/`fork()`/far-syscall support for up to 16 logical 64 K banks per process is live; unblocks MicroPython, Go VM, Fortran, and `cpm` | done locally | local (+ upstream Split-I/D optional) |
 | 5 | Shared text segments (V7-style) | Many resident copies of `sh`/`ls` currently allocate separate banks | medium | upstream |
 | 6 | Symbolic links | Cheap quality-of-life; long-standing TODO | small | upstream |
 | 7 | 64-bit `long long` / `time_t` in upstream `fcc` | Removes the cc65 type limitation upstream (Calypsi userland already supports `long long`) | medium | upstream |
@@ -348,7 +348,8 @@ Ranked by value **to the NEO specifically**, not by generality.
 
 ## 14. Honest limits
 
-- No `ptrace`, most of `ulimit`, no symbolic links, single-bank (`<= 56 KiB` code+data+heap) user executables today
+- No `ptrace`, most of `ulimit`, no symbolic links
+- Multi-bank executables are capped at 16 logical banks per binary (31 physical banks system-wide), `sbrk()` heap grows only within logical bank 0 (`$1000..$EFFF`), `fork()` caches up to 1,344 static relocations and does not scan dynamically written far pointers inside extra RAM banks (`lb > 0`)
 - `select`/`poll` still in progress; filesystems larger than 32 MB unsupported
 - Split-I/D user programs (64 K code + 64 K data) and shared text segments not implemented
 - No `awk`, no `bc` in the tree
@@ -361,7 +362,7 @@ Ranked by value **to the NEO specifically**, not by generality.
 
 ### Building and cold-booting from Flash Bank `$27`
 
-    make fuzix                                  # kernel + Fuzix_ROM.raw + libc + 59 apps + build/fuzix_sd.img
+    make fuzix                                  # kernel + Fuzix_ROM.raw + libc + 71 apps + build/fuzix_sd.img
     make flash-image                            # 512 KiB SST39VF040 image -> build/rom/aim65_neo_flash_512k.bin
     ./run_sim.sh --sd-image build/fuzix_sd.img  # cold-boot hda1 from $FFFC via Bank $27 (hold ESC to stay in Monitor)
     make dual-sd && ./run_sim.sh --sd-image build/dual_sd.img  # dual-boot: Monitor/SD-DOS default, run SD> FUZIX for hda2
