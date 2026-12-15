@@ -2,11 +2,11 @@
 
 # AIM-65 NEO
 
-**AIM-65 NEO** is a modern reimagining of the classic Rockwell AIM-65 single-board computer, built specifically for **educators, students, and curious builders** who want to understand how a computer works from high-level languages all the way down to bus signals, timers, and memory banks.
+**AIM-65 NEO** is a modern reimagining of the classic Rockwell AIM-65 single-board computer, built specifically for **educators, students, and curious builders** who want to understand how a computer works from high-level languages and a multi-process Unix OS all the way down to bus signals, timers, and memory banks.
 
-Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO bridges vintage computer architecture with modern conveniences: FAT16 SD-card storage, USB serial console and standalone LCD/keyboard I/O, hardware RTC, co-processor support, and clock control from **8 MHz down to 1 Hz or single-step** execution.
+Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO bridges vintage computer architecture with modern conveniences: FAT16 SD-card storage and **dual-boot SD-DOS + FUZIX 0.5 Unix**, USB serial console and standalone LCD/keyboard I/O, hardware RTC, co-processor support, and clock control from **8 MHz down to 1 Hz or single-step** execution.
 
-> **Project website & full documentation:** https://aim65.caliviaconsult.com/
+> **Project website & full documentation:** [https://aim65.caliviaconsult.com/](https://aim65.caliviaconsult.com/)
 
 ---
 
@@ -15,8 +15,8 @@ Powered by the WDC **65C816** (16-bit 6502-compatible) microprocessor, the NEO b
 Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes every layer inspectable, tangible, and hackable:
 
 * **Slow Clock & Single-Step Inspection:** Slow the clock down to 1 Hz or single-step instructions to watch buses, registers, and peripherals in action.
-* **End-to-End Stack Visibility:** Trace a program from high-level source code (**Go**, **C**, **Fortran**, **Pascal**, **BASIC**, **Forth**, or **PL/65**) down to 65C816 machine instructions, Flash ROMs, SRAM banks, and FAT16 clusters.
-* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 476-test Python system simulator and 3-way differential Go test harness on macOS.
+* **End-to-End Stack Visibility:** Trace a program from high-level source code (**Python**, **Go**, **C**, **Fortran**, **Pascal**, **BASIC**, **Forth**, or **PL/65**) or a live **FUZIX 0.5** Unix shell down to 65C816 machine instructions, Flash ROM banks, SRAM banks, and SD-card sectors.
+* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 520+-test Python hardware-accurate system simulator (including dual-boot SD-DOS/FUZIX and the 3-way differential Go test harness) on macOS or Linux.
 
 ---
 
@@ -25,37 +25,44 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 | Subsystem | Specification & Capabilities |
 | :--- | :--- |
 | **CPU** | WDC **65C816** (6502-compatible 8/16-bit core with 24-bit addressing), running up to **8 MHz** and down to **1 Hz** / single-step |
-| **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including a **16 KB Shared Math ROM** (`$250000–$253FFF`) |
-| **VIA 65C22 and UART** | Allocated in (`$00A000–$00AFFF`), I2C Master, USB, RTC Clock |
-| **Co-Processors** | **Teensy 4.1 NE** and **Adafruit RP2040** co-processor modules |
-| **Storage** | FAT16 **SD-card** storage with subdirectories, paths, and `.PGZ` / `.GOZ` program loading |
-| **I/O & Console** | Single USB serial UART console plus standalone LCD & keyboard support, 65C22 VIA timers/I/O |
+| **Memory** | **2 MB SRAM** (`$000000–$1FFFFF`) and **512 KB Flash** (`$200000–$27FFFF`), including the **16 KB Shared Math ROM** (`$250000–$253FFF`) and packed **64 KB FUZIX 0.5 Kernel ROM** (`$270000–$27FFFF`) |
+| **VIA 65C22 and UART** | Allocated in `$00A000–$00AFFF`, dual-channel XR16M752 DUART, I²C master, USB serial bridge, DS3231M RTC, and 100 Hz timer interrupts |
+| **Co-Processors** | **Teensy 4.1** hardware FPU co-processor, bus logger & Flash programmer (with simulator support) and **Adafruit RP2040** CPLD JTAG programmer & display driver (with dedicated test coverage) |
+| **Storage & Dual-Boot** | Hardware SPI FIFO **SD-card** controller supporting FAT16 SD-DOS (`.PGZ` / `.GOZ` loading), FUZIX 0.5 root partitions, or **single-card dual-boot** (Part 1 FAT16 + Part 2 FUZIX `hda2`) |
+| **I/O & Console** | Single USB serial UART console (with built-in `neo.py` file transfer) plus standalone LCD & USB keyboard support, 65C22 VIA timers/I/O |
 | **Glue Logic** | **Altera MAX II EPM570** CPLD (synthesized in one command via Docker Quartus — no local Quartus install required) |
 
 ---
 
-## The Software Stack: Monitor to Modern & Legacy Languages
+## The Software Stack: Monitor to Modern Languages & Unix
 
-AIM-65 NEO layers a clean, inspectable software stack from low-level system control up to modern runtimes:
+AIM-65 NEO layers a clean, inspectable software stack from low-level system control up to modern runtimes and a preemptive Unix operating system:
 
-1. **Monitor & Screen Editor:** Native 65C816 Monitor (preserving classic AIM-65 workflows plus single-step and slow-clock debugging), mnemonic entry, disassembler, breakpoints, register and memory view/change, and a new full-screen nano-style text editor.
-2. **SD-DOS & `.PGZ` Utilities:** FAT16 filesystem, directory navigation with wildcards, `.PGZ` loader, and Unix-style tools (`MORE`, `HEAD`, `TAIL`, `WC`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FLASHRAW`).
+1. **Monitor & Screen Editor:** Native 65C816 Monitor (preserving classic AIM-65 workflows plus single-step and slow-clock debugging), 65C816 mnemonic entry and disassembler, breakpoints, register/memory inspection, and a built-in nano-style full-screen text editor.
+2. **SD-DOS & `.PGZ` Utilities:** FAT16 filesystem with TAB completion, wildcards, `.PGZ` loader, USB UART file transfers (`tools/neo.py`), on-demand `FUZIX` launcher, and Unix-style tools (`MORE`, `HEAD`, `TAIL`, `WC`, `GREP`, `SED`, `FIND`, `CUT`, `DIFF`, `PATCH`, `FLASHRAW`).
 3. **Legacy AIM-65 Languages (Byte-Exact ROM Parity):** Original **BASIC**, **Assembler**, **Forth + Math Pack**, **PL/65**, and **Pascal**, disassembled and re-linked with byte-exact SHA-256 parity verification.
-4. **Fortran (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Shared Math library.
+4. **Fortran 77 (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Bank `$25` Shared Math ROM.
 5. **C (`Calypsi 65816`):** C-Runtime with `libaim65neo.a`, standard `libc` stubs and headers, SD-DOS/RTC/VIA/Math ROM headers and file system operations, and `.PGZ` / `.HEX` executables.
-6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler.
-7. **Python (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime with full NEO HW support.
-We found a few Calypsi C-Compiler bugs in the process, which we filed.
+6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS/Linux paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler and full NEO hardware support.
+7. **Python 3 (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime with full `machine` and `neo` hardware integration (we also uncovered and reported several Calypsi C-compiler bugs along the way).
+8. **FUZIX 0.5 Unix OS & Dual-Boot:** Full multi-process Unix-like OS stored in Flash Bank `$27` (`Fuzix_ROM.raw`, validated by `FZ81` magic + CRC16-CCITT and unpacked via `MVN`), featuring 100 Hz VIA Timer 1 preemption, 16 banked user slots, a 24-bit large-model Calypsi `libc.a`, V7 Bourne shell (`sh`) plus interactive `fsh` (`libreadline`), and 59 native userland utilities. Supports dedicated FUZIX cards (`build/fuzix_sd.img`) or **single-card dual-boot** (`build/dual_sd.img`) with active-partition auto-boot (`$80`), on-demand `SD> FUZIX`, and an `ESC` rescue hatch back to the Monitor.
+
 ---
 
 ## Quick Start
 
-    make setup-deps     # install Python test deps + audit required tools
-    make                # full clean build: ROMs, C runtime, utilities, Fortran, Go VM, SD image
-    ./run_sim.sh -q     # boot AIM-65 NEO in the system simulator
-    make test           # fast test suite (make test-full runs all 476 tests)
+```bash
+make setup-deps     # install Python test deps + audit required tools
+make && make fuzix  # build ROMs, C runtime, utilities, Fortran, Go VM, MicroPython, and FUZIX 0.5
+make flash-image    # assemble unified 512 KB SST39VF040 Flash image (Banks $20-$25 + $27)
+make dual-sd        # create dual-boot SD image (Part 1 FAT16 SD-DOS + Part 2 FUZIX hda2)
 
-Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus the Go toolchain for `make go-vm`). Full build, test, and language guides are available on the [project website](https://aim65.caliviaconsult.com/).
+./run_sim.sh -q                                # boot Monitor / SD-DOS in the simulator
+./run_sim.sh --sd-image build/dual_sd.img -q   # boot dual-boot SD-DOS + FUZIX in the simulator
+make test                                      # fast test suite (make test-full runs all 520+ tests)
+```
+
+Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus the Go toolchain for `make go-vm`). Full build, dual-boot SD-card setup, test, and language guides are available in the [User Guide](AIM_65_NEO_user_guide.md) and on the [project website](https://aim65.caliviaconsult.com/).
 
 ---
 
@@ -64,19 +71,20 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 | Path | Contents |
 | :--- | :--- |
 | `src/` | Monitor, SD-DOS, editor, `.PGZ` utilities & Fortran compiler sources |
+| `fuzix/` | FUZIX 0.5 kernel port (`platform-neo`, `cpu-65c816-calypsi`), Bank `$27` ROM packer, `libc.a`, and 59-utility userland |
 | `go_neo/` | `gozc` bytecode compiler, host VM, 65C816 VM (`GO.PGZ`), benchmarks & tests |
-| `python/` | `python` MicroPython source, build, and test files |
-| `languages/` | Original AIM-65 ROM images, disassembler & parity tools |
+| `Python/` | MicroPython source, NEO `machine`/`neo` modules, labs, and test files |
+| `languages/` | Original AIM-65 ROM images, disassembler & byte-exact parity tools |
 | `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
-| `aim65_neo_sim/` | Python 65C816 system simulator |
-| `tests/` | `pytest` regression & differential test suite (476 tests) |
+| `aim65_neo_sim/` | Hardware-accurate Python 65C816 system simulator |
+| `tests/` | `pytest` regression, differential & FUZIX hardening test suite (520+ tests) |
 | `hdl/cpld/` | Verilog & constraints for the Altera MAX II CPLD |
-| `tools/` | Build scripts (OS SD-card image builder, CPLD build helpers) |
+| `tools/` | Build & host utilities (OS/dual-boot SD builders, 512 KB Flash packer, `neo.py` UART file transfer, CPLD helpers) |
 | `linker/`, `include/` | System linker scripts & shared headers |
 | `web/` | Project website and technical documentation |
 
 ## Links
 
-* **Project website:** https://aim65.caliviaconsult.com/index.html
-* **Calypsi 65816 toolchain:** https://www.calypsi.cc/
-* **Original AIM-65 archive:** http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/
+* **Project website:** [https://aim65.caliviaconsult.com/index.html](https://aim65.caliviaconsult.com/index.html)
+* **Calypsi 65816 toolchain:** [https://www.calypsi.cc/](https://www.calypsi.cc/)
+* **Original AIM-65 archive:** [http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/](http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/)

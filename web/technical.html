@@ -293,7 +293,7 @@ footer{border-top:1px solid var(--border);background:var(--alt);padding:32px 0}
           <span class="chip">WDC 65C816 CPU</span><span class="chip">CPLD</span>
           <span class="chip">DUART</span><span class="chip">2 MB SRAM</span>
           <span class="chip">512 KB Flash</span><span class="chip">8/4 MHz → 1 Hz</span>
-          <span class="chip">SD-DOS, FAT16</span><span class="chip">16 KB Math ROM</span><span class="chip">400+ Tests</span>
+          <span class="chip">SD-DOS, FAT16</span><span class="chip">Dual-Boot SD-DOS + FUZIX</span><span class="chip">16 KB Math ROM</span><span class="chip">500+ Tests</span>
         </div>
         <div class="cta-row">
           <a class="btn btn-p" href="docs.html">Open the docs</a>
@@ -320,7 +320,7 @@ FORT     PGZ    18224
       <div class="stat"><b>8/4 MHz</b><span>Max clock</span></div>
       <div class="stat"><b>2 MB</b><span>SRAM</span></div>
       <div class="stat"><b>512 KB</b><span>Flash ROM</span></div>
-      <div class="stat"><b>400+</b><span>Regression tests</span></div>
+      <div class="stat"><b>500+</b><span>Regression tests</span></div>
       <div class="stat"><b>12</b><span>Linux utilities</span></div>
       <div class="stat"><b>5</b><span>Vintage languages</span></div>
     </div>
@@ -347,6 +347,7 @@ FORT     PGZ    18224
         <div class="f rv" style="--c:#1a7f37"><h3>Go Compiler / VM</h3><p>Running concurrent Go programs on NEO with an Assembler optimized VM bytecode interpreter.</p></div>
         <div class="f rv" style="--c:#bc4c00"><h3>Python3 for NEO</h3><p>Original <a href="https://micropython.org/" target="_blank" rel="noopener noreferrer">MicroPython</a> compiled for the NEO with HW integration, runs native Python3 programs.</p></div>
         <div class="f rv" style="--c:#cf222e"><h3>File Transfer</h3><p>Transfer files to and from the NEO's SD Card to your host computer.</p></div>
+        <div class="f rv" style="--c:#116329"><h3>Dual-Boot (SD-DOS &amp; FUZIX 0.5)</h3><p>Single MBR SD card pairing FAT16 SD-DOS (Part&nbsp;1) with <a href="fuzix.html" style="color:var(--accent);font-weight:600;text-decoration:none">FUZIX&nbsp;0.5 Unix</a> (Part&nbsp;2, <code>hda2</code>) — auto-boot via active flag (<code>$80</code>), launch on demand with <code>SD&gt;&nbsp;FUZIX</code>, or hold <code>ESC</code> at reset for the Monitor.</p></div>
       </div>
     </div>
   </section>
@@ -364,7 +365,8 @@ FORT     PGZ    18224
           <div class="sram"><b>SRAM · 2 MB</b><span>$000000 – $1FFFFF</span></div>
           <p style="margin-top:18px">Flash occupies eight 64 KB banks from <code>$200000</code> to <code>$27FFFF</code>.
              Bank&nbsp;$20 carries the resident system: Monitor, SD-DOS, the Editor, the Monitor API, the Disassembler.</p>
-          <p>Banks $21–$24 hold the original language ROMs; Bank&nbsp;$25 holds the 16 KB Shared Math ROM (<code>Math_ROM.raw</code>); Bank&nbsp;$26 remains erased (<code>0xFF</code>) for user <code>FLASHRAW</code> writes; and Bank&nbsp;$27 holds the packed 64 KB <a href="fuzix.html" style="color:var(--accent);font-weight:600;text-decoration:none">FUZIX 0.5 Kernel ROM</a> (<code>Fuzix_ROM.raw</code>), unpacked to Bank&nbsp;0 SRAM via <code>MVN</code> on cold boot when a FUZIX SD card is inserted.</p>
+          <p>Banks $21–$24 hold the original language ROMs; Bank&nbsp;$25 holds the 16 KB Shared Math ROM (<code>Math_ROM.raw</code>); Bank&nbsp;$26 remains erased (<code>0xFF</code>) for user <code>FLASHRAW</code> writes; and Bank&nbsp;$27 holds the packed 64 KB <a href="fuzix.html" style="color:var(--accent);font-weight:600;text-decoration:none">FUZIX 0.5 Kernel ROM</a> (<code>Fuzix_ROM.raw</code>), verified by <code>FZ81</code>/CRC16 and unpacked to Bank&nbsp;0 SRAM via <code>MVN</code>.</p>
+          <p>A single <strong>dual-boot SD card</strong> (<code>make dual-sd</code>) combines Partition&nbsp;1 (FAT16 SD-DOS, <code>$06</code>) with Partition&nbsp;2 (FUZIX&nbsp;0.5, <code>$7F</code> / <code>hda2</code>). Depending on the MBR active flag (<code>$80</code>), the board boots either into the Monitor/SD-DOS (with on-demand <code>SD&gt;&nbsp;FUZIX</code>) or straight into FUZIX&nbsp;0.5 (with an <code>ESC</code> rescue hatch back to the Monitor).</p>
           <p>In the simulator each image is loaded on start. For the actual HW the FLASH is either programmed in a FLASH
           programmer, or in-system via the Teensy co-processor, or via the FLASHRAW.PGZ utility by the CPU.</p>
           <div class="mm-legend">
@@ -438,6 +440,7 @@ FORT     PGZ    18224
         <div class="step rv"><b>go-vm</b><span>Build the Go compiler and VM bytecode interpreter for NEO.</span></div>
         <div class="step rv"><b>os-sd</b><span>Generate the bootable <code>build/os_sd.img</code> (aggregates ROMs, commands, Fortran, Go, and Python).</span></div>
         <div class="step rv"><b>fuzix</b><span>Clone/patch upstream FUZIX 0.5, build kernel, Bank&nbsp;$27 <code>Fuzix_ROM.raw</code>, <code>libc.a</code>, 59 binaries, and <code>build/fuzix_sd.img</code>.</span></div>
+        <div class="step rv"><b>dual-sd</b><span>Assemble dual-boot <code>build/dual_sd.img</code> combining FAT16 SD-DOS (Part&nbsp;1) and FUZIX&nbsp;0.5 (Part&nbsp;2, <code>hda2</code>); set <code>DUAL_ACTIVE=fuzix</code> to auto-boot Unix.</span></div>
         <div class="step rv"><b>flash-image</b><span>Assemble Banks&nbsp;$20–$25 and&nbsp;$27 into the unified 512&nbsp;KB SST39VF040 image (<code>aim65_neo_flash_512k.bin</code>).</span></div>
         <div class="step rv"><b>cpld</b><span>Synthesize and verify the Altera MAX II CPLD design via Docker Quartus.</span></div>
         <div class="step rv"><b>test</b><span>Run the fast or full <code>pytest</code> regression suite (use <code>test-full</code> to include slow tests).</span></div>
@@ -454,7 +457,7 @@ FORT     PGZ    18224
         <p>Rendered directly from the repository — Markdown docs and reference PDFs. <a href="docs.html">Browse all documentation →</a></p>
       </div>
       <div class="d-grid">
-        <a class="d rv" href="docs.html?file=./docs/README.md"><h3>Build &amp; Test Guide</h3><p>Prerequisites, build targets, ROM parity verification and the 400+-test regression suite.</p><em>Open →</em></a>
+        <a class="d rv" href="docs.html?file=./docs/README.md"><h3>Build &amp; Test Guide</h3><p>Prerequisites, build targets, ROM parity verification and the 500+-test regression suite.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/aim_65_neo_user_guide.md"><h3>User Guide &amp; Monitor</h3><p>Hardware overview, simulator &amp; USB terminal setup, and the complete Monitor command reference.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/aim_65_neo_monitor_api_guide.md"><h3>Monitor API Guide</h3><p>Fixed <code>$00FF00</code> vector table, Bank&nbsp;$00 subroutines, interrupt hooks, and I/O map.</p><em>Open →</em></a>
         <a class="d rv" href="docs.html?file=./docs/SD-DOS%20User%20and%20API%20Guide.md"><h3>SD-DOS User &amp; API</h3><p>FAT16 shell, TAB completion, <code>/BIN</code> utilities, <code>.PGZ</code> loader, and <code>SD_API_*</code> specs.</p><em>Open →</em></a>
@@ -596,8 +599,9 @@ FORT     PGZ    18224
 <span class="c"># Full build: ROMs, C runtime, utilities, Fortran, SD image, CPLD</span>
 <span class="k">make &amp;&amp; make cpld</span>
 
-<span class="c"># Boot the system in the Python simulator</span>
+<span class="c"># Boot SD-DOS or a dual-boot SD-DOS + FUZIX card in the simulator</span>
 <span class="k">./run_sim.sh -q</span>
+<span class="k">make dual-sd &amp;&amp; ./run_sim.sh --sd-image build/dual_sd.img -q</span>
 
 <span class="c"># Fast test suite (make test-full)</span>
 <span class="k">make test / make test-full</span></pre>
@@ -620,7 +624,7 @@ FORT     PGZ    18224
         </div>
         <div class="shout-acts">
           <a class="btn btn-p" href="https://www.calypsi.cc/" target="_blank" rel="noopener noreferrer">Visit calypsi.cc ↗</a>
-          <a class="btn btn-s" href="https://[github.com/hth313/Calypsi-tool-chains](https://github.com/hth313/Calypsi-tool-chains)" target="_blank" rel="noopener noreferrer">Releases on GitHub ↗</a>
+          <a class="btn btn-s" href="[https://github.com/hth313/Calypsi-tool-chains](https://github.com/hth313/Calypsi-tool-chains)" target="_blank" rel="noopener noreferrer">Releases on GitHub ↗</a>
         </div>
       </aside>
     </div>

@@ -1,6 +1,6 @@
 # AIM-65 NEO User Guide
 
-Welcome to the **AIM-65 NEO**, an open-source 65C816 educational single-board computer inspired by the 1978 Rockwell AIM-65. This guide covers the hardware architecture, running the desktop simulator, connecting to physical hardware over USB, and using the interactive Monitor kernel.
+Welcome to the **AIM-65 NEO**, an open-source 65C816 educational single-board computer inspired by the 1978 Rockwell AIM-65. This guide covers the hardware architecture, creating initial SD cards (single-OS and dual-boot), running the desktop simulator, connecting to and dual-booting physical hardware over USB, using the interactive Monitor kernel, and transferring files over USB UART.
 
 ---
 
@@ -19,7 +19,7 @@ The AIM-65 NEO pairs classic, transparent 6502/65C816 architecture with modern m
 * **Teensy 4.1 Hardware FPU:** High-speed (600 MHz) ARM-based co-processor (`$00:A840–$00:A87F`) acting as a hardware FPU co-processor (modeled in the simulator alongside bus/FPU tests), bus logger/master, and Flash programmer.
 * **Adafruit RP2040:** Dual-core co-processor serving as an on-board CPLD JTAG programmer and display driver (via I2C/SPI), with corresponding hardware/simulator test coverage.
 * **Real-Time Clock (DS3231M RTC):** Battery-backed hardware RTC accessible from the Monitor (`T` / `0`), SD-DOS, and standard C `time()` APIs.
-* **Expansion Connectors:** 80-pin expansion, SPI Display, PMOD Connector, CPLD Programming connector, VIA port connector, Reset button, clock selector switch, connector for CH9350 USB for e.g. keyboard
+* **Expansion Connectors:** 80-pin expansion, SPI Display, PMOD Connector, CPLD Programming connector, VIA port connector, Reset button, clock selector switch, connector for CH9350 USB for e.g. keyboard.
 
 ### 1.1 Cold-Boot Sequence & Boot Options
 
@@ -34,34 +34,160 @@ At power-on or hardware reset (`$FFFC` -> `RESET_BOOT`), the AIM-65 NEO copies B
 | **Dual-boot SD card, FAT16 active** (`make dual-sd`) | MBR has FAT16 (`$06`) + FUZIX (`$7F`/`$7E`), FUZIX not marked `$80` | Enters the **AIM-65 Monitor** (`<`); launch FUZIX on demand anytime from `SD>` with **`FUZIX`** (or `FUZIX 2`) |
 | **FUZIX-only card** (`build/fuzix_sd.img`) or **Dual-boot card, FUZIX active** (`DUAL_ACTIVE=fuzix`) | Bank `$27` `"FZ81"` + CRC16-CCITT valid + FUZIX `$7F`/`$7E` partition (marked `$80` on dual cards) | Writes `"FZBT"` + `"hda<1..4>"` mailbox at `$00:04F0`, disables VIA IRQs, clears `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank `$00` SRAM, and boots **FUZIX 0.5** directly to `/init` -> `-sh` (`# ` prompt, no `bootdev:` pause) |
 
-> **Dual-boot & macOS note:** `make dual-sd` creates a single card (`build/dual_sd.img`) with **Partition 1 = FAT16 SD-DOS (`$06`)** and **Partition 2 = FUZIX 0.5 (`$7F`, `/dev/hda2`)**. macOS Finder mounts Partition 1 natively and silently ignores Partition 2. Reformatting FAT16 via **`SD> INIT`** or Monitor **`8`** reformats only Partition 1 (capped below Partition 2) and preserves Partitions 2–4 intact. `make flash-image` assembles Banks `$20`–`$25` and `$27` into a single 512 KB SST39VF040 image (`build/rom/aim65_neo_flash_512k.bin`), leaving Bank `$26` erased (`0xFF`) for user/`FLASHRAW` writes.
+---
+
+## 2. Creating Initial SD Cards & Dual-Boot Media
+
+Both the **Python simulator** and **physical AIM-65 NEO hardware** use the exact same raw sector-for-sector SD card images. Before booting FUZIX on real hardware, ensure the onboard 512 KB `SST39VF040` Flash also contains Bank `$27` (`Fuzix_ROM.raw`).
+
+### 2.1 Choose & Build Your SD-Card Image
+
+From the repository root, build the image that matches your workflow:
+
+| Target Command | Output Image | Size & Partition Layout | Boot Behavior |
+|---|---|---|---|
+| `make os-sd` | `build/os_sd.img` | 32 MB — Partition 1: FAT16 (`$06`) with `/BIN/*.PGZ`, Fortran, Go, MicroPython, `/MONITOR.S` | Boots Monitor (`<`) / SD-DOS (`>`) |
+| `make fuzix` | `build/fuzix_sd.img` | 3 MB — Partition 1: FUZIX 0.5 (`$7F`, `/dev/hda1`, 59 utilities) | Auto-boots FUZIX 0.5 directly (`# `) |
+| `make dual-sd` | `build/dual_sd.img` | 34 MB — Part 1 (`$06`, active `$80`): FAT16 SD-DOS (LBA `2048–65535`); Part 2 (`$7F`): FUZIX 0.5 (`/dev/hda2`, LBA `65536–69631`) | Boots Monitor (`<`); run `SD> FUZIX` on demand |
+| `make dual-sd DUAL_ACTIVE=fuzix` | `build/dual_sd.img` | Same dual-boot layout, with Partition 2 (`$7F`) marked active (`$80`) | Auto-boots FUZIX 0.5 on `hda2`; hold `ESC` at reset for Monitor/SD-DOS |
+
+To build everything needed for both **Flash** and a **dual-boot SD card** in one step:
+
+```bash
+# 1. Build ROMs, C runtime, utilities, Fortran, Go, Python, and FUZIX (Bank $27 + userland)
+make && make fuzix
+
+# 2. Assemble the unified 512 KB Flash image (Banks $20-$25 + Bank $27; Bank $26 erased 0xFF)
+make flash-image    # -> build/rom/aim65_neo_flash_512k.bin
+
+# 3. Create the dual-boot SD card image:
+make dual-sd                        # Default: boots Monitor/SD-DOS (launch FUZIX via `SD> FUZIX`)
+# OR:
+make dual-sd DUAL_ACTIVE=fuzix      # Default: auto-boots FUZIX 0.5 on /dev/hda2
+```
+
+You can also toggle which partition is marked active (`$80`) on an already-built `os_sd.img` + `fuzix_sd.img` pair without rebuilding the userland:
+
+```bash
+python3 tools/build_dual_sd.py --active fat     # Boot Monitor / SD-DOS by default
+python3 tools/build_dual_sd.py --active fuzix   # Auto-boot FUZIX 0.5 by default
+```
+
+### 2.2 Writing an Image to a Physical microSD Card (Real Hardware)
+
+Any standard **SDHC microSD card** (2 GB–32 GB) works. Because the image includes the MBR partition table, write it to the **whole raw disk device** (not a partition like `disk2s1` or `sdb1`).
+
+> **Warning:** Double-check the target disk identifier before running `dd`. Writing to the wrong device will erase that drive.
+
+#### macOS
+
+```bash
+# 1. Insert your microSD card and identify its disk number (e.g., /dev/disk4)
+diskutil list
+
+# 2. Unmount any auto-mounted volumes on that card (keep the disk attached)
+diskutil unmountDisk /dev/diskN
+
+# 3. Write the image using the raw /dev/rdiskN node for high speed
+sudo dd if=build/dual_sd.img of=/dev/rdiskN bs=1m status=progress
+sync
+
+# 4. Eject safely before removing the card
+diskutil eject /dev/diskN
+```
+
+#### Linux
+
+```bash
+# 1. Identify the microSD device (e.g., /dev/sdb or /dev/mmcblk0)
+lsblk
+
+# 2. Unmount any auto-mounted partitions
+sudo umount /dev/sdX* 2>/dev/null || true
+
+# 3. Write the image and flush all buffers
+sudo dd if=build/dual_sd.img of=/dev/sdX bs=1M conv=fsync status=progress
+sync
+```
+
+### 2.3 Programming the 512 KB Flash for Dual-Boot Hardware
+
+Real hardware requires the Bank `$20` Monitor/SD-DOS (with dual-boot MBR detection and `SD> FUZIX`) and Bank `$27` (`Fuzix_ROM.raw`) to be present in the `SST39VF040` Flash:
+
+* **External Flash programmer (e.g., XGecu T48 / TL866):** Flash `build/rom/aim65_neo_flash_512k.bin` directly to the `SST39VF040`.
+* **In-system via Teensy 4.1 co-processor or `FLASHRAW.PGZ`:** Program updated `Bank $20` (`AIM65_NEO_ROM.raw`) and `Bank $27` (`Fuzix_ROM.raw`) images in-system without removing the Flash chip.
+
+### 2.4 Dual-Boot Card Maintenance & macOS Compatibility
+
+* **macOS Finder / Linux Desktop:** Inserting a dual-boot microSD card into your host mounts **Partition 1 (FAT16 SD-DOS)** natively so you can drag-and-drop `.PGZ`, `.FOR`, `.GOZ`, or `.PY` files while **Partition 2 (FUZIX `$7F`)** remains safely untouched.
+* **Safe On-Target Reformatting:** Running **`SD> INIT`** or Monitor **`8`** reformats **only Partition 1** (capped below Partition 2's starting LBA) and preserves MBR Partitions 2–4 intact.
 
 ---
 
-## 2. Running the Simulator (Terminal)
+## 3. Running the Simulator (SD-DOS, FUZIX & Dual-Boot)
 
-You can run the full AIM-65 NEO Monitor, SD-DOS, Language ROMs, Shared Math ROM, and native compilers on macOS or Linux without physical hardware using the included simulator launcher.
+You can run the full AIM-65 NEO Monitor, SD-DOS, Language ROMs, Shared Math ROM, native compilers, and dual-boot FUZIX 0.5 on macOS or Linux without physical hardware using `run_sim.sh`.
 
 ### Prerequisites
 * **Python 3.7+**
-* **Calypsi 65816 toolchain** (`as65816`, `ln65816`, `cc65816`, `nlib`) in `PATH` (if building ROMs from source)
+* **Calypsi 65816 toolchain** (`as65816`, `ln65816`, `cc65816`, `nlib`) in `PATH` (if building ROMs or SD images from source)
 
-### Launching the Simulator
+### 3.1 Launching Standard SD-DOS Mode
+
 From the repository root, run:
 
 ```bash
 ./run_sim.sh -q
 ```
 
-* If `build/rom/*.raw` or `build/os_sd.img` are missing, `run_sim.sh` automatically runs `make` to build all ROMs and the OS SD card image before booting.
-* The script boots `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img` by default, and loads the full Flash memory map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000` and `Fuzix_ROM.raw` at `$270000`).
-* With the default FAT16 image (`build/os_sd.img`), you will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`).
-* To cold-boot **FUZIX 0.5** directly from Flash Bank `$27` into the Unix `# ` shell prompt, pass the FUZIX SD image:
+* If `build/rom/*.raw` or `build/os_sd.img` are missing, `run_sim.sh` automatically runs `make` before booting.
+* The script launches `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img` by default, and loads the complete Flash map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000` and `Fuzix_ROM.raw` at `$270000`).
+* You will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`). Type `>` to enter `SD>`.
 
-    ./run_sim.sh --sd-image build/fuzix_sd.img -q   # FUZIX-only card (hda1)
-    ./run_sim.sh --sd-image build/dual_sd.img -q    # Dual-boot card (FAT16 + FUZIX hda2)
+### 3.2 Running the Simulator with Dual-Boot (`build/dual_sd.img`)
 
-Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). The simulator is also used to run the full 511-test regression suite.
+#### Mode A — Boot into Monitor/SD-DOS, Launch FUZIX on Demand (Default)
+
+Build the dual-boot image with FAT16 active and pass it via `--sd-image`:
+
+```bash
+make dual-sd
+./run_sim.sh --sd-image build/dual_sd.img -q
+```
+
+The simulator boots to the Monitor `<` prompt. Enter SD-DOS and launch FUZIX whenever you want:
+
+```text
+ROCKWELL AIM 65
+< >
+SD> LS
+SD> FUZIX
+```
+
+SD-DOS validates the `"FZ81"` magic and CRC16-CCITT checksum in Bank `$27`, writes `"FZBT"` + `"hda2"` into the `$00:04F0` boot mailbox, unpacks the FUZIX kernel into Bank `$00` SRAM via `MVN`, and boots straight into the FUZIX `# ` shell on `/dev/hda2` (no `bootdev:` prompt). You can also specify a partition explicitly with `SD> FUZIX 2`.
+
+#### Mode B — Auto-Boot Directly into FUZIX 0.5 on Cold Reset
+
+Build the dual-boot image with Partition 2 marked active (`$80`), then boot the simulator:
+
+```bash
+make dual-sd DUAL_ACTIVE=fuzix
+./run_sim.sh --sd-image build/dual_sd.img -q
+```
+
+* At power-on, the simulator automatically detects the active `$7F` partition and boots directly into FUZIX 0.5 (`# ` prompt) with `/dev/hda2` mounted as root.
+* To enter the Monitor/SD-DOS instead (using the rescue escape hatch), press a key such as **`ESC`** during cold boot—or rebuild with `python3 tools/build_dual_sd.py --active fat`.
+
+#### Mode C — FUZIX-Only SD Image (`hda1`)
+
+```bash
+make fuzix
+./run_sim.sh --sd-image build/fuzix_sd.img -q
+```
+
+> **Simulator persistence note:** Reads and writes inside the simulator update the mounted `.img` file directly on disk. Always run `sync` inside FUZIX before exiting the simulator (or copy `build/dual_sd.img` to a scratch file if you want a disposable session).
+
+Pass extra simulator flags directly to `run_sim.sh` (e.g., `--debug`, `--trace`). The simulator is also used to execute the full regression test suite:
 
 ```bash
 ./run_sim.sh --help
@@ -69,7 +195,7 @@ Pass extra simulator flags directly to the script (e.g., `--debug`, `--trace`). 
 
 ---
 
-## 3. Connecting to Hardware over USB (Terminal)
+## 4. Connecting to Hardware & Dual-Booting over USB (Terminal)
 
 Connect the AIM-65 NEO to your workstation via USB and open a serial terminal session.
 
@@ -95,7 +221,7 @@ Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow c
   ```bash
   python3 tools/neo.py term --port /dev/cu.usbserial-XXXX
   ```
-  *(Press `Ctrl-T` (or `Ctrl-]`) to open the `neo>` prompt for `put`/`get` file transfers without closing the serial connection; see Section 5.)*
+  *(Press `Ctrl-T` (or `Ctrl-]`) to open the `neo>` prompt for `put`/`get` file transfers without closing the serial connection; see Section 6.)*
 
 * **`screen` (macOS / Linux):**
   ```bash
@@ -114,14 +240,18 @@ Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow c
   minicom -D /dev/ttyACM0 -b 115200
   ```
 
-### Step 3: Verify Connection
-Press **Reset** on the AIM-65 NEO board (or press **Enter** in the terminal).
-- With **no SD card**, a **FAT16 SD-DOS card**, or while holding **`ESC`** during reset: the `ROCKWELL AIM 65` banner and `<` Monitor prompt appear.
-- With a **FUZIX 0.5 SD card** inserted (and no key held): Bank `$27` unpacks automatically and boots straight to the FUZIX 0.5 `# ` shell prompt.
+### Step 3: Dual-Booting on Real Hardware
+
+Insert your flashed microSD card into the AIM-65 NEO slot and press the **Reset** button on the board:
+
+* **Dual-boot card (`active=fat`, default):** Boots to `ROCKWELL AIM 65` and the Monitor `<` prompt. Press `>` to use SD-DOS, vintage Language ROMs, Fortran, Go, or MicroPython. At any time, run **`SD> FUZIX`** (or `SD> FUZIX 2`) to cold-launch FUZIX 0.5 from Bank `$27` into the `# ` shell on `/dev/hda2`.
+* **Dual-boot card (`active=fuzix`) or FUZIX-only card (`build/fuzix_sd.img`):** Unpacks Bank `$27` automatically and boots straight to the FUZIX 0.5 `# ` shell prompt.
+* **Rescue escape hatch (`ESC`):** Hold **`ESC`** (or tap any key) in your terminal while pressing **Reset** to bypass FUZIX auto-boot and stay in the AIM-65 Monitor (`<`).
+* **Switching back from FUZIX to Monitor/SD-DOS:** Always run **`sync`** at the FUZIX `# ` prompt to flush dirty blocks to the microSD card before pressing **Reset** (hold `ESC` if Partition 2 is marked active) or powering off.
 
 ---
 
-## 4. Complete Monitor Command Reference
+## 5. Complete Monitor Command Reference
 
 At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prompt). Commands are single-character keys (case-insensitive). Addresses accept 16-bit (`AAAA`) or 24-bit (`BB:AAAA`, `BKBB:AAAA`, or 3–6 hex digits) formats.
 
@@ -182,7 +312,7 @@ At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prom
 
 | Command | Action |
 |---|---|
-| **`>`** | Enter the interactive **SD-DOS** shell (`SD>` prompt) for FAT16 file management and `.PGZ` execution |
+| **`>`** | Enter the interactive **SD-DOS** shell (`SD>` prompt) for FAT16 file management, `.PGZ` execution, and `FUZIX` launch |
 | **`7`** | View current SD-Card directory (`FILENAME EXT SIZE SECT`) |
 | **`8`** | Initialize / format Partition 1 as FAT16 (`ERASE ALL?` confirmation; preserves MBR Partitions 2–4 such as FUZIX `$7F`/`$7E`) |
 | **`L`** | Load a binary file (`> 64 KB` multi-bank capable) from SD-Card into 24-bit SRAM (`$00:0200–$00:9FFF` or `$01:0000–$1E:FFFF`) |
@@ -190,9 +320,9 @@ At power-on or reset, the AIM-65 NEO boots into the **Monitor kernel** (`<` prom
 | **`T`** | Display current DS3231M RTC date & time *(Note: takes precedence over legacy line-editor re-entry `REENTR`)* |
 | **`0`** | Set current DS3231M RTC date & time |
 
-### Quick Session Example (Monitor -> SD-DOS)
+### Quick Session Example (Monitor -> SD-DOS -> FUZIX)
 
-SD-DOS accepts lowercase and uppercase input. Pressing **`TAB`** expands paths (in uppercase, matching FAT16) or lists matching candidates below the prompt, wildcard * and ? accepted:
+SD-DOS accepts lowercase and uppercase input. Pressing **`TAB`** expands paths (in uppercase, matching FAT16) or lists matching candidates below the prompt, wildcard `*` and `?` accepted:
 
 ```text
 < >
@@ -202,7 +332,7 @@ SD> FORT SIEVE.FOR
 WROTE SIEVE.PGZ
 SD> SIEVE
 PRIMES UP TO 100 = 25
-SD>
+SD> FUZIX
 ```
 
 ```text
@@ -212,7 +342,7 @@ LS CD PWD MKDIR RMDIR RM DEL CP MV CMP CAT HEX GREP SED FIND CUT DIFF RUN FREE S
 
 ---
 
-## 5. Transferring Files over USB UART (`tools/neo.py`)
+## 6. Transferring Files over USB UART (`tools/neo.py`)
 
 You can copy files directly between your workstation and the AIM-65 NEO FAT16 SD card over the console USB-serial cable—without removing the SD card. The Monitor automatically detects the transfer preamble while idle at the `<` prompt, hands off to SD-DOS, validates 512-byte blocks with CRC-16, and returns cleanly to `<`.
 
