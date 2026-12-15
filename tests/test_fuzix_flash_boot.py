@@ -69,14 +69,15 @@ def _run_cold_boot(
     cmd_idx = 0
     cmds = cmds or []
 
-    for _ in range(max_steps):
-        cycles = cpu.step()
-        step_cycles = cycles if isinstance(cycles, int) and cycles > 0 else 4
-        if hasattr(bus, "tick"):
-            bus.tick(step_cycles)
-        else:
-            via.tick(step_cycles)
-        out = console.full_text()
+    cpu_step = cpu.step
+    via_tick = via.tick
+    full_text = console.full_text
+    for step in range(max_steps):
+        cycles = cpu_step()
+        via_tick(cycles if cycles > 0 else 4)
+        if step & 0x1FF:
+            continue
+        out = full_text()
 
         if mon_idx < len(mon_script):
             wait_for, send_txt = mon_script[mon_idx]

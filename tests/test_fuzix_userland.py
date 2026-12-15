@@ -1,6 +1,7 @@
 """Runtime verification suite for FUZIX large-model userland utilities on AIM-65 NEO."""
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 import pytest
@@ -18,20 +19,34 @@ from tests.test_fuzix_boot import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BIN_DIR = REPO_ROOT / "fuzix" / "userland" / "bin"
+PREBUILT_FUZIX_SD = REPO_ROOT / "build" / "fuzix_sd.img"
 
 
-def _run_userland_session(tmp_path: Path, cmds: list[str], max_steps: int = 80_000_000) -> str:
+def _prepare_userland_sd(tmp_path: Path) -> Path:
+    sd_img = tmp_path / "userland_sd.img"
+    if PREBUILT_FUZIX_SD.is_file():
+        shutil.copy2(PREBUILT_FUZIX_SD, sd_img)
+        return sd_img
+
     sys.path.insert(0, str((REPO_ROOT / "fuzix" / "tools").resolve()))
     from mk_sdcard import build_sd_image
 
-    assert BIN_DIR.is_dir(), "Run `python3 fuzix/tools/build_userland.py --batch` first"
+    assert BIN_DIR.is_dir(), "Run `make fuzix` or `python3 fuzix/tools/build_userland.py --batch` first"
     extra = {p.stem: p.read_bytes() for p in sorted(BIN_DIR.glob("*.bin"))}
     assert "sh" in extra, "sh.bin missing from fuzix/userland/bin/"
-
-    sd_img = tmp_path / "userland_sd.img"
     build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    return sd_img
 
+
+def _run_userland_session(
+    tmp_path: Path,
+    cmds: list[str],
+    max_steps: int = 40_000_000,
+    stall_limit: int = 12_000_000,
+) -> str:
+    sd_img = _prepare_userland_sd(tmp_path)
     hex_path = _ensure_fuzix_hex()
+
     bus = MemoryBus(system="neo")
     console = MemoryConsoleAdapter()
     uart = XR68M752(base=0xA900, console=console, host_terminal=False)
@@ -48,32 +63,50 @@ def _run_userland_session(tmp_path: Path, cmds: list[str], max_steps: int = 80_0
     cpu.reset()
     cpu.pc = bus.ram[0xFFFC] | (bus.ram[0xFFFD] << 8)
 
+    cpu_step = cpu.step
+    via_tick = via.tick
+    full_text = console.full_text
+    send_keys = console.send_keys
+
     sent_bootdev = False
     cmd_idx = 0
+    num_cmds = len(cmds)
+    last_out_len = 0
+    last_progress_step = 0
+
     for step in range(max_steps):
-        cycles = cpu.step()
-        step_cycles = cycles if isinstance(cycles, int) and cycles > 0 else 4
-        if hasattr(bus, "tick"):
-            bus.tick(step_cycles)
-        elif hasattr(via, "tick"):
-            via.tick(step_cycles)
-        if step & 0xFFF:
+        cycles = cpu_step()
+        via_tick(cycles if cycles > 0 else 4)
+        if step & 0x3FF:
             continue
-        out = console.full_text()
+        out = full_text()
+        cur_len = len(out)
+        if cur_len != last_out_len:
+            last_out_len = cur_len
+            last_progress_step = step
+        elif step - last_progress_step > stall_limit:
+            pytest.fail(
+                f"FUZIX userland stalled for {stall_limit} steps at cmd_idx={cmd_idx}/{num_cmds} "
+                f"(PC=${cpu.pc:06X}). Recent console:\n{out[-600:]}"
+            )
+
         if not sent_bootdev and "bootdev:" in out:
-            console.send_keys("hda1\r")
+            send_keys("hda1\r")
             sent_bootdev = True
-        elif sent_bootdev and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
-            console.send_keys(cmds[cmd_idx] + "\r")
+            last_progress_step = step
+        elif sent_bootdev and cmd_idx < num_cmds and out.count("# ") > cmd_idx:
+            send_keys(cmds[cmd_idx] + "\r")
             cmd_idx += 1
-        if cmd_idx >= len(cmds) and out.count("# ") > len(cmds):
+            last_progress_step = step
+        if cmd_idx >= num_cmds and out.count("# ") > num_cmds:
             break
         if cpu.halted:
             break
 
-    return console.full_text()
+    return full_text()
 
 
+@pytest.mark.slow
 def test_userland_filesystem_utils(tmp_path: Path) -> None:
     """Verify ls, cat, cp, mv, ln, rm, mkdir, rmdir, chmod, touch, pwd, df, du, sync."""
     cmds = [
@@ -93,7 +126,6 @@ def test_userland_filesystem_utils(tmp_path: Path) -> None:
         "sync && echo FS_ALL_DONE",
     ]
     out = _run_userland_session(tmp_path, cmds)
-    print("\n--- FS UTILS ---\n" + out + "\n----------------")
     assert "PATH_IS:/bin:/usr/bin:." in out, out
     assert "/tmp/tdir" in out, out
     assert "hello_fs" in out, out
@@ -104,8 +136,9 @@ def test_userland_filesystem_utils(tmp_path: Path) -> None:
     assert "FS_ALL_DONE" in out, out
 
 
-def test_userland_text_and_pipe_utils(tmp_path: Path) -> None:
-    """Verify echo, wc, grep, sed, sort, uniq, tr, head, tail, tee, cut, cmp, od."""
+@pytest.mark.slow
+def test_userland_text_filter_utils(tmp_path: Path) -> None:
+    """Verify echo, wc, grep, sed, sort, uniq, tr."""
     cmds = [
         "echo beta > /tmp/f1",
         "echo alpha >> /tmp/f1",
@@ -116,27 +149,41 @@ def test_userland_text_and_pipe_utils(tmp_path: Path) -> None:
         "sed s/beta/BETA/ /tmp/f1",
         "sort /tmp/f1 | uniq",
         "echo abc | tr '[a-z]' '[A-Z]'",
+        "echo FILTER_DONE",
+    ]
+    out = _run_userland_session(tmp_path, cmds)
+    assert "4 /tmp/f1" in out or "       4" in out, out
+    assert "BETA" in out, out
+    assert "ABC" in out, out
+    assert "FILTER_DONE" in out, out
+
+
+@pytest.mark.slow
+def test_userland_pipe_and_slice_utils(tmp_path: Path) -> None:
+    """Verify head, tail, tee, cut, cmp, od."""
+    cmds = [
+        "echo line1 > /tmp/f1",
+        "echo line2 >> /tmp/f1",
+        "echo line3 >> /tmp/f1",
         "head -2 /tmp/f1",
         "tail -n 1 /tmp/f1",
         "echo tee_val | tee /tmp/f2",
         "echo x:y:z | cut -d: -f2",
         "cp /tmp/f1 /tmp/f1c && cmp /tmp/f1 /tmp/f1c && echo CMP_OK",
         "echo AB | od -x",
-        "echo TEXT_ALL_DONE",
+        "echo SLICE_DONE",
     ]
     out = _run_userland_session(tmp_path, cmds)
-    print("\n--- TEXT UTILS ---\n" + out + "\n------------------")
-    assert "4 /tmp/f1" in out or "       4" in out, out
-    assert "BETA" in out, out
-    assert "ABC" in out, out
+    assert "line3" in out, out
     assert "tee_val" in out, out
     assert "\ny\n" in out or "\r\ny\r\n" in out or "\ny\r" in out, out
     assert "CMP_OK" in out, out
-    assert "TEXT_ALL_DONE" in out, out
+    assert "SLICE_DONE" in out, out
 
 
-def test_userland_shell_and_system_utils(tmp_path: Path) -> None:
-    """Verify eval, test, [, true, false, sleep, uname, env, basename, dirname, ps, kill, free, uptime, stty, fsh."""
+@pytest.mark.slow
+def test_userland_shell_builtins_and_env(tmp_path: Path) -> None:
+    """Verify eval, test, [, true, false, basename, dirname, uname, env, fsh."""
     cmds = [
         "eval echo EVAL_OK",
         "test -d /tmp && echo TEST_OK",
@@ -147,18 +194,10 @@ def test_userland_shell_and_system_utils(tmp_path: Path) -> None:
         "dirname /etc/profile",
         "uname -a",
         "env",
-        "free",
-        "uptime",
-        "ps",
-        "stty",
-        "sleep 1 && echo SLEEP_OK",
-        "sleep 5 &",
-        "kill $! && echo KILL_OK",
         "fsh -c '/bin/echo FSH_OK'",
-        "echo SYS_ALL_DONE",
+        "echo SHELL_DONE",
     ]
     out = _run_userland_session(tmp_path, cmds)
-    print("\n--- SYS UTILS ---\n" + out + "\n-----------------")
     assert "EVAL_OK" in out, out
     assert "TEST_OK" in out, out
     assert "BRACKET_OK" in out, out
@@ -166,17 +205,35 @@ def test_userland_shell_and_system_utils(tmp_path: Path) -> None:
     assert "FALSE_OK" in out, out
     assert "profile" in out, out
     assert "FUZIX" in out or "fuzix" in out.lower(), out
+    assert "\nFSH_OK" in out, out
+    assert "SHELL_DONE" in out, out
+
+
+@pytest.mark.slow
+def test_userland_process_and_timer_utils(tmp_path: Path) -> None:
+    """Verify ps, kill, sleep, free, uptime, stty."""
+    cmds = [
+        "free",
+        "uptime",
+        "ps",
+        "stty",
+        "sleep 1 && echo SLEEP_OK",
+        "sleep 5 &",
+        "kill $! && echo KILL_OK",
+        "echo PROC_DONE",
+    ]
+    out = _run_userland_session(tmp_path, cmds)
     assert "SLEEP_OK" in out, out
+    assert "KILL_OK" in out, out
     assert "/dev/null: cannot open" not in out, out
     assert "ps: Unknown error" not in out, out
-    assert "/init" in out, out
-    assert "-sh" in out, out
-    assert "\nFSH_OK" in out, out
-    assert "SYS_ALL_DONE" in out, out
+    assert "/init" in out and "-sh" in out, out
+    assert "PROC_DONE" in out, out
 
 
-def test_userland_extended_utils(tmp_path: Path) -> None:
-    """Verify ed, more, dd, tar, which, xargs, tree, date, cal, id, whoami, seq, sum, cksum, fgrep, mount, umount, fsck, fsck-fuzix."""
+@pytest.mark.slow
+def test_userland_archive_and_editor_utils(tmp_path: Path) -> None:
+    """Verify ed, more, dd, tar."""
     cmds = [
         "echo abc_ed > /tmp/e",
         "echo s/abc/xyz/ > /tmp/ec",
@@ -189,6 +246,20 @@ def test_userland_extended_utils(tmp_path: Path) -> None:
         "ls -l /tmp/dd.out",
         "tar -cf /tmp/a.tar /etc/motd",
         "tar -tf /tmp/a.tar",
+        "echo ARCHIVE_DONE",
+    ]
+    out = _run_userland_session(tmp_path, cmds)
+    assert "xyz_ed" in out, out
+    assert "MORE_OK" in out, out
+    assert "32" in out, out
+    assert "etc/motd" in out, out
+    assert "ARCHIVE_DONE" in out, out
+
+
+@pytest.mark.slow
+def test_userland_search_and_checksum_utils(tmp_path: Path) -> None:
+    """Verify which, xargs, fgrep, tree, date, cal, id, whoami, seq, sum, cksum."""
+    cmds = [
         "which sh",
         "echo /etc/profile | xargs fgrep PATH",
         "tree /etc",
@@ -199,23 +270,27 @@ def test_userland_extended_utils(tmp_path: Path) -> None:
         "seq 1 3",
         "sum /etc/motd",
         "cksum /etc/motd",
-        "mount",
-        "umount /nonexistent; echo UMOUNT_RAN",
-        "echo n | fsck -a /dev/hda1; echo FSCK_RAN",
-        "echo EXT_ALL_DONE",
+        "echo SEARCH_DONE",
     ]
-    out = _run_userland_session(tmp_path, cmds, max_steps=120_000_000)
-    print("\n--- EXTENDED UTILS ---\n" + out + "\n----------------------")
-    assert "xyz_ed" in out, out
-    assert "MORE_OK" in out, out
-    assert "32" in out, out
-    assert "etc/motd" in out, out
+    out = _run_userland_session(tmp_path, cmds)
     assert "/bin/sh" in out, out
     assert "PATH=/bin:/usr/bin:." in out, out
     assert "2026" in out, out
-    assert "uid=0" in out, out
-    assert "root" in out, out
+    assert "uid=0" in out and "root" in out, out
+    assert "SEARCH_DONE" in out, out
+
+
+@pytest.mark.slow
+def test_userland_mount_and_fsck_utils(tmp_path: Path) -> None:
+    """Verify mount, umount, fsck, fsck-fuzix."""
+    cmds = [
+        "mount",
+        "umount /nonexistent; echo UMOUNT_RAN",
+        "echo n | fsck -a /dev/hda1; echo FSCK_RAN",
+        "echo MOUNT_DONE",
+    ]
+    out = _run_userland_session(tmp_path, cmds)
     assert "/dev/hda1" in out, out
     assert "UMOUNT_RAN" in out, out
     assert "FSCK_RAN" in out, out
-    assert "EXT_ALL_DONE" in out, out
+    assert "MOUNT_DONE" in out, out
