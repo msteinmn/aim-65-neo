@@ -168,7 +168,7 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         return b
 
     def write_inode(ino: int, mode: int, nlink: int, size: int, blks: list[int]) -> None:
-        assert len(blks) <= 18 + 256, f"File exceeds single-indirect limit ({len(blks)} blocks)"
+        assert len(blks) <= 18 + 256 + 256 * 256, f"File exceeds double-indirect limit ({len(blks)} blocks)"
         off = ino * 64
         ts = int(time.time())
         struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, 0, 0, size, ts, ts, ts)
@@ -176,10 +176,21 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
             struct.pack_into("<H", inodes, off + 24 + idx * 2, b)
         if len(blks) > 18:
             ind_buf = bytearray(512)
-            for idx, b in enumerate(blks[18:]):
+            for idx, b in enumerate(blks[18 : 18 + 256]):
                 struct.pack_into("<H", ind_buf, idx * 2, b)
             ind_blk = alloc_blk(bytes(ind_buf))
             struct.pack_into("<H", inodes, off + 24 + 18 * 2, ind_blk)
+        if len(blks) > 18 + 256:
+            dind_buf = bytearray(512)
+            rem = blks[18 + 256 :]
+            for mid_idx in range(0, len(rem), 256):
+                mid_buf = bytearray(512)
+                for idx, b in enumerate(rem[mid_idx : mid_idx + 256]):
+                    struct.pack_into("<H", mid_buf, idx * 2, b)
+                mid_blk = alloc_blk(bytes(mid_buf))
+                struct.pack_into("<H", dind_buf, (mid_idx // 256) * 2, mid_blk)
+            dind_blk = alloc_blk(bytes(dind_buf))
+            struct.pack_into("<H", inodes, off + 24 + 19 * 2, dind_blk)
 
     def make_reg_file(content: bytes, mode: int = S_IFREG | 0o755) -> int:
         ino = alloc_ino()

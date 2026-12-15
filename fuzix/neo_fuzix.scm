@@ -11,10 +11,10 @@
 
     ;; $00A000 - $00AFFF reserved for AIM-65 NEO I/O (CPLD, SD, VIA, DUART)
 
-    (memory KernelHighCode (address (#x00b000 . #x00cbff)) (type rom)
+    (memory KernelHighCode (address (#x00b000 . #x00cf9f)) (type rom)
       (section code cdata switch data_init_table idata))
 
-    (memory KernelHighBss (address (#x00cc00 . #x00ffe3)) (type ram)
+    (memory KernelHighBss (address (#x00cfa0 . #x00ffe3)) (type ram)
       (section data zdata bss zbss common))
 
     (memory Vectors (address (#x00ffe4 . #x00ffff)) (type rom)

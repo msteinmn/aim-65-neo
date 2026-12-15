@@ -101,7 +101,7 @@ _halt:
         bra     _halt
 
 
-        .section zfar, bss
+        .section zdata, bss
         .public environ
 environ:
         .space  4

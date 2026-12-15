@@ -190,6 +190,271 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
         }
 
 
+
+
+def _parse_ihex_multibank(hex_path: Path, base_bank: int, num_banks: int) -> dict[int, tuple[int, int, bytes]]:
+    """Parse Intel HEX records across logical banks 0..num_banks-1 starting at base_bank."""
+    by_lb: dict[int, dict[int, int]] = {lb: {} for lb in range(num_banks)}
+    upper = 0
+    for raw in hex_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line.startswith(":"):
+            continue
+        cnt = int(line[1:3], 16)
+        addr = int(line[3:7], 16)
+        rtype = int(line[7:9], 16)
+        data = bytes.fromhex(line[9 : 9 + cnt * 2])
+        if rtype == 4:
+            upper = ((data[0] << 8) | data[1]) << 16
+        elif rtype == 2:
+            upper = ((data[0] << 8) | data[1]) << 4
+        elif rtype == 0:
+            for k, b in enumerate(data):
+                full = upper + addr + k
+                bk = (full >> 16) & 0xFF
+                lb = bk - base_bank
+                if 0 <= lb < num_banks:
+                    by_lb[lb][full & 0xFFFF] = b
+        elif rtype == 1:
+            break
+
+    out: dict[int, tuple[int, int, bytes]] = {}
+    for lb, mem in by_lb.items():
+        if not mem:
+            out[lb] = (0, 0, b"")
+            continue
+        lo = ENTRY_OFF if lb == 0 else min(mem)
+        hi = max(mem) + 1
+        buf = bytearray(hi - lo)
+        for a, v in mem.items():
+            if a >= lo:
+                buf[a - lo] = v
+        out[lb] = (lo, hi, bytes(buf))
+    return out
+
+
+def _parse_mem_usage(lst_path: Path, mem_name: str, default_start: int) -> tuple[int, int]:
+    """Return (start_off, used_bytes) for a named memory region in ln65816 .lst output."""
+    text = lst_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(
+        rf"^\s*{re.escape(mem_name)}\s+([0-9a-fA-F]+)-([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+\S+\s+\S+\s+([0-9a-fA-F]+|none)",
+        text,
+        re.M,
+    )
+    if not m:
+        return default_start, 0
+    start = int(m.group(1), 16) & 0xFFFF
+    size = int(m.group(3), 16)
+    free = 0 if m.group(4) == "none" else int(m.group(4), 16)
+    return start, max(0, size - free)
+
+
+def _write_mb_scm(
+    path: Path,
+    base_bank: int,
+    bank0_img_end: int,
+    bank0_bss_start: int,
+    num_code_extra: int,
+    num_bss_extra: int,
+    bank0_bss_end: int = 0xEFFF,
+) -> None:
+    b0 = base_bank << 16
+    b0_bss_secs = "zdata bss zbss common" if num_bss_extra > 0 else "zdata zfar bss zbss common"
+    lines = [
+        "(define memories",
+        "  '(",
+        "    (memory DirectPage (address (#x000600 . #x0006ff)) (type ram)",
+        "      (section (registers ztiny)))",
+        "",
+        f"    (memory UserImage0 (address (#x{b0 | ENTRY_OFF:06x} . #x{b0 | bank0_img_end:06x})) (type ram)",
+        f"      (section (entry #x{b0 | ENTRY_OFF:06x}) code cdata switch data farcode cfar far))",
+        "",
+        f"    (memory UserBss0 (address (#x{b0 | bank0_bss_start:06x} . #x{b0 | bank0_bss_end:06x})) (type ram)",
+        f"      (section {b0_bss_secs}))",
+    ]
+    for k in range(1, num_code_extra + 1):
+        bk = (base_bank + k) << 16
+        lines += [
+            "",
+            f"    (memory CodeBank{k} (address (#x{bk:06x} . #x{bk | 0xffef:06x})) (type ram)",
+            "      (section farcode cfar far cdata switch))",
+        ]
+    for j in range(num_bss_extra):
+        lb = num_code_extra + 1 + j
+        bk = (base_bank + lb) << 16
+        lines += [
+            "",
+            f"    (memory BssBank{lb} (address (#x{bk:06x} . #x{bk | 0xffef:06x})) (type ram)",
+            "      (section zfar))",
+        ]
+    lines += [
+        "",
+        "    (base-address _DirectPageStart DirectPage 0)",
+        "  ))",
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _link_multibank(
+    td_p: Path,
+    tag: str,
+    base_bank: int,
+    bank0_img_end: int,
+    bank0_bss_start: int,
+    num_code_extra: int,
+    num_bss_extra: int,
+    objs: list[str],
+    libs: list[str],
+    lst_path: Path | None = None,
+) -> dict[int, tuple[int, int, bytes]]:
+    scm = td_p / f"{tag}.scm"
+    hex_p = td_p / f"{tag}.hex"
+    _write_mb_scm(scm, base_bank, bank0_img_end, bank0_bss_start, num_code_extra, num_bss_extra)
+    cmd = [
+        "ln65816", str(scm), *objs, *libs,
+        "--hosted", "--no-data-init-table-section",
+        "--cstartup=fuzix_libc", "-o", str(hex_p), "--output-format=intel-hex",
+    ]
+    if lst_path is not None:
+        cmd += ["--list-file", str(lst_path)]
+    subprocess.run(cmd, check=True)
+    return _parse_ihex_multibank(hex_p, base_bank, 1 + num_code_extra + num_bss_extra)
+
+
+def build_app_multibank(
+    name: str,
+    c_sources: list[Path],
+    out_bin: Path,
+    num_code_extra: int,
+    num_bss_extra: int = 0,
+    num_ram_extra: int = 0,
+    extra_libs: list[Path] | None = None,
+    extra_cflags: list[str] | None = None,
+    extra_objs: list[Path] | None = None,
+) -> dict:
+    """Build a multi-bank FUZIX 0x80A8 binary with MB81 extension trailer.
+
+    Logical bank layout:
+      0                                   : entry + Bank 0 code/data + Bank 0 BSS/heap ($1000..$EFFF)
+      1 .. num_code_extra                 : extra farcode/cfar/far banks (loaded from file)
+      num_code_extra+1 .. code_extra      : extra zfar BSS banks (0 bytes on disk, zeroed on load)
+      code_extra+1 .. total_extra         : pure RAM heap/GC banks (0 bytes on disk, zeroed on load)
+    """
+    code_extra = num_code_extra + num_bss_extra
+    total_extra = code_extra + num_ram_extra
+    if total_extra < 1 or total_extra > 14:
+        raise ValueError(f"total_extra must be in 1..14, got {total_extra}")
+
+    APP_BUILD.mkdir(parents=True, exist_ok=True)
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    libc_a = LIBC_DIR / "libc.a"
+    crt0_o = APP_BUILD / "crt0_libc.o"
+    subprocess.run(
+        ["as65816", "--core=65816", "--code-model=large", "--data-model=large",
+         "-o", str(crt0_o), str(UDIR / "crt0_libc.s")],
+        check=True,
+    )
+
+    objs = [str(crt0_o)]
+    for src in c_sources:
+        obj = APP_BUILD / f"{name}_{src.stem}.o"
+        subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
+        objs.append(str(obj))
+    if extra_objs:
+        objs.extend(str(o) for o in extra_objs)
+
+    libtc_a = LIBC_DIR / "libtermcap.a"
+    libs = [str(p) for p in (extra_libs or [])]
+    if libtc_a.is_file():
+        libs.append(str(libtc_a))
+    libs.append(str(libc_a))
+    lst_final = APP_BUILD / f"{name}.lst"
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        # Pass 1: find Bank 0 image end using a conservative Bank 0 BSS split
+        p1 = None
+        for b0_split in (0xC000, 0xD000, 0xA000, 0x8000):
+            try:
+                p1 = _link_multibank(td_p, "mb_p1", 0x01, b0_split - 1, b0_split, num_code_extra, num_bss_extra, objs, libs)
+                break
+            except subprocess.CalledProcessError:
+                if b0_split == 0x8000:
+                    raise
+        assert p1 is not None
+        _, b0_end1, _ = p1[0]
+        b0_bss_start = (b0_end1 + 1) & ~1
+
+        # Pass 2: tight link at base_bank 0x01 (Pass A) and 0x11 (Pass B)
+        pa = _link_multibank(td_p, "mb_p2a", 0x01, b0_bss_start - 1, b0_bss_start, num_code_extra, num_bss_extra, objs, libs, lst_path=lst_final)
+        pb = _link_multibank(td_p, "mb_p2b", 0x11, b0_bss_start - 1, b0_bss_start, num_code_extra, num_bss_extra, objs, libs)
+
+        lo0, hi0, body0 = pa[0]
+        if len(body0) != len(pb[0][2]):
+            raise RuntimeError(f"Bank 0 length mismatch: {len(body0)} vs {len(pb[0][2])}")
+
+        # Diff every populated bank (0..num_code_extra) to collect 3-byte (src_lb<<4|dst_lb, off) relocs
+        relocs: list[tuple[int, int, int]] = []
+        for lb in range(1 + num_code_extra):
+            lo_a, hi_a, buf_a = pa[lb]
+            lo_b, hi_b, buf_b = pb[lb]
+            if lo_a != lo_b or len(buf_a) != len(buf_b):
+                raise RuntimeError(f"Logical bank {lb} mismatch: ({lo_a:#x},{len(buf_a)}) vs ({lo_b:#x},{len(buf_b)})")
+            for idx, (va, vb) in enumerate(zip(buf_a, buf_b)):
+                if va != vb:
+                    if vb - va == 0x10 and 1 <= va <= 1 + code_extra:
+                        dst_lb = va - 1
+                        relocs.append((lb, dst_lb, lo_a + idx))
+                    else:
+                        raise RuntimeError(
+                            f"Unexpected diff in bank {lb} at 0x{lo_a + idx:04X}: A=0x{va:02X}, B=0x{vb:02X}"
+                        )
+
+        # Parse Bank 0 BSS and extra BSS banks
+        _, b0_bss_len = _parse_mem_usage(lst_final, "UserBss0", b0_bss_start)
+        pad0 = b0_bss_start - (ENTRY_OFF + len(body0))
+        full_body0 = body0 + bytes(max(0, pad0))
+
+        # Assemble MB81 extension trailer
+        mb_hdr = struct.pack("<HBBHH", 0x424D, code_extra, num_ram_extra, len(relocs), 0)
+        descs = bytearray()
+        payloads = bytearray()
+        for lb in range(1, code_extra + 1):
+            if lb <= num_code_extra:
+                lo_k, _, buf_k = pa[lb]
+                descs.extend(struct.pack("<HHHH", lo_k, len(buf_k), 0, 0))
+                payloads.extend(buf_k)
+            else:
+                bss_st, bss_ln = _parse_mem_usage(lst_final, f"BssBank{lb}", 0)
+                descs.extend(struct.pack("<HHHH", 0, 0, bss_st, bss_ln))
+
+        reloc_bytes = bytearray()
+        for slb, dlb, roff in relocs:
+            reloc_bytes.extend(struct.pack("<BH", ((slb & 0x0F) << 4) | (dlb & 0x0F), roff))
+
+        # Standard 16-byte 0x80A8 header (a_hints = 0x80 | total_extra)
+        a_text0 = 16 + len(full_body0)
+        hdr = struct.pack(
+            "<HBBBBHHHBBBB",
+            0x80A8, 3, 2, 0x10, 0x80 | total_extra,
+            a_text0, 0, b0_bss_len,
+            0x10, 0xE0, 0, 0,
+        )
+        final_blob = hdr + full_body0 + mb_hdr + bytes(descs) + bytes(payloads) + bytes(reloc_bytes)
+        out_bin.write_bytes(final_blob)
+        return {
+            "name": name,
+            "file_bytes": len(final_blob),
+            "total_banks": 1 + total_extra,
+            "code_extra": code_extra,
+            "ram_extra": num_ram_extra,
+            "bank0_end": b0_bss_start,
+            "bank0_bss": b0_bss_len,
+            "relocs": len(relocs),
+            "lst": lst_final,
+        }
+
+
 SH_SRCS = [
     f"Applications/V7/cmd/sh/{f}" for f in (
         "args.c", "blok.c", "builtin.c", "cmd.c", "ctype.c", "error.c",

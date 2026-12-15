@@ -11,6 +11,11 @@
         .public plt_switchout
         .public switchin
         .public dofork
+        .public neo_mvn_xfer
+        .public neo_fpeek
+        .public neo_fpeekw
+        .public neo_fpoke
+        .public neo_fpokew
 
         .extern udata
         .extern getproc
@@ -18,6 +23,7 @@
         .extern neo_fork_reloc
         .extern runticks
         .extern plt_monitor
+        .extern _Dp
 
         .section code, text
 
@@ -170,6 +176,74 @@ dofork:
         stz     runticks
         lda     ##0x0000                ; fork() returns 0 in child
         cli
+        rts
+
+; void neo_mvn_xfer(uint16_t banks, uint16_t src, uint16_t dst, uint16_t cnt_m1)
+; Small-model Calypsi ABI: A = banks, _Dp+0 = src, _Dp+2 = dst, 3,s = cnt_m1
+neo_mvn_xfer:
+        sep     #0x20
+        sta     mvn_tramp+2             ; src bank (low byte)
+        xba
+        sta     mvn_tramp+1             ; dst bank (high byte)
+        rep     #0x20
+        ldx     dp:.tiny _Dp            ; src
+        ldy     dp:.tiny (_Dp+2)        ; dst
+        lda     3,s                     ; count - 1 (pushed above 2-byte JSR ret)
+        jmp     do_mvn
+
+; uint8_t neo_fpeek(uint16_t off, uint16_t bank) -> A
+neo_fpeek:
+        tax
+        phb
+        sep     #0x20
+        lda     dp:.tiny _Dp
+        pha
+        plb
+        lda     abs:0,x
+        plb
+        rep     #0x20
+        and     ##0x00FF
+        rts
+
+; uint16_t neo_fpeekw(uint16_t off, uint16_t bank) -> A
+neo_fpeekw:
+        tax
+        phb
+        sep     #0x20
+        lda     dp:.tiny _Dp
+        pha
+        plb
+        rep     #0x20
+        lda     abs:0,x
+        plb
+        rts
+
+; void neo_fpoke(uint16_t off, uint16_t bank, uint16_t val)
+neo_fpoke:
+        tax
+        phb
+        sep     #0x20
+        lda     dp:.tiny _Dp
+        pha
+        plb
+        lda     dp:.tiny (_Dp+2)
+        sta     abs:0,x
+        plb
+        rep     #0x20
+        rts
+
+; void neo_fpokew(uint16_t off, uint16_t bank, uint16_t val)
+neo_fpokew:
+        tax
+        phb
+        sep     #0x20
+        lda     dp:.tiny _Dp
+        pha
+        plb
+        rep     #0x20
+        lda     dp:.tiny (_Dp+2)
+        sta     abs:0,x
+        plb
         rts
 
         .section zdata, bss

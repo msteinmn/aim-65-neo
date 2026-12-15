@@ -1,16 +1,107 @@
 diff --git a/Kernel/mm/bank65c816.c b/Kernel/mm/bank65c816.c
-index 316b93c8..6d5a9600 100644
+index 316b93c8..c956b9e7 100644
 --- a/Kernel/mm/bank65c816.c
 +++ b/Kernel/mm/bank65c816.c
-@@ -70,8 +70,11 @@ int pagemap_realloc(struct exec *hdr, usize_t size)
+@@ -40,38 +40,93 @@ void pagemap_add(uint8_t page)
+ 	pfmax = pfptr;
+ }
+ 
++uint8_t neo_bank_next[MAX_MAPS + 1];
++uint16_t neo_exec_atext;
++uint8_t neo_exec_extra;
++
++static uint8_t neo_count_extra(uint8_t base)
++{
++	uint8_t n = 0, b;
++	if (base != 0 && base <= MAX_MAPS) {
++		for (b = neo_bank_next[base]; b != 0 && b <= MAX_MAPS; b = neo_bank_next[b])
++			n++;
++	}
++	return n;
++}
++
++static void neo_free_extra_banks(uint8_t base)
++{
++	uint8_t b;
++	if (base == 0 || base > MAX_MAPS)
++		return;
++	b = neo_bank_next[base];
++	neo_bank_next[base] = 0;
++	while (b != 0 && b <= MAX_MAPS) {
++		uint8_t nxt = neo_bank_next[b];
++		neo_bank_next[b] = 0;
++		pfree[pfptr++] = b;
++		b = nxt;
++	}
++}
++
++static void neo_alloc_extra(uint8_t prev, uint8_t n)
++{
++	while (n--) {
++		uint8_t b = pfree[--pfptr];
++		neo_bank_next[prev] = b;
++		neo_bank_next[b] = 0;
++		prev = b;
++	}
++}
++
+ void pagemap_free(ptptr p)
+ {
+ 	if (p->p_page == 0)
+ 		panic(PANIC_FREE0);
++	neo_free_extra_banks((uint8_t)p->p_page);
+ 	pfree[pfptr++] = p->p_page;
+ }
+ 
+ int pagemap_alloc(ptptr p)
+ {
++	uint8_t extra = neo_count_extra((uint8_t)udata.u_page);
++	uint8_t need = (uint8_t)(1U + extra);
++	uint8_t base;
+ #ifdef SWAPDEV
+-	if (pfptr == 0) {
++	if (pfptr < need)
+ 		swapneeded(p, 1);
+-	}
+ #endif
+-	if (pfptr == 0)
++	if (pfptr < need)
+ 		return ENOMEM;
+-	p->p_page = pfree[--pfptr];
++	base = pfree[--pfptr];
++	p->p_page = base;
++	neo_bank_next[base] = 0;
++	neo_alloc_extra(base, extra);
++	p->p_size = 60U + ((uint16_t)extra << 6);
  	return 0;
  }
  
-+uint16_t neo_exec_atext;
+-/* Realloc is trivial - we can't do anything useful
+-
+-   FIXME: when we redo the loader this will need to handle split I/D
+-   and new stack model */
+ int pagemap_realloc(struct exec *hdr, usize_t size)
+ {
+-	udata.u_ptab->p_size = 60;
++	uint8_t base = (uint8_t)udata.u_page;
++	uint8_t old_extra = neo_count_extra(base);
++	(void)hdr;
++	(void)size;
 +
++	if ((uint16_t)pfptr + old_extra < neo_exec_extra) {
++		udata.u_error = ENOMEM;
++		return ENOMEM;
++	}
++	neo_free_extra_banks(base);
++	neo_alloc_extra(base, neo_exec_extra);
++	udata.u_ptab->p_size = 60U + ((uint16_t)neo_exec_extra << 6);
+ 	return 0;
+ }
+ 
  int pagemap_prepare(struct exec *hdr)
  {
-+    neo_exec_atext = hdr->a_text;
++	neo_exec_atext = hdr->a_text;
++	neo_exec_extra = (hdr->a_hints & 0x80U) ? (hdr->a_hints & 0x0FU) : 0U;
  	/* If it is relocatable load it at PROGLOAD */
  	if (hdr->a_base == 0)
  		hdr->a_base = PROGLOAD >> 8;

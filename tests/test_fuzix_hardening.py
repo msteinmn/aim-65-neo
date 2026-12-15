@@ -360,7 +360,7 @@ def test_bank_exhaustion_no_leak_and_sbrk_progtop_cap(tmp_path: Path) -> None:
 int main(void) {
     int pfd[2];
     int spawned = 0, limit_err = 0, st;
-    pid_t pids[20];
+    pid_t pids[36];
     int brk_fail = 0;
     uint16_t max_brk = 0;
 

@@ -1,4 +1,5 @@
 #include <kernel.h>
+#include <exec.h>
 #include <rtc.h>
 #include <timer.h>
 #include <kdata.h>
@@ -40,12 +41,9 @@ uint8_t plt_param(char *p)
 
 void plt_interrupt(void)
 {
-    volatile uint8_t __far *via_ifr = (volatile uint8_t __far *)0x00A80DUL;
-    volatile uint8_t __far *via_t1cl = (volatile uint8_t __far *)0x00A804UL;
-
     tty_poll();
-    if (*via_ifr & 0x40U) {
-        (void)*via_t1cl;
+    if (*(volatile uint8_t *)0xA80DU & 0x40U) {
+        (void)*(volatile uint8_t *)0xA804U;
         timer_interrupt();
     }
 }
@@ -139,7 +137,6 @@ uint32_t hraw;
 uint16_t hpc, orig_usp, new_usp;
 uint8_t hbank;
 uint8_t *nf;
-int i;
 
 if (udata.u_insys || !udata.u_cursig)
 return;
@@ -159,8 +156,7 @@ if (hbank == 0U)
 hbank = (uint8_t)udata.u_page;
 
 /* Install 26-byte signal return trampoline at $00:06D0 */
-for (i = 0; i < 26; i++)
-far_write8(0x0006D0UL + (uint16_t)i, sig_tramp_code[i]);
+memcpy((void *)0x06D0U, sig_tramp_code, sizeof(sig_tramp_code));
 
 /* Shift user SP down by 64 bytes (orig_usp = frame - 1):
  *   new_usp + 1..13  (13B): new RTI frame [D=$0600, DBR, Y, X, A=sig, P=0, PC=hpc, PBR]
@@ -172,26 +168,21 @@ if (orig_usp < (uint16_t)(PROGBASE + 80U))
 return;
 
 new_usp = (uint16_t)(orig_usp - 64U);
-far_write16(0x000000UL + new_usp + 14U, 0x06CFU);
-far_write8(0x000000UL + new_usp + 16U, 0x00U);
-
-for (i = 0; i < 24; i++) {
-far_write16(0x000000UL + new_usp + 17U + (uint16_t)(i * 2),
-    far_read16(0x000600UL + (uint16_t)(i * 2)));
-}
-
 nf = (uint8_t *)(usize_t)(new_usp + 1U);
-*(uint16_t *)(nf + 0) = 0x0600U;
-nf[2]  = hbank;
-*(uint16_t *)(nf + 3) = 0x0000U;
-*(uint16_t *)(nf + 5) = 0x0000U;
-*(uint16_t *)(nf + 7) = (uint16_t)sig;
-nf[9]  = 0x00U;
+*(uint16_t *)(nf + 0)  = 0x0600U;
+nf[2]                  = hbank;
+*(uint16_t *)(nf + 3)  = 0x0000U;
+*(uint16_t *)(nf + 5)  = 0x0000U;
+*(uint16_t *)(nf + 7)  = (uint16_t)sig;
+nf[9]                  = 0x00U;
 *(uint16_t *)(nf + 10) = hpc;
-nf[12] = hbank;
+nf[12]                 = hbank;
+*(uint16_t *)(nf + 13) = 0x06CFU;
+nf[15]                 = 0x00U;
+memcpy(nf + 16, (const void *)0x0600U, 48U);
 
 /* Update saved user SP at $00:03FE so assembly epilogue (PLA; TCS) pops new_usp */
-far_write16(0x0003FEUL, new_usp);
+*(uint16_t *)0x03FEU = new_usp;
 }
 
 
@@ -245,101 +236,312 @@ void neo_irq_dispatch(void)
 }
 
 extern uint16_t neo_exec_atext;
-static uint16_t neo_bank_atext[MAX_MAPS + 1];
+extern uint8_t neo_exec_extra;
+extern uint8_t neo_bank_next[MAX_MAPS + 1];
+extern void neo_mvn_xfer(uint16_t banks, uint16_t src, uint16_t dst, uint16_t cnt_m1);
+extern uint8_t neo_fpeek(uint16_t off, uint16_t bank);
+extern uint16_t neo_fpeekw(uint16_t off, uint16_t bank);
+extern void neo_fpoke(uint16_t off, uint16_t bank, uint16_t val);
+extern void neo_fpokew(uint16_t off, uint16_t bank, uint16_t val);
+
+#define NEO_MB_MAGIC        0x424DU
+#define NEO_ATEXT_OFF       0x003EU   /* Stored per process in u_page:$003E (copied by dofork) */
+#define NEO_MB_RELOC_OFF    0x0040U
+#define NEO_MB_RELOC_CAP    1344U     /* 1344 * 3 = 4032 bytes in u_page:$0040..$0FFF */
+
+struct neo_mb_info {
+    uint16_t magic;
+    uint8_t  total_banks;
+    uint8_t  code_banks;
+    uint8_t  ram_banks;
+    uint8_t  flags;
+    uint16_t reloc_cached;
+    uint8_t  phys_bank[16];
+    uint8_t  pad[4];
+};
+
+struct neo_mb_file_hdr {
+    uint16_t magic;
+    uint8_t  code_extra;
+    uint8_t  ram_extra;
+    uint16_t reloc_count;
+    uint16_t reserved;
+};
+
+static off_t mb_pos;
+
+static void neo_zero_far(uint16_t bank, uint16_t start, uint16_t len)
+{
+    if (len == 0U)
+        return;
+    neo_fpoke(start, bank, 0U);
+    if (len > 1U)
+        neo_mvn_xfer((bank << 8) | bank, start, start + 1U, len - 2U);
+}
+
+static uint16_t neo_collect_banks(uint16_t base, uint8_t *out)
+{
+    uint16_t n = 0U;
+    while (base != 0U && base <= MAX_MAPS && n < 16U) {
+        out[n++] = (uint8_t)base;
+        base = neo_bank_next[base];
+    }
+    return n;
+}
+
+static int mb_read_k(inoptr ino, void *dst, uint16_t len)
+{
+    udata.u_offset = mb_pos;
+    udata.u_base = (uint8_t *)dst;
+    udata.u_count = len;
+    udata.u_sysio = true;
+    readi(ino, 0);
+    if (udata.u_done != len)
+        return -1;
+    mb_pos += len;
+    return 0;
+}
+
+int neo_exec_load_extra(inoptr ino, struct exec *hdr)
+{
+    uint16_t base = (uint16_t)udata.u_page;
+    uint16_t base_hi = base << 8;
+    struct neo_mb_file_hdr mhdr;
+    struct neo_mb_info info;
+    bufptr bp;
+    uint8_t *buf;
+    uint16_t nb, lb, code_extra, doff;
+    uint16_t rem, dst_off, chunk, rel_left, cached = 0U, coff = NEO_MB_RELOC_OFF;
+
+    if (base == 0U || base > MAX_MAPS)
+        return 0;
+
+    if ((hdr->a_hints & 0x80U) == 0U) {
+        neo_fpokew(0x0000U, base, 0U);
+        neo_fpokew(NEO_ATEXT_OFF, base, 0U);
+        return 0;
+    }
+
+    memset(&info, 0, sizeof(info));
+    nb = neo_collect_banks(base, info.phys_bank);
+    if (nb != (uint16_t)(1U + neo_exec_extra))
+        return -1;
+
+    bp = tmpbuf();
+    buf = bp->bf_data;
+    mb_pos = (off_t)hdr->a_text;
+
+    if (mb_read_k(ino, &mhdr, sizeof(mhdr)) < 0 ||
+        mhdr.magic != NEO_MB_MAGIC ||
+        (uint16_t)mhdr.code_extra + (uint16_t)mhdr.ram_extra != (uint16_t)neo_exec_extra ||
+        mhdr.code_extra > 15U)
+        goto fail;
+
+    code_extra = mhdr.code_extra;
+    if (code_extra > 0U) {
+        uint16_t dbytes = code_extra << 3;
+        if (mb_read_k(ino, buf, dbytes) < 0)
+            goto fail;
+        neo_mvn_xfer(base_hi, (uint16_t)buf, NEO_MB_RELOC_OFF, dbytes - 1U);
+    }
+
+    for (lb = 1U, doff = NEO_MB_RELOC_OFF; lb <= code_extra; lb++, doff += 8U) {
+        uint16_t pb = info.phys_bank[lb];
+        uint16_t pb_hi = pb << 8;
+        dst_off = neo_fpeekw(doff, base);
+        rem     = neo_fpeekw(doff + 2U, base);
+        while (rem > 0U) {
+            chunk = (rem > 512U) ? 512U : rem;
+            if (mb_read_k(ino, buf, chunk) < 0)
+                goto fail;
+            neo_mvn_xfer(pb_hi, (uint16_t)buf, dst_off, chunk - 1U);
+            dst_off += chunk;
+            rem -= chunk;
+        }
+        neo_zero_far(pb, neo_fpeekw(doff + 4U, base), neo_fpeekw(doff + 6U, base));
+    }
+
+    for (; lb < nb; lb++) {
+        uint16_t pb = info.phys_bank[lb];
+        neo_zero_far(pb, 0x0000U, 0x8000U);
+        neo_zero_far(pb, 0x8000U, 0x8000U);
+    }
+
+    rel_left = mhdr.reloc_count;
+    while (rel_left > 0U) {
+        uint16_t nrec = (rel_left > 170U) ? 170U : rel_left;
+        uint8_t *r = buf;
+        if (mb_read_k(ino, r, (nrec << 1) + nrec) < 0)
+            goto fail;
+        rel_left -= nrec;
+        while (nrec--) {
+            uint16_t b0 = r[0];
+            uint16_t slb = b0 >> 4;
+            uint16_t dlb = b0 & 0x0FU;
+            if (slb < nb && dlb < nb) {
+                uint16_t roff = *(uint16_t *)(r + 1);
+                neo_fpoke(roff, info.phys_bank[slb], info.phys_bank[dlb]);
+                if (cached < NEO_MB_RELOC_CAP) {
+                    neo_fpoke(coff, base, b0);
+                    neo_fpokew(coff + 1U, base, roff);
+                    coff += 3U;
+                    cached++;
+                }
+            }
+            r += 3;
+        }
+    }
+
+    info.magic = NEO_MB_MAGIC;
+    info.total_banks = (uint8_t)nb;
+    info.code_banks = (uint8_t)(1U + code_extra);
+    info.ram_banks = mhdr.ram_extra;
+    info.flags = (mhdr.reloc_count > NEO_MB_RELOC_CAP) ? 1U : 0U;
+    info.reloc_cached = cached;
+    neo_mvn_xfer(base_hi, (uint16_t)&info, 0x0000U, sizeof(info) - 1U);
+    neo_fpokew(NEO_ATEXT_OFF, base, hdr->a_text);
+
+    brelse(bp);
+    udata.u_sysio = false;
+    return 0;
+
+fail:
+    brelse(bp);
+    udata.u_sysio = false;
+    udata.u_error = ENOEXEC;
+    return -1;
+}
 
 void neo_reloc_user(void)
 {
-    uint8_t bank = (uint8_t)udata.u_page;
+    uint16_t bank = (uint16_t)udata.u_page;
     uint16_t atext = neo_exec_atext;
     uint16_t end = 0x1000U + atext;
-    uint16_t magic, count, tbl, i, off;
-    if (bank <= MAX_MAPS)
-        neo_bank_atext[bank] = 0;
-    if (atext < 20U || end < 0x1014U || end > 0xF000U)
+    uint16_t count, tbl, off;
+    if (bank == 0U || bank > MAX_MAPS)
         return;
-    magic = ugetw((void *)(end - 2U));
-    if (magic != 0x5242U)
+    if (neo_fpeekw(0x0000U, bank) == NEO_MB_MAGIC) {
+        neo_fpokew(NEO_ATEXT_OFF, bank, atext);
         return;
-    if (bank <= MAX_MAPS)
-        neo_bank_atext[bank] = atext;
+    }
+    neo_fpokew(NEO_ATEXT_OFF, bank, 0U);
+    if (atext < 20U || atext > 0xE000U)
+        return;
+    if (ugetw((void *)(end - 2U)) != 0x5242U)
+        return;
+    neo_fpokew(NEO_ATEXT_OFF, bank, atext);
     count = ugetw((void *)(end - 4U));
     tbl = end - 4U - (count << 1);
-    for (i = 0; i < count; i++) {
-        off = ugetw((void *)(tbl + (i << 1)));
+    while (count--) {
+        off = ugetw((void *)tbl);
+        tbl += 2U;
         if (off >= 0x1000U && off < 0xF000U)
-            uputc((uint16_t)bank, (void *)off);
+            uputc(bank, (void *)off);
+    }
+}
+
+static void neo_scan_far_ptrs(uint16_t sbk, uint16_t off, uint16_t lim,
+                              uint16_t pbank, uint16_t ubrk, const uint8_t *bmap)
+{
+    for (; off <= lim; off += 2U) {
+        uint16_t hi = neo_fpeekw(off + 2U, sbk);
+        if (hi <= MAX_MAPS) {
+            uint16_t dst = bmap[hi];
+            if (dst != 0U) {
+                uint16_t ptr = neo_fpeekw(off, sbk);
+                if (hi != pbank || (ptr >= 0x1000U && ptr < ubrk)) {
+                    neo_fpoke(off + 2U, sbk, dst & 0x7FU);
+                    off += 2U;
+                }
+            }
+        }
     }
 }
 
 void neo_fork_reloc(uint16_t banks)
 {
-    uint8_t pbank = (uint8_t)(banks & 0xFFU);
-    uint8_t cbank = (uint8_t)(banks >> 8);
-    uint16_t atext, end, magic, count, tbl, i, off;
-    uint32_t cbase = (uint32_t)cbank << 16;
-    uint16_t user_sp, sp_scan;
+    uint16_t pbank = banks & 0xFFU;
+    uint16_t cbank = banks >> 8;
+    uint8_t bmap[MAX_MAPS + 1];
+    uint16_t atext, end, count, tbl, i, off, user_sp, sp_scan;
 
-    if (pbank == 0 || pbank > MAX_MAPS || cbank == 0 || cbank > MAX_MAPS)
+    if (pbank == 0U || pbank > MAX_MAPS || cbank == 0U || cbank > MAX_MAPS)
         return;
-    atext = neo_bank_atext[pbank];
-    neo_bank_atext[cbank] = atext;
+    atext = neo_fpeekw(NEO_ATEXT_OFF, cbank);
     if (atext < 20U)
         return;
     end = 0x1000U + atext;
     if (end < 0x1014U || end > 0xF000U)
         return;
-    magic = far_read16(cbase | (end - 2U));
-    if (magic != 0x5242U)
+
+    memset(bmap, 0, sizeof(bmap));
+
+    if (neo_fpeekw(0x0000U, cbank) == NEO_MB_MAGIC) {
+        uint8_t pb[16], cb[16];
+        uint16_t nb = neo_collect_banks((uint8_t)pbank, pb);
+        uint16_t k, code_banks, coff;
+        if (nb == 0U || nb != neo_collect_banks((uint8_t)cbank, cb))
+            return;
+        code_banks = neo_fpeek(3U, cbank);
+        for (k = 0U; k < nb; k++) {
+            uint16_t pk = pb[k];
+            uint16_t ck = cb[k];
+            bmap[pk] = (uint8_t)(ck | ((k > 0U && k < code_banks) ? 0x80U : 0U));
+            neo_fpoke(8U + k, cbank, ck);
+            if (k > 0U) {
+                uint16_t bk = (ck << 8) | pk;
+                neo_mvn_xfer(bk, 0x0000U, 0x0000U, 0x7FFFU);
+                neo_mvn_xfer(bk, 0x8000U, 0x8000U, 0x7FFFU);
+            }
+        }
+        count = neo_fpeekw(6U, cbank);
+        for (i = 0U, coff = NEO_MB_RELOC_OFF; i < count; i++, coff += 3U) {
+            uint16_t bb = neo_fpeek(coff, cbank);
+            uint16_t slb = bb >> 4;
+            uint16_t dlb = bb & 0x0FU;
+            if (slb < nb && dlb < nb) {
+                uint16_t sb = cb[slb];
+                off = neo_fpeekw(coff + 1U, cbank);
+                if (neo_fpeek(off, sb) == pb[dlb])
+                    neo_fpoke(off, sb, cb[dlb]);
+            }
+        }
+    } else if (neo_fpeekw(end - 2U, cbank) == 0x5242U) {
+        bmap[pbank] = (uint8_t)cbank;
+        count = neo_fpeekw(end - 4U, cbank);
+        tbl = end - 4U - (count << 1);
+        for (i = 0U; i < count; i++, tbl += 2U) {
+            off = neo_fpeekw(tbl, cbank);
+            if (off >= 0x1000U && off < 0xF000U && neo_fpeek(off, cbank) == pbank)
+                neo_fpoke(off, cbank, cbank);
+        }
+    } else {
         return;
-
-    /* 1. Relocate static/global far-pointer bank bytes in child bank */
-    count = far_read16(cbase | (end - 4U));
-    tbl = end - 4U - (count << 1);
-    for (i = 0; i < count; i++) {
-        off = far_read16(cbase | (tbl + (i << 1)));
-        if (off >= 0x1000U && off < 0xF000U) {
-            volatile uint8_t __far *dst = (volatile uint8_t __far *)(cbase | off);
-            if (*dst == pbank)
-                *dst = cbank;
-        }
     }
 
-    /* 2. Relocate aligned 32-bit far pointers in child BSS/heap (end..u_break) */
-    for (off = (uint16_t)((end + 1U) & ~1U); off + 3U < udata.u_break && off < 0xEFFCU; off += 2U) {
-        volatile uint8_t __far *p = (volatile uint8_t __far *)(cbase | off);
-        if (p[2] == pbank && p[3] == 0x00U) {
-            uint16_t ptr = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-            if (ptr >= 0x1000U && ptr < udata.u_break) {
-                p[2] = cbank;
-                off += 2U;
-            }
-        }
+    if (udata.u_break > end + 4U) {
+        uint16_t lim = (udata.u_break < 0xF000U) ? (udata.u_break - 4U) : 0xEFFBU;
+        neo_scan_far_ptrs((uint8_t)cbank, (uint16_t)((end + 1U) & ~1U), lim,
+                          (uint8_t)pbank, udata.u_break, bmap);
     }
+    neo_scan_far_ptrs(0U, 0x0600U, 0x06CCU, (uint8_t)pbank, udata.u_break, bmap);
 
-    /* 3. Relocate aligned 32-bit far pointers in Bank 0 User DP ($0600..$06CF) */
-    for (off = 0x0600U; off <= 0x06CCU; off += 2U) {
-        volatile uint8_t __far *p = (volatile uint8_t __far *)(uint32_t)off;
-        if (p[2] == pbank && p[3] == 0x00U) {
-            uint16_t ptr = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-            if (ptr >= 0x1000U && ptr < udata.u_break) {
-                p[2] = cbank;
-                off += 2U;
-            }
-        }
-    }
-
-    /* 4. Relocate 32-bit far pointers & 24-bit JSL return addresses on child stack */
-    user_sp = far_read16(0x0003FEUL);
+    user_sp = *(volatile uint16_t *)0x03FEU;
     sp_scan = (user_sp >= 0x0700U && user_sp < 0x0FF0U) ? (user_sp + 14U) : 0x0700U;
     for (off = sp_scan; off <= 0x0FFDU; off++) {
-        volatile uint8_t __far *p = (volatile uint8_t __far *)(uint32_t)off;
-        uint16_t ptr = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-        if (off <= 0x0FFCU && p[2] == pbank && p[3] == 0x00U && ptr >= 0x1000U && ptr < 0xF000U) {
-            p[2] = cbank;
-            off += 2U;
-        } else if (p[2] == pbank && ptr >= 0x1010U && ptr < end) {
-            p[2] = cbank;
-            off += 2U;
+        uint8_t *sp = (uint8_t *)off;
+        uint16_t bk = sp[2];
+        if (bk <= MAX_MAPS && bmap[bk] != 0U) {
+            uint16_t dst_m = bmap[bk];
+            uint16_t ptr = *(uint16_t *)sp;
+            if ((off <= 0x0FFCU && sp[3] == 0U &&
+                 ((bk == pbank && ptr >= 0x1000U && ptr < 0xF000U) ||
+                  (bk != pbank && (ptr == 0U || ptr >= 0x0100U)))) ||
+                (bk == pbank && ptr >= 0x1010U && ptr < end) ||
+                ((dst_m & 0x80U) && ptr >= 0x0100U)) {
+                sp[2] = (uint8_t)(dst_m & 0x7FU);
+                off += 2U;
+            }
         }
     }
 }
@@ -427,36 +629,37 @@ static uint32_t ymdhms_to_epoch(uint16_t year, uint8_t mon, uint8_t mday,
     static const uint16_t mdays[12] = {
         0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
     };
-    uint32_t days;
-    uint16_t y;
+    uint16_t days;
 
-    if (year < 1970U || mon < 1U || mon > 12U || mday < 1U || mday > 31U)
+    if (year < 1970U || year > 2099U || mon < 1U || mon > 12U || mday < 1U || mday > 31U)
         return 0UL;
 
-    days = (uint32_t)(year - 1970U) * 365UL;
-    for (y = 1970U; y < year; y++) {
-        if ((y % 4U == 0U && y % 100U != 0U) || (y % 400U == 0U))
-            days++;
-    }
-    days += (uint32_t)mdays[mon - 1U];
-    if (mon > 2U && ((year % 4U == 0U && year % 100U != 0U) || (year % 400U == 0U)))
+    days = (uint16_t)((year - 1970U) * 365U + ((year - 1969U) >> 2)
+                      + mdays[mon - 1U] + (mday - 1U));
+    if (mon > 2U && (year & 3U) == 0U)
         days++;
-    days += (uint32_t)(mday - 1U);
-    return ((days * 24UL + (uint32_t)hr) * 60UL + (uint32_t)min) * 60UL + (uint32_t)sec;
+    return ((((uint32_t)days * 24UL + (uint32_t)hr) * 60UL) + (uint32_t)min) * 60UL + (uint32_t)sec;
+}
+
+static uint16_t neo_rtc_read7(uint8_t *r)
+{
+    uint16_t i;
+    for (i = 0U; i < 7U; i++) {
+        if (!neo_rtc_read_reg((uint8_t)i, r + i))
+            return 0U;
+    }
+    return 1U;
 }
 
 void neo_rtc_sync_tod(void)
 {
     uint8_t r[7];
-    uint8_t i;
     uint8_t sec, min, hr, mday, mon, yr;
     uint32_t epoch;
     time_t t;
 
-    for (i = 0U; i < 7U; i++) {
-        if (!neo_rtc_read_reg(i, &r[i]))
-            return;
-    }
+    if (!neo_rtc_read7(r))
+        return;
     sec  = bcd2bin(r[0] & 0x7FU);
     min  = bcd2bin(r[1] & 0x7FU);
     hr   = bcd2bin(r[2] & 0x3FU);
@@ -486,16 +689,13 @@ int plt_rtc_read(void)
 {
     struct cmos_rtc cmos;
     uint8_t r[7];
-    uint8_t i;
     uint16_t len = sizeof(struct cmos_rtc);
 
     if (udata.u_count < len)
         len = udata.u_count;
-    for (i = 0U; i < 7U; i++) {
-        if (!neo_rtc_read_reg(i, &r[i])) {
-            udata.u_error = EIO;
-            return -1;
-        }
+    if (!neo_rtc_read7(r)) {
+        udata.u_error = EIO;
+        return -1;
     }
     cmos.type = CMOS_RTC_BCD;
     cmos.data.bytes[0] = 0x20U;

@@ -1,0 +1,23 @@
+diff --git a/Kernel/syscall_exec16.c b/Kernel/syscall_exec16.c
+index e24b6912..733f1d83 100644
+--- a/Kernel/syscall_exec16.c
++++ b/Kernel/syscall_exec16.c
+@@ -4,6 +4,8 @@
+ #include <printf.h>
+ #include <exec.h>
+ 
++extern int neo_exec_load_extra(inoptr ino, struct exec *hdr);
++
+ /* We don't share this routine between the exec routines as we optimise the
+    8bit one differently */
+ static void close_on_exec(void)
+@@ -216,6 +218,9 @@ arg_t _execve(void)
+ 	   that on 8bit boxes, but defer it to brk/sbrk() */
+ 	uzero((uint8_t *)progptr, bss);
+ 
++	if (neo_exec_load_extra(ino, &hdr) < 0)
++		goto nogood4;
++
+ 	/* Wipe zero page/direct page spaces if present */
+ #ifdef DP_SIZE
+ 	uzero((uint8_t *)DP_BASE, DP_SIZE);
