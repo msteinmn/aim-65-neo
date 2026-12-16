@@ -52,6 +52,8 @@
       "md": [
         "Fuzix-65816-ABI-architecture.md",
         "Fuzix-AIM-65-NEO.md",
+        "Fuzix-Math-ROM-Integration-Spec.md",
+        "Fuzix-Programmers-Manual.md",
         "Fuzix-shell-manual.md",
         "Fuzix-userland.md"
       ],
