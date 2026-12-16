@@ -35,6 +35,78 @@ from .config import (
 
 from .hal import setup_aim65, setup_neo
 
+import socket
+import select
+import threading
+
+class TcpConsoleAdapter:
+    """Bridges the UART console to a TCP socket for external terminal clients."""
+    def __init__(self, host="127.0.0.1", port=0):
+        self.host = host
+        self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server_sock.bind((host, port))
+        self.port = self.server_sock.getsockname()[1]
+        self.server_sock.listen(1)
+        self.server_sock.setblocking(False)
+        self.client_sock = None
+        self.rx_queue = bytearray()
+        self.lock = threading.Lock()
+        self._stop = False
+        self._thread = threading.Thread(target=self._accept_loop, daemon=True)
+        self._thread.start()
+
+    def _accept_loop(self):
+        while not self._stop:
+            try:
+                r, _, _ = select.select([self.server_sock], [], [], 0.2)
+                if self.server_sock in r:
+                    if self.client_sock:
+                        try: self.client_sock.close()
+                        except: pass
+                    self.client_sock, _ = self.server_sock.accept()
+                    self.client_sock.setblocking(False)
+            except Exception: pass
+
+    def poll_rx(self, rx_fifo):
+        if self.client_sock:
+            try:
+                r, _, _ = select.select([self.client_sock], [], [], 0)
+                if self.client_sock in r:
+                    data = self.client_sock.recv(1024)
+                    if data:
+                        with self.lock: self.rx_queue.extend(data)
+                    else:
+                        self.client_sock.close()
+                        self.client_sock = None
+            except Exception:
+                try: self.client_sock.close()
+                except: pass
+                self.client_sock = None
+        maxlen = rx_fifo.maxlen or 64
+        with self.lock:
+            while self.rx_queue and len(rx_fifo) < maxlen:
+                b = self.rx_queue.pop(0)
+                rx_fifo.append(0x0D if b in (0x0A, 0x0D) else (b & 0x7F))
+
+    def on_tx(self, value):
+        if self.client_sock:
+            try: self.client_sock.sendall(bytes([value & 0xFF]))
+            except Exception:
+                try: self.client_sock.close()
+                except: pass
+                self.client_sock = None
+
+    def reset(self): pass
+    def close(self):
+        self._stop = True
+        if self.client_sock:
+            try: self.client_sock.close()
+            except: pass
+        try: self.server_sock.close()
+        except: pass
+
+
 
 class TerminalHandler:
     def __init__(self):
@@ -142,6 +214,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--fuzix",
         action="store_true",
         help="Boot FUZIX kernel image into RAM (with SD image attached)",
+    )
+    parser.add_argument(
+        "--console-tcp", type=int, default=None, metavar="PORT",
+        help="Expose console on TCP port (0=auto) instead of stdin/stdout.",
     )
     parser.add_argument(
         "--fuzix-hex",
@@ -361,6 +437,16 @@ def main(argv: list[str] | None = None) -> int:
         hal_devices = setup_neo(mem, sd_image=args.sd_image, enable_teensy_fpu=args.teensy_fpu)
         cpu.irq_check = lambda: bool(hal_devices["via"].irq_active or (hal_devices.get("kbd") is not None and hal_devices["kbd"].irq_active))
 
+    tcp_adapter = None
+    if getattr(args, "console_tcp", None) is not None:
+        uart_dev = next((d for d in hal_devices.values() if type(d).__name__ == "XR68M752"), None)
+        if uart_dev:
+            tcp_adapter = TcpConsoleAdapter(port=args.console_tcp)
+            print(f"[INFO] Console bridged to TCP port {tcp_adapter.port}", file=sys.stderr)
+            uart_dev.chan_a.console = tcp_adapter
+        else:
+            print("[WARN] XR68M752 not found, cannot attach TCP console", file=sys.stderr)
+
     riot_kb = hal_devices.get("riot")
     display = hal_devices.get("display")
 
@@ -542,6 +628,8 @@ def main(argv: list[str] | None = None) -> int:
             disp_text = disp_text.ljust(20)[:20]
             print(f"[{disp_text}]", file=sys.stderr)
 
+    if tcp_adapter:
+        tcp_adapter.close()
     return exit_code
 
 

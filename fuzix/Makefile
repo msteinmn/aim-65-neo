@@ -43,12 +43,13 @@ ALL_OBJS  := $(CORE_OBJS) $(PLT_OBJS) $(ASM_OBJS)
 LIBC_A         := $(BLD_DIR)/libc/libc.a
 LIBREADLINE_A  := $(BLD_DIR)/libc/libreadline.a
 USERLAND_STAMP := $(BLD_DIR)/.userland_built
+MICROPYTHON_BIN := userland/bin/python.bin
 SD_IMG         := ../build/fuzix_sd.img
 FUZIX_ROM      := ../build/rom/Fuzix_ROM.raw
 
-.PHONY: all deps kernel rom libc userland sd clean dirs
+.PHONY: all deps kernel rom libc userland micropython sd clean dirs
 
-all: kernel rom libc userland sd
+all: kernel rom libc userland micropython sd
 
 kernel: deps $(BLD_DIR)/fuzix.hex
 
@@ -57,6 +58,8 @@ rom: $(FUZIX_ROM)
 libc: deps $(LIBC_A) $(LIBREADLINE_A)
 
 userland: $(USERLAND_STAMP)
+
+micropython: $(MICROPYTHON_BIN)
 
 sd: $(SD_IMG)
 	@echo "[OK] Linked $(BLD_DIR)/fuzix.hex ($(words $(ALL_OBJS)) objects)."
@@ -152,7 +155,10 @@ $(USERLAND_STAMP): $(LIBC_A) $(LIBREADLINE_A) $(PATCH_STAMP) tools/build_userlan
 	$(PYTHON) tools/build_userland.py --batch
 	@touch $@
 
-$(SD_IMG): $(USERLAND_STAMP) tools/mk_sdcard.py userland/init.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm
+$(MICROPYTHON_BIN): $(LIBC_A) tools/build_micropython.py $(wildcard ../Python/port-fuzix/*.c ../Python/port-fuzix/*.h)
+	$(PYTHON) tools/build_micropython.py
+
+$(SD_IMG): $(USERLAND_STAMP) $(MICROPYTHON_BIN) tools/mk_sdcard.py userland/init.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm
 	$(PYTHON) tools/mk_sdcard.py
 
 $(FUZIX_ROM): $(BLD_DIR)/fuzix.hex tools/pack_flash_kernel.py

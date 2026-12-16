@@ -100,7 +100,8 @@ A full-screen editor over the DUART is a different experience from the AIM-65 li
 
 ## 6. Software development on the NEO itself
 
-- **`cc`** — the Fuzix C compiler running natively; plus `cpp`, `as`/`assembler`, `ld`, `ar`, `make`, `copt`, `lorder`, `v7yacc`
+- **`python` (`/bin/python`) — MicroPython v1.29.0 shipped out of the box** as a 10-bank FUZIX executable (256 KiB GC heap, Bank `$25` IEEE-754 `math` + Teensy FPU via `neo`, POSIX `open()`/`os`/`time`, pipes, raw-`termios` REPL with `Ctrl-C`, root-gated `machine` HAL for `/dev/rtc` + VIA `Pin`/`Signal`/`SoftSPI`, and concurrent multi-process execution)
+- **`cc`** — the Fuzix C compiler running natively (optional upstream package); plus `cpp`, `as`/`assembler`, `ld`, `ar`, `make`, `copt`, `lorder`, `v7yacc`
 - Languages: **C, BASIC, BCPL, Forth (`fforth`), Tcl (`picol`), PILOT (`rpilot`)**, assembler, yacc
 - 6809 cross tools (`as09`, `ld09`, `dasm09`) if you want the NEO to build for other retro targets
 - `size`, `chmem`, `decomp16`, `od` for binary inspection
@@ -213,7 +214,7 @@ Upstream builds 6502/65C816 with cc65, which has **no float and no 64-bit long l
 
 1. **Preemption-safe Bank `$25` kernel integration (implemented):** `KernelLow` starts at `$00:1060` so `$00:1000..$00:105F` is reserved exclusively for `Math_ROM.raw` (`D = $1000`). `tricks.s` context-switches the 95-byte per-process Math Direct Page (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`) across 100 Hz VIA preemption, `main.c` defers signal delivery while `PBR == $25`, and `Math_ROM.raw` protects Teensy 4.1 HW FPU MMIO (`$00:A840..$00:A87F`) with `SEI`/`PLP`. On boot, FUZIX defaults to SW mode (`$00:105F = 0`) and prints `Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present|absent)`.
 2. **Calypsi `libm.a`, `<math.h>`, `<neo_math.h>`, and `_Float32*` operator overrides (implemented):** Linking `fuzix/build/libc/libm.a` (`build_userland.py --lm`) routes standard `<math.h>` functions (`sqrtf`, `sinf`, `cosf`, `tanf`, `expf`, `logf`, `atan2f`, `powf`, etc.) and plain C `float` `+`/`-`/`*`/`/` expressions straight to Bank `$25` (while enabling float32 `%f`/`%e`/`%g` `printf`/`scanf` I/O), shrinking binaries and delivering 3.6x–25x SW speedups or up to 299x with the Teensy 4.1 HW FPU—with zero syscall overhead.
-3. **Console & programmatic HW/SW toggling with automatic fallback (implemented):** `/bin/fpu` (`status`, `on`/`hw`, `off`/`sw`, `check`, `run <hw|sw> <cmd>`) and `<neo_math.h>` (`neo_fpu_available()`, `neo_fpu_enable()`, `neo_fpu_disable()`, `neo_fpu_set_mode()`, `neo_fpu_get_mode()`) switch between 65C816 SW and Teensy 4.1 HW FPU at runtime, falling back automatically to SW mode if the Teensy is not installed.
+3. **MicroPython `math` & `neo` integration plus console/C HW/SW toggling (implemented):** `/bin/python` links directly against `libm.a` / Bank `$25` `Math_ROM.raw` and exposes `neo.fpu_available()` / `neo.fpu_mode()` alongside `/bin/fpu` and `<neo_math.h>`.  `/bin/fpu` (`status`, `on`/`hw`, `off`/`sw`, `check`, `run <hw|sw> <cmd>`) and `<neo_math.h>` (`neo_fpu_available()`, `neo_fpu_enable()`, `neo_fpu_disable()`, `neo_fpu_set_mode()`, `neo_fpu_get_mode()`) switch between 65C816 SW and Teensy 4.1 HW FPU at runtime, falling back automatically to SW mode if the Teensy is not installed.
 4. **Native `fcc` soft-float bridge (planned follow-up):** Once on-target `cc`/`fcc` is brought up, its float helper symbols can map directly onto Bank `$25` `JSL` stubs using the `/usr/include/math_syms.inc` symbols already installed on `build/fuzix_sd.img`.
 
 ---
@@ -361,7 +362,8 @@ Ranked by value **to the NEO specifically**, not by generality.
 
 ### Building and cold-booting from Flash Bank `$27`
 
-    make fuzix                                  # kernel + Fuzix_ROM.raw + libc/libm + 72 apps + build/fuzix_sd.img
+    make fuzix                                  # kernel + Fuzix_ROM.raw + libc/libm + 73 apps (incl. /bin/python) + build/fuzix_sd.img
+    make fuzix-python                           # rebuild libc/libm + /bin/python + build/fuzix_sd.img
     make flash-image                            # 512 KiB SST39VF040 image -> build/rom/aim65_neo_flash_512k.bin
     ./run_sim.sh --sd-image build/fuzix_sd.img  # cold-boot hda1 from $FFFC via Bank $27 (hold ESC to stay in Monitor)
     make dual-sd && ./run_sim.sh --sd-image build/dual_sd.img  # dual-boot: Monitor/SD-DOS default, run SD> FUZIX for hda2
@@ -383,6 +385,9 @@ Ranked by value **to the NEO specifically**, not by generality.
     cal 12 2026
     fpu status                       # Bank $25 Math ROM & Teensy 4.1 HW FPU status (SW default)
     fpu on && fpu status && fpu off  # toggle Teensy HW FPU (falls back to SW if absent)
+    python -c 'import math, neo; print(math.sqrt(2), neo.mem_info()["heap_total"])'
+    echo 'print(6 * 7)' | /bin/python
+    python                           # interactive MicroPython v1.29.0 REPL (Ctrl-D to exit)
     echo n | fsck -a /dev/hda1       # non-destructive superblock check on live root
 
 ### Once optional upstream packages (`cc`, `vi`/`levee`, `dosread`, `netd`) are added

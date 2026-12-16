@@ -430,8 +430,18 @@ class _UARTChannel:
         if self.console is not None:
             self.console.reset()
 
+    def _rts_asserted(self) -> bool:
+        if (self.efr & 0x40) == 0:
+            return True
+        if (self.mcr & 0x02) == 0:
+            return False
+        halt_level = ((self.tcr >> 4) & 0x0F) * 4
+        if halt_level > 0 and len(self.rx_fifo) >= halt_level:
+            return False
+        return True
+
     def poll_host_input(self) -> None:
-        if self.console is not None:
+        if self.console is not None and self._rts_asserted():
             self.console.poll_rx(self.rx_fifo)
 
     def read_reg(self, reg_offset: int) -> int:

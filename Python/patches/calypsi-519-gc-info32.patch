@@ -1,0 +1,69 @@
+diff --git a/py/gc.h b/py/gc.h
+index 0000000..1111111 100644
+--- a/py/gc.h
++++ b/py/gc.h
+@@ -73,15 +73,15 @@ size_t gc_nbytes(const void *ptr);
+ void *gc_realloc(void *ptr, size_t n_bytes, bool allow_move);
+ 
+ typedef struct _gc_info_t {
+-    size_t total;
+-    size_t used;
+-    size_t free;
+-    size_t max_free;
+-    size_t num_1block;
+-    size_t num_2block;
+-    size_t max_block;
++    mp_uint_t total;
++    mp_uint_t used;
++    mp_uint_t free;
++    mp_uint_t max_free;
++    mp_uint_t num_1block;
++    mp_uint_t num_2block;
++    mp_uint_t max_block;
+     #if MICROPY_GC_SPLIT_HEAP_AUTO
+-    size_t max_new_split;
++    mp_uint_t max_new_split;
+     #endif
+ } gc_info_t;
+ 
+diff --git a/py/gc.c b/py/gc.c
+index 0000000..1111111 100644
+--- a/py/gc.c
++++ b/py/gc.c
+@@ -802,7 +802,7 @@ void gc_info(gc_info_t *info) {
+     info->max_block = 0;
+     for (mp_state_mem_area_t *area = &MP_STATE_MEM(area); area != NULL; area = NEXT_AREA(area)) {
+         bool finish = false;
+-        info->total += area->gc_pool_end - area->gc_pool_start;
++        info->total += (mp_uint_t)((uintptr_t)area->gc_pool_end - (uintptr_t)area->gc_pool_start);
+         for (size_t block = 0, len = 0, len_free = 0; !finish;) {
+             MICROPY_GC_HOOK_LOOP(block);
+             size_t kind = ATB_GET_KIND(area, block);
+@@ -871,7 +871,7 @@ void gc_info_fast(gc_info_t *info) {
+     const uint8_t lut[16] = {2, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+     for (mp_state_mem_area_t *area = &MP_STATE_MEM(area); area != NULL; area = NEXT_AREA(area)) {
+         size_t free_blocks = 0;
+-        info->total += area->gc_pool_end - area->gc_pool_start;
++        info->total += (mp_uint_t)((uintptr_t)area->gc_pool_end - (uintptr_t)area->gc_pool_start);
+         for (size_t i = 0; i < area->gc_alloc_table_byte_len; i++) {
+             uint8_t atb = area->gc_alloc_table_start[i];
+             free_blocks += lut[atb & 0xF] + lut[atb >> 4];
+@@ -1323,13 +1323,13 @@ void gc_free(void *ptr) {
+ void gc_dump_info(const mp_print_t *print) {
+     gc_info_t info;
+     gc_info(&info);
+-    mp_printf(print, "GC: total: %u, used: %u, free: %u",
+-        (uint)info.total, (uint)info.used, (uint)info.free);
++    mp_printf(print, "GC: total: " UINT_FMT ", used: " UINT_FMT ", free: " UINT_FMT,
++        info.total, info.used, info.free);
+     #if MICROPY_GC_SPLIT_HEAP_AUTO
+-    mp_printf(print, ", max new split: %u", (uint)info.max_new_split);
++    mp_printf(print, ", max new split: " UINT_FMT, info.max_new_split);
+     #endif
+-    mp_printf(print, "\n No. of 1-blocks: %u, 2-blocks: %u, max blk sz: %u, max free sz: %u\n",
+-        (uint)info.num_1block, (uint)info.num_2block, (uint)info.max_block, (uint)info.max_free);
++    mp_printf(print, "\n No. of 1-blocks: " UINT_FMT ", 2-blocks: " UINT_FMT ", max blk sz: " UINT_FMT ", max free sz: " UINT_FMT "\n",
++        info.num_1block, info.num_2block, info.max_block, info.max_free);
+ }
+ 
+ void gc_dump_alloc_table(const mp_print_t *print) {

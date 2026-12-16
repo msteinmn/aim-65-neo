@@ -37,6 +37,7 @@ PKG_NAME="$(basename "${PKG_DIR}")"
 PKG_PARENT="$(dirname "${PKG_DIR}")"
 
 FUZIX_MODE=0
+WEB_MODE=0
 CUSTOM_SD=0
 QUIET_MODE=1
 FORWARD_ARGS=()
@@ -48,6 +49,9 @@ for arg in "$@"; do
         --sd-image|--sd-image=*)
             CUSTOM_SD=1
             FORWARD_ARGS+=("${arg}")
+            ;;
+        --web)
+            WEB_MODE=1
             ;;
         --verbose)
             QUIET_MODE=0

@@ -175,7 +175,7 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo math-rom flash-image calypsi cmd fort fort-host os-sd dual-sd fuzix fuzix-rom clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos go-vm test-go-vm python python-vm test-python-vm test-fuzix test-hw
+.PHONY: all build-all parity neo math-rom flash-image calypsi cmd fort fort-host os-sd dual-sd fuzix fuzix-rom fuzix-python clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos go-vm test-go-vm python python-vm test-python-vm test-fuzix test-hw
 
 PYTEST_XDIST = $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
 PYTEST_FLAGS = $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
@@ -402,6 +402,9 @@ fuzix: check-tools dirs math-rom
 
 fuzix-rom: check-tools dirs
 	$(MAKE) -C fuzix HOSTCC="$(HOST_CC)" PYTHON="$(PYTHON)" rom
+
+fuzix-python: check-tools dirs math-rom
+	$(MAKE) -C fuzix HOSTCC="$(HOST_CC)" PYTHON="$(PYTHON)" libc micropython sd
 
 $(FLASH_512K_BIN): $(TARGET_STAMP) $(MATH_ROM_RAW) $(FUZIX_ROM_RAW) tools/build_flash_image.py
 	$(PYTHON) tools/build_flash_image.py --rom-dir $(ROM_DIR) --out $@

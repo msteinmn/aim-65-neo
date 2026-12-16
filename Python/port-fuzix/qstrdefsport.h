@@ -1,0 +1,10 @@
+// FUZIX port-specific QSTRs
+Q(FileIO)
+Q(r)
+Q(rb)
+Q(w)
+Q(wb)
+Q(a)
+Q(ab)
+Q(/usr/lib/python)
+Q(/)

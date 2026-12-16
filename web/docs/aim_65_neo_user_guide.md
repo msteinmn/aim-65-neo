@@ -47,8 +47,9 @@ From the repository root, build the image that matches your workflow:
 | Target Command | Output Image | Size & Partition Layout | Boot Behavior |
 |---|---|---|---|
 | `make os-sd` | `build/os_sd.img` | 32 MB — Partition 1: FAT16 (`$06`) with `/BIN/*.PGZ`, Fortran, Go, MicroPython, `/MONITOR.S` | Boots Monitor (`<`) / SD-DOS (`>`) |
-| `make fuzix` | `build/fuzix_sd.img` | 3 MB — Partition 1: FUZIX 0.5 (`$7F`, `/dev/hda1`, 59 utilities) | Auto-boots FUZIX 0.5 directly (`# `) |
-| `make dual-sd` | `build/dual_sd.img` | 34 MB — Part 1 (`$06`, active `$80`): FAT16 SD-DOS (LBA `2048–65535`); Part 2 (`$7F`): FUZIX 0.5 (`/dev/hda2`, LBA `65536–69631`) | Boots Monitor (`<`); run `SD> FUZIX` on demand |
+| `make fuzix` | `build/fuzix_sd.img` | 17 MB — Partition 1: FUZIX 0.5 (`$7F`, `/dev/hda1`, 73 binaries incl. `/bin/python` & `/bin/fpu`) | Auto-boots FUZIX 0.5 directly (`# `) |
+| `make fuzix-python` | `build/fuzix_sd.img` | Rebuilds `libc`/`libm`, FUZIX MicroPython v1.29.0 (`/bin/python`), and `fuzix_sd.img` | Auto-boots FUZIX 0.5 directly (`# `) |
+| `make dual-sd` | `build/dual_sd.img` | 48 MB — Part 1 (`$06`, active `$80`): FAT16 SD-DOS (LBA `2048–65535`); Part 2 (`$7F`): FUZIX 0.5 (`/dev/hda2`, LBA `65536–98303`) | Boots Monitor (`<`); run `SD> FUZIX` on demand (default for `./run_sim.sh`) |
 | `make dual-sd DUAL_ACTIVE=fuzix` | `build/dual_sd.img` | Same dual-boot layout, with Partition 2 (`$7F`) marked active (`$80`) | Auto-boots FUZIX 0.5 on `hda2`; hold `ESC` at reset for Monitor/SD-DOS |
 
 To build everything needed for both **Flash** and a **dual-boot SD card** in one step:
@@ -132,7 +133,7 @@ You can run the full AIM-65 NEO Monitor, SD-DOS, Language ROMs, Shared Math ROM,
 * **Python 3.7+**
 * **Calypsi 65816 toolchain** (`as65816`, `ln65816`, `cc65816`, `nlib`) in `PATH` (if building ROMs or SD images from source)
 
-### 3.1 Launching Standard SD-DOS Mode
+### 3.1 Launching the Simulator (Default Dual-Boot Mode)
 
 From the repository root, run:
 
@@ -140,19 +141,19 @@ From the repository root, run:
 ./run_sim.sh -q
 ```
 
-* If `build/rom/*.raw` or `build/os_sd.img` are missing, `run_sim.sh` automatically runs `make` before booting.
-* The script launches `aim65_neo_sim` (`--system neo`), mounts `build/os_sd.img` by default, and loads the complete Flash map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000` and `Fuzix_ROM.raw` at `$270000`).
-* You will see the `ROCKWELL AIM 65` banner and the Monitor prompt (`<`). Type `>` to enter `SD>`.
+* `run_sim.sh` mounts **`build/dual_sd.img`** by default (auto-building ROMs and `build/dual_sd.img` if missing) and loads the complete Flash map (`$200000–$27FFFF`, including `Math_ROM.raw` at `$250000` and `Fuzix_ROM.raw` at `$270000`).
+* With the default FAT16-active dual-boot layout, you land at the `ROCKWELL AIM 65` banner and Monitor prompt (`<`). Type `>` to enter `SD>` for FAT16 tools, or run **`SD> FUZIX`** anytime to cold-launch FUZIX 0.5 (with `/bin/python` MicroPython v1.29.0) on `/dev/hda2`.
+* To mount a single-OS FAT16 SD-DOS image instead, pass `--sd-image build/os_sd.img`.
 
 ### 3.2 Running the Simulator with Dual-Boot (`build/dual_sd.img`)
 
 #### Mode A — Boot into Monitor/SD-DOS, Launch FUZIX on Demand (Default)
 
-Build the dual-boot image with FAT16 active and pass it via `--sd-image`:
+Build the dual-boot image with FAT16 active and launch the simulator (`build/dual_sd.img` is the default):
 
 ```bash
 make dual-sd
-./run_sim.sh --sd-image build/dual_sd.img -q
+./run_sim.sh -q
 ```
 
 The simulator boots to the Monitor `<` prompt. Enter SD-DOS and launch FUZIX whenever you want:
@@ -172,7 +173,7 @@ Build the dual-boot image with Partition 2 marked active (`$80`), then boot the 
 
 ```bash
 make dual-sd DUAL_ACTIVE=fuzix
-./run_sim.sh --sd-image build/dual_sd.img -q
+./run_sim.sh -q
 ```
 
 * At power-on, the simulator automatically detects the active `$7F` partition and boots directly into FUZIX 0.5 (`# ` prompt) with `/dev/hda2` mounted as root.
@@ -215,7 +216,7 @@ Connect the AIM-65 NEO to your workstation via USB and open a serial terminal se
 
 ### Step 2: Open a Terminal Session
 
-Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit, no hardware flow control) with your preferred terminal emulator:
+Use **115200 baud, 8N1** (8 data bits, no parity, 1 stop bit; Channel A also supports hardware RTS/CTS flow control under FUZIX for lossless terminal pastes) with your preferred terminal emulator:
 
 * **`tools/neo.py term` (macOS / Linux — recommended for file transfers):**
   ```bash

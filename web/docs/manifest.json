@@ -48,14 +48,15 @@
       "pdf": []
     },
     {
-      "name": "Fuzix",
+      "name": "Fuzix_UNIX",
       "md": [
         "Fuzix-65816-ABI-architecture.md",
         "Fuzix-AIM-65-NEO.md",
         "Fuzix-Math-ROM-Integration-Spec.md",
         "Fuzix-Programmers-Manual.md",
         "Fuzix-shell-manual.md",
-        "Fuzix-userland.md"
+        "Fuzix-userland.md",
+        "micropython_on_fuzix_implementation_plan.md"
       ],
       "pdf": []
     },
@@ -101,6 +102,13 @@
         "IRQ_Handler.md",
         "SD-DOS User and API Guide.md",
         "UART_file_transfer_specification.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Web-Terminal",
+      "md": [
+        "AIM-65_NEO_Web_Terminal.md"
       ],
       "pdf": []
     }

@@ -42,7 +42,7 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 
 - **Python test dependencies** — `pytest`, `pytest-xdist`, `pytest-sugar` (installed by `make setup-deps`)
 - **MicroPython source (`v1.29.0`)** — cloned into `Python/micropython/` and patched by `make setup-deps` / `make python-vm`
-- **FUZIX 0.5 upstream source** — sparse-cloned into `fuzix/upstream/fuzix-65816/` at pinned commit `f469e587` and patched from `fuzix/patches/01`–`07` automatically by `make fuzix`
+- **FUZIX 0.5 upstream source** — sparse-cloned into `fuzix/upstream/fuzix-65816/` at pinned commit `f469e587` and patched from `fuzix/patches/01`–`10` automatically by `make fuzix`
 
 > **Which target needs what:** `make` / `make build-all` need the Core Build + Host
 > tools. `make test-full` optionally needs `gfortran`. `make cpld` additionally
@@ -64,7 +64,8 @@ and audits every tool below, printing `[OK]` / `[MISSING]` for each. It fails if
 | `make go-vm` | Build the `gozc` Go bytecode compiler, host VM (`goz_vm_host`), and 65C816 Go VM (`build/cmd/GO.PGZ`) |
 | `make python-vm` | Build MicroPython for AIM-65 NEO (`build/cmd/PYTHON.PGZ`) |
 | `make os-sd` | Generate the FAT16 OS SD-card image (`build/os_sd.img`, including `/BIN/*.PGZ`, `/FORTRAN/*.FOR`, and `/GO/*.GOZ`) |
-| `make fuzix` | Clone/patch upstream FUZIX 0.5 and build kernel, Bank `$27` `Fuzix_ROM.raw`, `libc.a`, 59 userland binaries (+ 3 hard links), and `build/fuzix_sd.img` |
+| `make fuzix` | Clone/patch upstream FUZIX 0.5 and build kernel, Bank `$27` `Fuzix_ROM.raw`, `libc.a`/`libm.a`, 73 userland binaries (incl. `/bin/python` & `/bin/fpu`, + 3 hard links), and `build/fuzix_sd.img` |
+| `make fuzix-python` | Rebuild `libc`/`libm`, FUZIX MicroPython v1.29.0 (`/bin/python`), and `build/fuzix_sd.img` |
 | `make fuzix-rom` | Rebuild only the packed 64 KB Bank `$27` FUZIX Flash image (`build/rom/Fuzix_ROM.raw`) |
 | `make dual-sd` | Combine `build/os_sd.img` (Partition 1, FAT16, macOS-mountable) and `build/fuzix_sd.img` (Partition 2, FUZIX `$7F`, `hda2`) into `build/dual_sd.img` (`DUAL_ACTIVE=fat\|fuzix`, default `fat`) |
 | `make flash-image` | Assemble Banks `$20`–`$25` and `$27` into the unified 512 KB SST39VF040 Flash image (`build/rom/aim65_neo_flash_512k.bin`; Bank `$26` erased `0xFF`) |
@@ -95,7 +96,7 @@ make build-all   →  incremental rebuild:
   python-vm      →  build MicroPython (/BIN/PYTHON.PGZ)
   os-sd          →  generate FAT16 OS SD-card image (build/os_sd.img)
   go-vm          →  build gozc compiler, host Go VM, and /BIN/GO.PGZ
-  fuzix          →  build FUZIX 0.5 kernel, Fuzix_ROM.raw (Bank $27), libc, 59 binaries & build/fuzix_sd.img
+  fuzix          →  build FUZIX 0.5 kernel, Fuzix_ROM.raw (Bank $27), libc/libm, 73 binaries (incl. /bin/python) & build/fuzix_sd.img
   flash-image    →  assemble unified 512 KB SST39VF040 Flash image (build/rom/aim65_neo_flash_512k.bin)
   checksum       →  print SHA-256 of all .raw ROM images + aim65_neo_flash_512k.bin
   teensy-fpu-host → build & verify Teensy 4.1 hardware FPU host simulation
@@ -130,23 +131,23 @@ reassembles it, and compares SHA-256 hashes to guarantee byte-exact parity:
 | `build/build_math_rom` | Host builder merging `cg_num32.c` + hand-tuned 65C816 assembly into `Math_ROM.raw` |
 | `build/fort_host` | Native (host) Fortran compiler binary |
 | `build/os_sd.img` | Pre-built FAT16 SD-DOS SD-card image |
-| `build/fuzix_sd.img` | Pre-built bootable FUZIX 0.5 SD-card image (MBR partition 1 type `$7F`, 59 binaries + 3 hard links) |
-| `build/dual_sd.img` | Pre-built dual-boot SD-card image (Partition 1: FAT16 SD-DOS, Partition 2: FUZIX 0.5 `hda2`; built via `make dual-sd`) |
+| `build/fuzix_sd.img` | Pre-built bootable FUZIX 0.5 SD-card image (MBR partition 1 type `$7F`, 16 MiB fs, 73 binaries incl. `/bin/python` + 3 hard links) |
+| `build/dual_sd.img` | Pre-built dual-boot SD-card image (Partition 1: FAT16 SD-DOS, Partition 2: FUZIX 0.5 `hda2` with `/bin/python`; default for `./run_sim.sh`) |
 | `build/cpld/` | CPLD synthesis artifacts |
 
 ## Running Tests
 
-The project has **511 tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Teensy 4.1 hardware FPU (including host bus/FPU & simulator tests), RP2040 CPLD programmer & display driver tests, Fortran (`FOR-NEO`), Go (`GO.PGZ`), MicroPython (`PYTHON.PGZ`), and FUZIX 0.5 (kernel/boot, 59-binary userland, and Flash Bank `$27` autonomous cold boot).
+The project has **550+ tests** total across Monitor, SD-DOS, Editor, Language ROMs, Calypsi C, Shared Math ROM, Teensy 4.1 hardware FPU (including host bus/FPU & simulator tests), RP2040 CPLD programmer & display driver tests, Fortran (`FOR-NEO`), Go (`GO.PGZ`), MicroPython (`PYTHON.PGZ` and FUZIX `/bin/python`), and FUZIX 0.5 (kernel/boot, 73-binary userland, Bank `$25` Math ROM, Flash Bank `$27` autonomous cold boot, and dual-boot SD).
 
 | Command | Description |
 |---|---|
 | `make test` | Fast suite (`-m "not slow"`, skips the stress/4GB/8GB tests) |
-| `make test-full` | Full 511-test regression suite (including slow stress tests and full FUZIX suites) |
+| `make test-full` | Full 550+-test regression suite (including slow stress tests and full FUZIX suites) |
 | `make test-calypsi` | Calypsi C-runtime end-to-end tests (`tests/test_calypsi_c_runtime.py`) |
 | `make test-sddos` | Fast SD-DOS tests (`tests/test_sd_dos_*.py`, excluding `slow`) |
 | `make test-go-vm` | 3-way differential Go VM suite (`go run` vs. `goz_vm_host` vs. 65C816 simulator) |
 | `make test-python-vm` | MicroPython VM, MathROM float, and `machine`/`time` M0 suites (`tests/test_python*.py`) |
-| `make test-fuzix` | FUZIX 0.5 kernel/boot (13), userland runtime (4), and Flash Bank `$27` / dual-boot SD (12) suites (`tests/test_fuzix*.py`) |
+| `make test-fuzix` | Full FUZIX 0.5 suites (`tests/test_fuzix*.py`): boot, userland, Flash Bank `$27` / dual-boot SD, hardening, Milestone 2/3, Bank `$25` Math ROM, and MicroPython v1.29.0 (`test_fuzix_micropython.py`) |
 | `python3 go_neo/bench_neo.py` | 65C816 simulator benchmark suite for `/BIN/GO.PGZ` |
 | `python3 -m pytest tests/test_math_rom_*.py` | Shared Math ROM ABI, IEEE-754 ULP accuracy, Calypsi C, and Fortran integration suites |
 | `python3 tests/bench_math_rom.py --compare` | Deterministic A/B instruction-count benchmark (`cg_num32.c` baseline vs. hand-tuned 65C816 assembly) |
@@ -225,9 +226,9 @@ make test-hw HW_PORT=/dev/cu.usbserial-XXXX HW_BAUD=115200 HW_CHAR_DELAY=0.002 \
 
 The script automatically:
 1. Locates the Python simulator package under `aim65_neo_sim/`
-2. Builds Monitor, SD-DOS, Editor, Language ROMs, and the OS SD image if missing
+2. Builds Monitor, SD-DOS, Editor, Language ROMs, FUZIX, and `build/dual_sd.img` if missing
 3. Loads all ROM images at their Flash addresses and starts the emulator with
-   `--system neo` and `--sd-image build/os_sd.img`
+   `--system neo` and `--sd-image build/dual_sd.img` (pass `--sd-image build/os_sd.img` or `build/fuzix_sd.img` to override)
 
 Any extra arguments are forwarded to the simulator (e.g., `--debug`, `--trace`).
 
@@ -239,7 +240,7 @@ To test a **dual-boot SD card** (Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX
 
     make dual-sd                                # default: FAT16 active (boot Monitor; run SD> FUZIX for hda2)
     make dual-sd DUAL_ACTIVE=fuzix              # FUZIX active (cold-boot hda2; hold ESC for Monitor)
-    ./run_sim.sh --sd-image build/dual_sd.img -q
+    ./run_sim.sh -q                             # mounts build/dual_sd.img by default
 
 At reset, Bank `$20` firmware (`FUZIX_AUTO_BOOT_ENTRY`) checks Bank `$27` (`"FZ81"` magic + CRC16-CCITT) and inspects the SD card MBR: no SD card, a FAT16 card, a dual-partition card with FAT16 active (`$80`), a corrupt Bank `$27` CRC, or holding any key (e.g., `ESC`) enters the AIM-65 Monitor `<` prompt; a FUZIX-only card or a dual-partition card with FUZIX active (`$80`) unpacks Bank `$27` into Bank `$00` SRAM via `MVN` and boots straight into `/init` -> `/bin/sh` (`# `).
 

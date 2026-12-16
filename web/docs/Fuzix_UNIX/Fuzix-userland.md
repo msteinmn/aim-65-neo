@@ -20,7 +20,7 @@ Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned c
 - `09-kernel-exec16-multibank.patch` — hook `neo_exec_load_extra()` into `Kernel/syscall_exec16.c:_execve()` to load extra banks and apply 3-byte multi-bank relocations
 - `10-libc-sscanf-large-model.patch` — fix `(uchar*)(unsigned)-1` pointer truncation in `sscanf.c`/`vsscanf.c` under 24-bit large model and widen `fp_scan()` accumulators to `long` in `vfscanf.c`
 
-## Verified Commands (72 Binaries + 3 Hard Links)
+## Verified Commands (73 Binaries + 3 Hard Links)
 
 All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (6 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU, including float32 `%f`/`%e`/`%g` `printf`/`scanf` support), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, and `tests/test_fuzix_math_rom.py`.
 
@@ -41,6 +41,11 @@ All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware
 
 - **`fpu` (`/bin/fpu`):** Queries or toggles Bank `$25` `Math_ROM.raw` / Teensy 4.1 NE hardware FPU acceleration (`fpu [status | on | off | hw | sw | check | run <hw|sw> <cmd> [args...]]`). FUZIX boots in 65C816 SW mode (`0`); requesting HW mode falls back cleanly to SW if the Teensy FPU is not installed.
 
+### Languages & Runtimes
+| Command | Binary | Notes |
+| :--- | :--- | :--- |
+| `python` | `/bin/python` | **MicroPython v1.29.0** multi-bank executable (10 logical 64 KiB banks: 6 code + 4 x 64 KiB = **256 KiB GC heap**, ~363 KiB on disk). Supports interactive raw-`termios` REPL with `SIGINT` (`Ctrl-C`), scripts, `-c`, stdin/stdout pipes, POSIX `open()`/`os`/`time`, Bank `$25` `Math_ROM.raw` + Teensy FPU (`math`/`neo`), root-gated `machine` HAL (`RTC` via `/dev/rtc`, VIA `Pin`/`Signal`/`SoftSPI`, guarded `mem8/16/32`), and two concurrent instances in disjoint RAM banks. |
+
 ## Multi-Bank Executables (>56 KiB)
 
 Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0, Go VM, Fortran, `cpm`) are supported by the multi-bank `0x80A8` loader and relocator (`a_hints` bit 7 set, `"MB"` header `0x424D`, 3-byte `(src_lb, dst_lb, offset)` relocation records):
@@ -54,8 +59,8 @@ Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0,
 Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (~104 inodes used, ~30,206 free blocks):
 
 - `/init` — minimal Calypsi small-model PID 1 (`948` bytes): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, and spawns `/bin/sh` as `-sh` (respawning on exit).
-- `/bin/` — all 72 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
-- `/dev/` — `tty1` (2,1), `hda1` (0,1), `null` (4,0), `zero` (4,2), `proc` (4,3).
+- `/bin/` — all 73 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
+- `/dev/` — `tty1` (2,1), `hda1` (0,1), `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,6).
 - `/etc/` — `motd`, `passwd` (`root:x:0:0:root:/:/bin/sh`), `group`, `profile` (`PATH=/bin:/usr/bin:.` and `CTTY=/dev/tty1`, exported), `mtab` (`/dev/hda1 / fuzix rw 0 0`).
 - `/tmp/` — world-writable (`0777`) temporary directory.
 - `/usr/include/` — `math.h`, `neo_math.h`, and `math_syms.inc` (Bank `$25` `Math_ROM.raw` C headers and 65C816 assembly jump-table symbols).
@@ -63,10 +68,11 @@ Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @
 ## Build & Verification Commands
 
 ```bash
-# Unified build (clones & patches upstream if missing, builds kernel + Fuzix_ROM.raw + libc/libm + 72 binaries + build/fuzix_sd.img)
+# Unified build (clones & patches upstream if missing, builds kernel + Fuzix_ROM.raw + libc/libm + 73 binaries + build/fuzix_sd.img)
 make fuzix
 # Build just the Bank $27 Flash kernel image or the full 512 KiB SST39VF040 Flash image:
 make fuzix-rom         # -> build/rom/Fuzix_ROM.raw (64 KiB, Bank $27)
+make fuzix-python      # -> rebuild libc/libm + /bin/python + build/fuzix_sd.img
 make flash-image       # -> build/rom/aim65_neo_flash_512k.bin (Banks $20-$25 & $27; Bank $26 erased 0xFF)
 
 # Or directly inside fuzix/:
@@ -79,6 +85,7 @@ make -C fuzix clean    # removes build/, upstream/, userland/bin/, userland/*.bi
 # Individual userland / SD image scripts (when upstream is already checked out & patched)
 python3 fuzix/tools/build_libc.py
 python3 fuzix/tools/build_userland.py --batch
+python3 fuzix/tools/build_micropython.py
 python3 fuzix/tools/mk_sdcard.py
 
 # Run all 49 FUZIX tests across boot, userland, Flash cold-boot, hardening, Milestone 2, Milestone 3, and Math ROM:
@@ -91,6 +98,7 @@ pytest tests/test_fuzix_hardening.py -s
 pytest tests/test_fuzix_milestone2.py -s
 pytest tests/test_fuzix_milestone3.py -s
 pytest tests/test_fuzix_math_rom.py -s
+pytest tests/test_fuzix_micropython.py -m "not slow" -v
 ```
 
 ## Known Quirks & V7 Syntax Notes

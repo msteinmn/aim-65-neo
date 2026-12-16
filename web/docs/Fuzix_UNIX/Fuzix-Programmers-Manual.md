@@ -12,7 +12,7 @@ As this manual grows, it covers both development workflows available on the AIM-
 
 1. **Host Cross-Development with Calypsi 65816 (Chapter 1 — this edition):**
    Compile C and 65C816 assembly on macOS/Linux/Windows using the **Calypsi 65816** toolchain against the AIM-65 NEO FUZIX C runtime (`crt0_libc.s`, `libc.a`, `libm.a`, `libreadline.a`, `libtermcap.a`), then link-diff the output into a relocatable FUZIX `0x80A8` binary (single-bank up to 56 KiB, or multi-bank up to 16 logical 64 KiB banks). Calypsi gives you full C99, 64-bit `long long`, and hardware-accelerated IEEE-754 floating point backed by Flash Bank `$25` `Math_ROM.raw` and the optional Teensy 4.1 NE FPU.
-2. **Native On-Target Compilers, Assemblers, and Runtimes (Upcoming Chapters):**
+2. **Native On-Target Runtimes & Compilers (Chapter 3 available now; Chapter 2 upcoming):**
    Write and build programs directly inside FUZIX on the AIM-65 NEO using native tools (`cc`/`fcc`, `as`, `ld`, `make`) and multi-bank language runtimes ported to FUZIX.
 
 ### Manual Roadmap
@@ -21,7 +21,7 @@ As this manual grows, it covers both development workflows available on the AIM-
 | :--- | :--- | :--- |
 | **Chapter 1** | **Cross-Developing in C and Assembly with Calypsi 65816** | **Available now** |
 | Chapter 2 | Native C & Assembly on FUZIX (`cc`, `as`, `ld`, `make`) | Planned |
-| Chapter 3 | MicroPython v1.29.0 on FUZIX (Multi-Bank Runtime) | Planned |
+| **Chapter 3** | **MicroPython v1.29.0 on FUZIX (Multi-Bank Runtime)** | **Available now** |
 | Chapter 4 | Fortran 77 & Go VM on FUZIX | Planned |
 | Chapter 5 | Classic Languages & Emulation (BASIC, Forth, BCPL, CP/M) | Planned |
 
@@ -589,3 +589,158 @@ return 0;
 }
 ```
 
+---
+
+## Chapter 3: MicroPython v1.29.0 on FUZIX
+
+FUZIX 0.5 on the AIM-65 NEO ships with **MicroPython v1.29.0** installed at `/bin/python` as a native, multi-bank FUZIX `0x80A8` userland executable. Unlike the bare-metal `PYTHON.PGZ` build under SD-DOS, `/bin/python` runs as a preemptively multitasked Unix process with full POSIX file I/O, shell piping, `termios`-managed REPL editing, `SIGINT` (`Ctrl-C`) interruption, shared Flash Bank `$25` IEEE-754 floating point, and root-gated hardware access.
+
+### 3.1 Architecture & Multi-Bank Memory Footprint
+
+`/bin/python` is compiled with Calypsi 65816 in 24-bit large model (`--code-model=large --data-model=large`) and linked by `fuzix/tools/build_micropython.py` into **10 logical 64 KiB banks** (`~363 KiB` on disk, `code_extra = 5`, `ram_extra = 4`):
+
+| Logical Bank(s) | Role | Size | Notes |
+| :--- | :--- | :--- | :--- |
+| Bank `0` (`u_page`) | Entry (`$1010`), base data/BSS, `sbrk()` heap | ~56 KiB | Multi-bank header at `$0000`, `fork()` reloc cache at `$0040..$0FFF` |
+| Banks `1..5` | `farcode` / `cfar` / `far` MicroPython VM & stdlib | 5 x 64 KiB | Relocated on `execve()` by `neo_exec_load_extra()` |
+| Banks `6..9` | Split `zfar` MicroPython GC heap (4 blocks) | **256 KiB** | Contiguous per-block 64 KiB pools registered via `gc_add()` |
+| Bank `$00` (shared) | Isolated User DP (`$0600..$06FF`) & Stack (`$0700..$0FFF`) | 2,560 B | Protected by `MICROPY_STACK_CHECK` (raises `RuntimeError` before underflow) |
+| Bank `$25` (Flash) | Shared `Math_ROM.raw` IEEE-754 float32 math | 16 KiB | Context-switched per process (`$00:1000..$00:105E`); optional Teensy 4.1 HW FPU |
+
+Because FUZIX provides **31 physical 64 KiB RAM banks** (`1,984 KiB` user RAM), a running `/bin/python` instance leaves **21 banks free** — enough to run `/bin/sh`, pipes, utilities, and **two concurrent `/bin/python` processes simultaneously** in completely disjoint physical banks.
+
+### 3.2 Running MicroPython (REPL, Scripts, `-c`, and Pipes)
+
+`/bin/python` supports standard Unix invocation modes:
+
+```sh
+# 1. Interactive REPL (raw termios with arrow-key line editing & Ctrl-C recovery)
+/bin/python
+
+# 2. Execute an inline statement (-c) with command-line arguments
+/bin/python -c 'import sys; print(sys.argv)' arg1 arg2
+
+# 3. Execute a script file from the FUZIX filesystem
+/bin/python /tmp/myscript.py alpha beta
+
+# 4. Silent stdin pipe execution (no banner or >>> prompt when stdin is not a tty)
+echo 'print("result =", 6 * 7)' | /bin/python
+/bin/echo 'print(sum(range(101)))' | /bin/python | /bin/cat
+
+# 5. Concurrent background Python workers
+/bin/python /tmp/worker.py 1 & /bin/python /tmp/worker.py 2 & wait
+```
+
+**Terminal & Signal Behavior:**
+* When `stdin` is a TTY (`isatty(0)`), `/bin/python` saves the active `termios` state, enters raw non-canonical mode for the REPL, and restores `termios` cleanly on exit (`Ctrl-D` or `sys.exit()`).
+* Pressing `Ctrl-C` delivers `SIGINT`, which sets a volatile poll flag checked by `MICROPY_VM_HOOK_POLL` to raise `KeyboardInterrupt` cleanly back to the `>>>` prompt without killing the interpreter or corrupting Bank `$00` state.
+* Channel A (`/dev/tty1`) uses a **256-byte kernel RX ring** paired with the XR68M752's 64-byte hardware FIFO and Auto-RTS/CTS (`EFR = 0xD0`, `TCR = 0x4C`), so multi-line script pastes into the REPL are flow-controlled cleanly.
+
+### 3.3 POSIX Filesystem, `os`, and `time` Modules
+
+File I/O (`open()`) is backed directly by FUZIX POSIX file descriptors (`file_fuzix.c`) rather than MicroPython's embedded VFS layer, so paths resolve identically to `/bin/sh` and C programs:
+
+* **`open(path, mode)`:** Supports `'r'`, `'w'`, `'a'`, `'x'`, `'r+'`, `'w+'`, `'a+'` (text and binary `'b'`), `read()`, `readline()`, `readlines()`, `write()`, `seek()`, `tell()`, `flush()`, and `with open(...) as f:` context managers.
+* **`os` (`modos_fuzix.c`):** `getcwd()`, `chdir()`, `listdir()`, `mkdir()`, `rmdir()`, `remove()` / `unlink()`, `rename()`, `stat()`, `getenv()`, `system()`, `sync()`, `uname()`, and `sep`.
+* **`time` (`modtime_fuzix.c`):** `time()`, `sleep()`, `sleep_ms()`, `sleep_us()`, `ticks_ms()`, `ticks_us()`, `ticks_add()`, `ticks_diff()`, and `localtime()` / `gmtime()` / `mktime()` synced to the FUZIX kernel clock (backed by the DS3231M RTC).
+
+### 3.4 Floating Point, Bank `$25` Math ROM & the `neo` Module
+
+All Python `float` operations (`MICROPY_FLOAT_IMPL_FLOAT`, IEEE-754 single precision) and `math` module functions (`sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `pow`, `fmod`, `modf`, `frexp`, `ldexp`, `floor`, `ceil`, `trunc`, `copysign`, `fabs`, `radians`, `degrees`) execute through `libm.a` and Flash Bank `$25` `Math_ROM.raw`.
+
+The built-in `neo` module (`modneo_fuzix.c`) exposes runtime introspection and Teensy 4.1 HW FPU control:
+
+```python
+import neo, math
+
+print(neo.mem_info())
+# {'base_bank': 3, 'heap_total': 262144, 'heap_free': ..., 'heap_alloc': ...,
+#  'phys_banks': (3, 4, 5, 6, 7, 8, 9, 10, 11, 12), 'code_banks': 6, 'ram_banks': 4}
+
+print("Math ROM:", neo.math_rom_available(), "Teensy FPU:", neo.fpu_available())
+prev = neo.fpu_mode()           # 0 = neo.FPU_SW, 1 = neo.FPU_HW
+active = neo.fpu_mode(neo.FPU_HW)   # root-only; falls back cleanly to SW if Teensy absent
+print("sin(1.0) =", math.sin(1.0), "active mode =", active)
+neo.fpu_mode(prev)
+```
+
+`neo.fpu_mode()` and `/bin/fpu` share the same `$00:105F` mode byte, and the FUZIX kernel saves/restores `$00:1000..$00:105E` across 100 Hz preemption so concurrent Python and C processes never corrupt each other's math scratchpad.
+
+### 3.5 Hardware Access (`machine` Module & FUZIX Safety Guard Rails)
+
+The FUZIX `machine` module (`modmachine_fuzix.c`, `machine_pin_fuzix.c`, `machine_spi_neo.c`) preserves MicroPython's standard API while enforcing OS safety boundaries:
+
+| API | Backing / Behavior under FUZIX | Privilege & Safety Guard Rails |
+| :--- | :--- | :--- |
+| `machine.freq([hz])` | Reports/updates nominal PHI2 Hz (`4000000` default) | Any user |
+| `machine.unique_id()` | Returns `b'AIM65NEO'` | Any user |
+| `machine.idle()` | Checks pending `SIGINT` and sleeps 1 ms (yields CPU) | Any user |
+| `machine.reset()` | Raises `SystemExit` cleanly (exits Python, never reboots kernel) | Any user |
+| `machine.RTC()` | Reads/writes DS3231M via POSIX `/dev/rtc` (`struct cmos_rtc`, `CMOS_RTC_BCD`) | Kernel `/dev/rtc` permissions (never touches UART B directly) |
+| `machine.Pin(id, ...)` | 65C22 VIA `PA0..PA7` (`0..7`) & `PB0..PB7` (`8..15`); `IN`/`OUT`, `value()`, `on()`, `off()`, `toggle()` | **Root-only** (`geteuid() == 0`, else `EPERM`); `PA6` (SD Card Detect) is locked input-only (`ValueError` on `OUT` or write) |
+| `machine.Signal(...)` | Wraps any `Pin` with optional `invert=True` | Inherits `Pin` root & `PA6` checks |
+| `machine.SoftSPI(...)` | Bit-banged SPI over any VIA `Pin` trio (`sck`, `mosi`, `miso`) | Inherits `Pin` root & `PA6` checks |
+| `machine.mem8` / `mem16` / `mem32` | 24-bit memory peek/poke with strict FUZIX address validator | Writes **refused** (`ValueError`) to Flash ROM (`$20..$27`), Bank `$00` kernel/DUART/VIA timer & IRQ regs, process header/stack (`$0000..$0FFF`), and any RAM bank not in `phys_banks[]`. Only VIA GPIO regs (`$00:A800`, `$A802`, `$A803`, `$A80F`) are writable by root. |
+
+**Intentionally omitted in userland:** `machine.disable_irq()`, `machine.enable_irq()`, `machine.Timer`, and `Pin.irq()` are excluded so userland scripts can never execute `SEI`/`CLI` or alter the kernel's 65C22 VIA Timer 1 (100 Hz preemptive scheduler tick) or IRQ vectors.
+
+### 3.6 Building & Verifying `/bin/python`
+
+```bash
+# Build libc/libm + /bin/python + build/fuzix_sd.img
+make fuzix-python
+
+# Full FUZIX build (kernel + Bank $27 Flash ROM + libc/libm + 73 binaries + /bin/python + fuzix_sd.img)
+make fuzix
+
+# Dual-boot SD image (Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX with /bin/python)
+make dual-sd
+
+# Run fast FUZIX MicroPython tests (Phase 1 GC, Phase 2 POSIX/pipes/REPL/SIGINT, Phase 3 machine HAL & multitasking)
+pytest tests/test_fuzix_micropython.py -m "not slow" -v
+
+# Run the full 31-test upstream MicroPython core & float parity suite on FUZIX
+pytest tests/test_fuzix_micropython.py -v
+```
+
+### 3.7 Practical Examples on FUZIX
+
+#### Example 1: Reading the DS3231M RTC and Driving VIA GPIO + `SoftSPI`
+
+```python
+import machine
+
+rtc = machine.RTC()
+print("Current RTC:", rtc.datetime())
+
+led = machine.Pin("PB0", machine.Pin.OUT, value=0)
+active_low = machine.Signal(machine.Pin("PB1", machine.Pin.OUT, value=1), invert=True)
+led.on()
+active_low.on()      # drives PB1 low
+
+spi = machine.SoftSPI(
+    baudrate=100000,
+    sck=machine.Pin("PB2"),
+    mosi=machine.Pin("PB3"),
+    miso=machine.Pin("PB4"),
+)
+rx = bytearray(4)
+spi.write_readinto(b"\x9F\x00\x00\x00", rx)
+print("SPI RX:", rx)
+```
+
+#### Example 2: Concurrent Multitasking with Disjoint Multi-Bank Heaps
+
+```sh
+cat > /tmp/job.py << 'EOF'
+import sys, math, time, neo
+tag = int(sys.argv[1])
+buf = bytearray(65536)
+buf[0] = tag; buf[-1] = tag ^ 0xFF
+time.sleep_ms(50)
+print("job", tag, "banks=", neo.mem_info()["phys_banks"],
+      "sqrt=", round(math.sqrt(tag * 2.0), 4),
+      "ok=", buf[0] == tag and buf[-1] == (tag ^ 0xFF))
+EOF
+/bin/python /tmp/job.py 1 & /bin/python /tmp/job.py 2 & wait
+```

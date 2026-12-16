@@ -331,4 +331,28 @@ double floor(double x)           { return (double)floorf((float)x); }
 double ceil(double x)            { return (double)ceilf((float)x); }
 double trunc(double x)           { return (double)truncf((float)x); }
 double round(double x)           { return (double)roundf((float)x); }
+float modff(float x, float *iptr)
+{
+    if (__neo_isnanf(x)) {
+        if (iptr) *iptr = x;
+        return x;
+    }
+    if (__neo_isinff(x)) {
+        if (iptr) *iptr = x;
+        return copysignf(0.0f, x);
+    }
+    float ip = truncf(x);
+    if (iptr) *iptr = ip;
+    float frac = x - ip;
+    return (frac == 0.0f) ? copysignf(0.0f, x) : frac;
+}
+
+double modf(double x, double *iptr)
+{
+    float ip = 0.0f;
+    float frac = modff((float)x, &ip);
+    if (iptr) *iptr = (double)ip;
+    return (double)frac;
+}
+
 double fmod(double x, double y)  { return (double)fmodf((float)x, (float)y); }

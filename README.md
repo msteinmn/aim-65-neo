@@ -16,7 +16,7 @@ Modern computers hide hardware behind layers of abstraction. AIM-65 NEO makes ev
 
 * **Slow Clock & Single-Step Inspection:** Slow the clock down to 1 Hz or single-step instructions to watch buses, registers, and peripherals in action.
 * **End-to-End Stack Visibility:** Trace a program from high-level source code (**Python**, **Go**, **C**, **Fortran**, **Pascal**, **BASIC**, **Forth**, or **PL/65**) or a live **FUZIX 0.5** Unix shell down to 65C816 machine instructions, Flash ROM banks, SRAM banks, and SD-card sectors.
-* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 520+-test Python hardware-accurate system simulator (including dual-boot SD-DOS/FUZIX and the 3-way differential Go test harness) on macOS or Linux.
+* **Real Hardware + Full Simulator:** Experiment on real hardware or run the 550+-test Python hardware-accurate system simulator (including dual-boot SD-DOS/FUZIX and the 3-way differential Go test harness) on macOS or Linux.
 
 ---
 
@@ -44,8 +44,8 @@ AIM-65 NEO layers a clean, inspectable software stack from low-level system cont
 4. **Fortran 77 (`FORT`):** Compiler available both as a native host cross-compiler (`fort_host`) and as a self-hosted `.PGZ` (`FORT.PGZ`) running on the NEO, linked against the Bank `$25` Shared Math ROM.
 5. **C (`Calypsi 65816`):** C-Runtime with `libaim65neo.a`, standard `libc` stubs and headers, SD-DOS/RTC/VIA/Math ROM headers and file system operations, and `.PGZ` / `.HEX` executables.
 6. **Go (`gozc` + `/BIN/GO.PGZ`):** Bytecode compiler (`gozc`) on macOS/Linux paired with a native 65C816 Go VM (`/BIN/GO.PGZ`) featuring a Bank `$01` streaming loader, **256 KB BiBOP GC heap** across Banks `$08–$0B`, assembly hot-path dispatch, goroutines, channels, maps, closures, interfaces, and `defer`/`panic`/`recover` with an IRQ-based preemptive scheduler and full NEO hardware support.
-7. **Python 3 (`/BIN/PYTHON.PGZ`):** Standard MicroPython compiled against the NEO C-Runtime with full `machine` and `neo` hardware integration (we also uncovered and reported several Calypsi C-compiler bugs along the way).
-8. **FUZIX 0.5 Unix OS & Dual-Boot:** Full multi-process Unix-like OS stored in Flash Bank `$27` (`Fuzix_ROM.raw`, validated by `FZ81` magic + CRC16-CCITT and unpacked via `MVN`), featuring 100 Hz VIA Timer 1 preemption, 16 banked user slots, a 24-bit large-model Calypsi `libc.a`, V7 Bourne shell (`sh`) plus interactive `fsh` (`libreadline`), and 59 native userland utilities. Supports dedicated FUZIX cards (`build/fuzix_sd.img`) or **single-card dual-boot** (`build/dual_sd.img`) with active-partition auto-boot (`$80`), on-demand `SD> FUZIX`, and an `ESC` rescue hatch back to the Monitor.
+7. **Python 3 (`/BIN/PYTHON.PGZ` & FUZIX `/bin/python`):** MicroPython v1.29.0 available both bare-metal under SD-DOS (`/BIN/PYTHON.PGZ`) and as a native 10-bank FUZIX userland executable (`/bin/python`, 256 KiB split GC heap, Bank `$25` `Math_ROM.raw` + Teensy FPU, POSIX `open()`/`os`/`time`, pipes, raw-`termios` REPL with `Ctrl-C`, root-gated `machine` HAL for `/dev/rtc` + VIA `Pin`/`Signal`/`SoftSPI`, and concurrent multi-process execution).
+8. **FUZIX 0.5 Unix OS & Dual-Boot:** Full multi-process Unix-like OS stored in Flash Bank `$27` (`Fuzix_ROM.raw`, validated by `FZ81` magic + CRC16-CCITT and unpacked via `MVN`), featuring 100 Hz VIA Timer 1 preemption, 31 physical 64 KiB user RAM banks (`1,984 KiB` available, up to 16 logical banks per multi-bank process), a 24-bit large-model Calypsi `libc.a` + Bank `$25` `libm.a` (with `/bin/fpu` Teensy 4.1 HW FPU control), V7 Bourne shell (`sh`) plus interactive `fsh` (`libreadline`), and 73 native userland binaries (+ 3 hard links, including MicroPython v1.29.0 at `/bin/python`). Supports dedicated FUZIX cards (`build/fuzix_sd.img`) or **single-card dual-boot** (`build/dual_sd.img`) with active-partition auto-boot (`$80`), on-demand `SD> FUZIX`, and an `ESC` rescue hatch back to the Monitor.
 
 ---
 
@@ -55,11 +55,12 @@ AIM-65 NEO layers a clean, inspectable software stack from low-level system cont
 make setup-deps     # install Python test deps + audit required tools
 make && make fuzix  # build ROMs, C runtime, utilities, Fortran, Go VM, MicroPython, and FUZIX 0.5
 make flash-image    # assemble unified 512 KB SST39VF040 Flash image (Banks $20-$25 + $27)
+make fuzix-python   # rebuild libc/libm + FUZIX /bin/python (MicroPython v1.29.0) + fuzix_sd.img
 make dual-sd        # create dual-boot SD image (Part 1 FAT16 SD-DOS + Part 2 FUZIX hda2)
 
-./run_sim.sh -q                                # boot Monitor / SD-DOS in the simulator
-./run_sim.sh --sd-image build/dual_sd.img -q   # boot dual-boot SD-DOS + FUZIX in the simulator
-make test                                      # fast test suite (make test-full runs all 520+ tests)
+./run_sim.sh -q                                # boot default dual-boot SD image (build/dual_sd.img)
+./run_sim.sh --sd-image build/fuzix_sd.img -q  # auto-boot FUZIX-only image (hda1)
+make test                                      # fast test suite (make test-full runs all 550+ tests)
 ```
 
 Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus the Go toolchain for `make go-vm`). Full build, dual-boot SD-card setup, test, and language guides are available in the [User Guide](AIM_65_NEO_user_guide.md) and on the [project website](https://aim65.caliviaconsult.com/).
@@ -71,13 +72,13 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 | Path | Contents |
 | :--- | :--- |
 | `src/` | Monitor, SD-DOS, editor, `.PGZ` utilities & Fortran compiler sources |
-| `fuzix/` | FUZIX 0.5 kernel port (`platform-neo`, `cpu-65c816-calypsi`), Bank `$27` ROM packer, `libc.a`, and 59-utility userland |
+| `fuzix/` | FUZIX 0.5 kernel port (`platform-neo`, `cpu-65c816-calypsi`), Bank `$27` ROM packer, `libc.a`/`libm.a`, and 73-binary userland (incl. `/bin/python`) |
 | `go_neo/` | `gozc` bytecode compiler, host VM, 65C816 VM (`GO.PGZ`), benchmarks & tests |
-| `Python/` | MicroPython source, NEO `machine`/`neo` modules, labs, and test files |
+| `Python/` | MicroPython v1.29.0 source, SD-DOS (`port/`) and FUZIX (`port-fuzix/`) ports, `machine`/`neo` modules, labs, and tests |
 | `languages/` | Original AIM-65 ROM images, disassembler & byte-exact parity tools |
 | `calypsi/` | Calypsi 65816 C runtime (`libaim65neo.a`), headers, linker scripts & examples |
 | `aim65_neo_sim/` | Hardware-accurate Python 65C816 system simulator |
-| `tests/` | `pytest` regression, differential & FUZIX hardening test suite (520+ tests) |
+| `tests/` | `pytest` regression, differential & FUZIX hardening test suite (550+ tests) |
 | `hdl/cpld/` | Verilog & constraints for the Altera MAX II CPLD |
 | `tools/` | Build & host utilities (OS/dual-boot SD builders, 512 KB Flash packer, `neo.py` UART file transfer, CPLD helpers) |
 | `linker/`, `include/` | System linker scripts & shared headers |

@@ -69,6 +69,8 @@ float ceilf(float x);
 float truncf(float x);
 float roundf(float x);
 float fmodf(float x, float y);
+float modff(float x, float *iptr);
+double modf(double x, double *iptr);
 
 /* Classic double entry points (delegated to Bank $25 float32, 24-bit mantissa) */
 double sqrt(double x);

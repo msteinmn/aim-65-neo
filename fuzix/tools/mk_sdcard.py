@@ -123,7 +123,12 @@ S_IFCHR = 0x2000
 S_IFBLK = 0x6000
 
 
-def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, bytes] | None = None) -> None:
+def build_sd_image(
+    out_path: Path,
+    fs_blocks: int = 2048,
+    extra_bins: dict[str, bytes] | None = None,
+    extra_files: dict[str, bytes] | None = None,
+) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     print("[1/3] Compiling FUZIX C userland binaries with Calypsi...")
@@ -281,6 +286,7 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         ("vi", "vile"), ("ue", "fleamacs"),
         ("halt", "reboot"), ("shutdown", "reboot"),
         ("dosdir", "dosread"), ("doswrite", "dosread"), ("dosdel", "dosread"),
+        ("python3", "python"),
     ]
     extra_links_by_ino: dict[int, int] = {}
     for alias, target in link_pairs:
@@ -373,28 +379,94 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     usr_inc_sz, usr_inc_blks = pack_dir_entries(inc_entries)
     write_inode(usr_inc_ino, S_IFDIR | 0o755, 2, usr_inc_sz, usr_inc_blks)
 
+    usr_lib_ino = alloc_ino()
+    usr_lib_py_ino = alloc_ino()
+    usr_lib_py_sz, usr_lib_py_blks = pack_dir_entries([
+        (usr_lib_py_ino, "."),
+        (usr_lib_ino, ".."),
+    ])
+    write_inode(usr_lib_py_ino, S_IFDIR | 0o755, 2, usr_lib_py_sz, usr_lib_py_blks)
+
+    usr_lib_sz, usr_lib_blks = pack_dir_entries([
+        (usr_lib_ino, "."),
+        (usr_ino, ".."),
+        (usr_lib_py_ino, "python"),
+    ])
+    write_inode(usr_lib_ino, S_IFDIR | 0o755, 3, usr_lib_sz, usr_lib_blks)
+
     usr_sz, usr_blks = pack_dir_entries([
         (usr_ino, "."),
         (root_ino, ".."),
         (usr_inc_ino, "include"),
+        (usr_lib_ino, "lib"),
     ])
-    write_inode(usr_ino, S_IFDIR | 0o755, 3, usr_sz, usr_blks)
+    write_inode(usr_ino, S_IFDIR | 0o755, 4, usr_sz, usr_blks)
 
-    root_sz, root_blks = pack_dir_entries([
+    # Optional pre-staged files (e.g. '/mptests/basics/bool1.py' -> bytes)
+    root_sub_inos: dict[str, int] = {
+        "bin": bin_ino,
+        "dev": dev_ino,
+        "etc": etc_ino,
+        "tmp": tmp_ino,
+        "usr": usr_ino,
+    }
+    root_extra_entries: list[tuple[int, str]] = []
+    if extra_files:
+        # Group POSIX paths like '/mptests/basics/bool1.py' under root subdirectories
+        tree: dict[str, dict[str, bytes]] = {}
+        for raw_path, content in sorted(extra_files.items()):
+            parts = [p for p in raw_path.strip("/").split("/") if p]
+            if not parts:
+                continue
+            if len(parts) == 1:
+                f_ino = make_reg_file(content, S_IFREG | 0o644)
+                root_extra_entries.append((f_ino, parts[0]))
+            else:
+                top_dir = parts[0]
+                rel = "/".join(parts[1:])
+                tree.setdefault(top_dir, {})[rel] = content
+
+        def build_subtree(dir_name: str, parent_ino: int, files_map: dict[str, bytes]) -> int:
+            d_ino = alloc_ino()
+            entries: list[tuple[int, str]] = [(d_ino, "."), (parent_ino, "..")]
+            sub_groups: dict[str, dict[str, bytes]] = {}
+            sub_nlink = 2
+            for rel, blob in sorted(files_map.items()):
+                if "/" in rel:
+                    sub_d, rest = rel.split("/", 1)
+                    sub_groups.setdefault(sub_d, {})[rest] = blob
+                else:
+                    f_ino = make_reg_file(blob, S_IFREG | 0o644)
+                    entries.append((f_ino, rel))
+            for sub_d, sub_map in sorted(sub_groups.items()):
+                c_ino = build_subtree(sub_d, d_ino, sub_map)
+                entries.append((c_ino, sub_d))
+                sub_nlink += 1
+            d_sz, d_blks = pack_dir_entries(entries)
+            write_inode(d_ino, S_IFDIR | 0o755, sub_nlink, d_sz, d_blks)
+            return d_ino
+
+        for top_dir, sub_map in sorted(tree.items()):
+            if top_dir in root_sub_inos:
+                continue
+            d_ino = build_subtree(top_dir, root_ino, sub_map)
+            root_sub_inos[top_dir] = d_ino
+
+    root_entries: list[tuple[int, str]] = [
         (root_ino, "."),
         (root_ino, ".."),
         (init_ino, "init"),
-        (bin_ino, "bin"),
-        (dev_ino, "dev"),
-        (etc_ino, "etc"),
-        (tmp_ino, "tmp"),
-        (usr_ino, "usr"),
+    ]
+    for dname, dino in root_sub_inos.items():
+        root_entries.append((dino, dname))
+    root_entries.extend([
         (tty1_root_ino, "tty1"),
         (hda1_root_ino, "hda1"),
         (readme_ino, "README.txt"),
     ])
-    # nlink = 2 (., ..) + 5 subdirs (bin, dev, etc, tmp, usr) = 7
-    write_inode(root_ino, S_IFDIR | 0o755, 7, root_sz, root_blks)
+    root_entries.extend(root_extra_entries)
+    root_sz, root_blks = pack_dir_entries(root_entries)
+    write_inode(root_ino, S_IFDIR | 0o755, 2 + len(root_sub_inos), root_sz, root_blks)
 
     # Build FUZIX superblock with chained free-block lists so full disk is writable
     # FUZIX s_free[50] holds up to 50 block numbers; s_free[0] links to next 50-block free-list block (or 0).
