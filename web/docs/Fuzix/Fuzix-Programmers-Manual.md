@@ -80,7 +80,7 @@ When a Calypsi C program runs on FUZIX, four runtime layers work together:
    * Built from upstream FUZIX `Library/libs/` with Calypsi `--code-model=large --data-model=large` and NEO boundary patches (`fuzix/patches/02`, `05`, `07`).
    * Includes `setjmp_calypsi.s`, which saves and restores the 24-bit `RTL` return address (`PC-1` + `PBR`), hardware stack pointer `S`, and Calypsi callee-saved Direct Page registers (`_Dp+8.._Dp+22`).
    * Optional libraries built alongside `libc.a`:
-     * `fuzix/build/libc/libm.a` (3 modules — `<math.h>`, `<neo_math.h>`, Bank `$25` `Math_ROM.raw` bindings, and Calypsi `_Float32Add`/`Sub`/`Mul`/`Div` operator overrides).
+     * `fuzix/build/libc/libm.a` (6 modules — `<math.h>`, `<neo_math.h>`, Bank `$25` `Math_ROM.raw` bindings, Calypsi `_Float32Add`/`Sub`/`Mul`/`Div` operator overrides, and float32-safe `%f`/`%e`/`%g` `printf`/`scanf` overrides via `fnum_neo.c` + `vfprintf_m`/`vfscanf_m`).
      * `fuzix/build/libc/libreadline.a` (2 modules — interactive line editing, used by `fsh`).
      * `fuzix/build/libc/libtermcap.a` (2 modules — terminal capability lookup, used by `less` and `vile`).
 3. **80-Syscall Large-Model Bridge (`syscalls_c.c` + `syscalls_asm.s`):**
@@ -529,6 +529,7 @@ To test a newly compiled binary on a running AIM-65 NEO without removing the SD 
 #### Method 4: Inspecting Your Binary on Disk Before Booting
 
 You can verify that your binary landed with executable permissions (`-rwxr-xr-x`, mode `0100755`), check its inode and block allocation, and inspect its `0x80A8` header in hex using the read-only **AIM-65 NEO SD-Card Explorer** in your browser (`Browser` and `Disk map` tabs).
+
 ---
 
 ### 1.8 Shared Math ROM (`libm.a`), `<math.h>` & Teensy 4.1 HW FPU Control
@@ -548,7 +549,7 @@ python3 fuzix/tools/build_userland.py --lm mymath fuzix/userland/bin/mymath.bin 
 ```
 
 * **`<math.h>`:** Provides C99 single-precision (`sqrtf`, `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `atan2f`, `expf`, `exp2f`, `expm1f`, `logf`, `log10f`, `log2f`, `log1pf`, `powf`, `cbrtf`, `hypotf`, `sinhf`, `coshf`, `tanhf`, `fabsf`, `copysignf`, `floorf`, `ceilf`, `truncf`, `roundf`, `fmodf`, `ldexpf`, `frexpf`, `isnan`, `isinf`, `isfinite`, `signbit`) plus `double` aliases delegated to float32 (24-bit mantissa precision).
-* **Plain C `float` operators:** Linking `libm.a` automatically routes `a + b`, `a - b`, `a * b`, and `a / b` on `float` through Bank `$25` (`_Float32Add`/`Sub`/`Mul`/`Div`), shrinking executables and speeding up arithmetic in both SW and Teensy HW modes.
+* **Plain C `float` operators & FP I/O:** Linking `libm.a` automatically routes `a + b`, `a - b`, `a * b`, and `a / b` on `float` through Bank `$25` (`_Float32Add`/`Sub`/`Mul`/`Div`) and enables `%f`, `%e`, `%E`, `%g`, and `%G` in `printf`/`sprintf`/`sscanf` (alongside `strtod` and `atof`), shrinking executables and speeding up arithmetic in both SW and Teensy HW modes.
 * **On-target headers:** `mk_sdcard.py` installs `/usr/include/math.h`, `/usr/include/neo_math.h`, and `/usr/include/math_syms.inc` on `build/fuzix_sd.img` for native assembly and future `fcc` builds.
 
 #### Console Control (`/bin/fpu`)
@@ -575,7 +576,7 @@ Include `<neo_math.h>` to query hardware availability, call low-level `neo_*` 32
 
 int main(void)
 {
-uint8_t prev = neo_fpu_get_mode();
+    uint8_t prev = neo_fpu_get_mode();
 uint8_t active = neo_fpu_enable();   /* returns NEO_FPU_HW (1) if Teensy present, else NEO_FPU_SW (0) */
 
 float x = 1.0f;

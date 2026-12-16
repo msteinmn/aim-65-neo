@@ -56,9 +56,14 @@ def parse_sources():
 def compile_one(cfile: str):
     src = LIBS_DIR / cfile
     out = OBJ_DIR / (cfile[:-2] + ".o")
-    if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
+    extra = []
+    if cfile == "vfprintf.c":
+        extra = ["-Dvfprintf=__vfprintf_int", "-D_vfnprintf=__vfnprintf_int"]
+    elif cfile == "vfscanf.c":
+        extra = ["-Dvfscanf=__vfscanf_int"]
+    if not extra and out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
         return (cfile, True, "")
-    res = subprocess.run(CC_FLAGS + ["-o", str(out), str(src)], capture_output=True, text=True)
+    res = subprocess.run(CC_FLAGS + extra + ["-o", str(out), str(src)], capture_output=True, text=True)
     if res.returncode != 0:
         return (cfile, False, res.stderr.strip()[:400])
     return (cfile, True, "")
@@ -109,7 +114,15 @@ def main():
         if a.exists():
             a.unlink()
 
-    libc_objs = [str(syscalls_asm_o), str(syscalls_c_o)] + [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_c]
+    weak_vfp_o = OBJ_DIR / "weak_vfprintf.o"
+    weak_vfs_o = OBJ_DIR / "weak_vfscanf.o"
+    subprocess.run(["as65816", "--core=65816", "--code-model=large", "--data-model=large",
+                    "-o", str(weak_vfp_o), str(ROOT / "cpu-65c816-calypsi" / "weak_vfprintf.s")], check=True)
+    subprocess.run(["as65816", "--core=65816", "--code-model=large", "--data-model=large",
+                    "-o", str(weak_vfs_o), str(ROOT / "cpu-65c816-calypsi" / "weak_vfscanf.s")], check=True)
+    libc_objs = [str(syscalls_asm_o), str(syscalls_c_o), str(weak_vfp_o), str(weak_vfs_o)] + [
+        str(OBJ_DIR / (c[:-2] + ".o")) for c in src_c
+    ]
     rl_objs = [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_rl]
     tc_objs = [str(OBJ_DIR / (c[:-2] + ".o")) for c in src_tc]
     subprocess.run(["nlib", str(libc_a)] + libc_objs, check=True)
@@ -119,10 +132,13 @@ def main():
     print(f"[OK] Built {librl_a} ({len(rl_objs)} objs, {librl_a.stat().st_size} bytes)")
     print(f"[OK] Built {libtc_a} ({len(tc_objs)} objs, {libtc_a.stat().st_size} bytes)")
 
-    # 4. Build libm.a backed by Flash Bank $25 Math_ROM.raw
+    # 4. Build libm.a backed by Flash Bank $25 Math_ROM.raw + float32-safe printf/scanf
     mathrom_api_o = OBJ_DIR / "mathrom_api.o"
     float32_o = OBJ_DIR / "float32_mathrom_fuzix.o"
     libm_c_o = OBJ_DIR / "mathrom_libm.o"
+    fnum_o = OBJ_DIR / "fnum_neo.o"
+    vfprintf_m_o = OBJ_DIR / "vfprintf_m.o"
+    vfscanf_m_o = OBJ_DIR / "vfscanf_m.o"
     subprocess.run([
         "as65816", "--core=65816", "--code-model=large", "--data-model=large",
         "-o", str(mathrom_api_o), str(ROOT / "cpu-65c816-calypsi" / "mathrom_api.s"),
@@ -132,10 +148,16 @@ def main():
         "-o", str(float32_o), str(ROOT / "cpu-65c816-calypsi" / "float32_mathrom_fuzix.s"),
     ], check=True)
     subprocess.run(CC_FLAGS + ["-o", str(libm_c_o), str(ROOT / "libm" / "mathrom_libm.c")], check=True)
+    subprocess.run(CC_FLAGS + ["-o", str(fnum_o), str(ROOT / "libm" / "fnum_neo.c")], check=True)
+    subprocess.run(CC_FLAGS + ["-DBUILD_LIBM", "-o", str(vfprintf_m_o), str(LIBS_DIR / "vfprintf_m.c")], check=True)
+    subprocess.run(CC_FLAGS + ["-DBUILD_LIBM", "-o", str(vfscanf_m_o), str(LIBS_DIR / "vfscanf_m.c")], check=True)
     libm_a = BUILD_DIR / "libm.a"
     if libm_a.exists():
         libm_a.unlink()
-    libm_objs = [str(mathrom_api_o), str(float32_o), str(libm_c_o)]
+    libm_objs = [
+        str(mathrom_api_o), str(float32_o), str(libm_c_o), str(fnum_o),
+        str(vfprintf_m_o), str(vfscanf_m_o),
+    ]
     subprocess.run(["nlib", str(libm_a)] + libm_objs, check=True)
     print(f"[OK] Built {libm_a} ({len(libm_objs)} objs, {libm_a.stat().st_size} bytes)")
 

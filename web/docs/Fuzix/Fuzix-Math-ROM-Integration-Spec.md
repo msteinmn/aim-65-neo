@@ -163,8 +163,11 @@ Provides standard single-precision (`*f`) and classic C (`double`) math entry po
 | **Rounding & Bit Ops** | — | `fabsf`, `copysignf`, `floorf`, `ceilf`, `truncf`, `roundf`, `fmodf`, `isnan`, `isinf`, `isfinite` (pure IEEE-754 bit manipulation) |
 | **`double` Aliases** | — | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `sqrt`, `pow`, `fabs`, `floor`, `ceil`, `fmod` delegating to `*f` (24-bit mantissa precision, clearly documented in `<math.h>`) |
 
-#### C. `printf` / `scanf` Floating-Point Support Check
-Verify that FUZIX `libc.a` (`Library/libs/vfprintf.c` / `strtod.c` / `atof.c`) supports `%f`, `%e`, `%g` formatting and string-to-float parsing under Calypsi large model. Where upstream FUZIX disables FP `printf` behind `#ifdef __FUZIX_NO_FLOAT__` or omits `strtof`, enable/patch it in `build_libc.py` so standard C programs can format and parse floating-point numbers natively.
+#### C. `printf` / `scanf` / `strtod` / `atof` Floating-Point Support
+Upstream FUZIX gates `%e`/`%f`/`%g` in `vfprintf.c` and `vfscanf.c` behind `#ifdef BUILD_LIBM` and uses a 64-bit-oriented `ecvt.c` (`1e+-256` tables) that does not fit Calypsi's 32-bit `double` (`DBL_MAX_10_EXP == 38`). To keep non-math binaries bloat-free while enabling full FP I/O for `--lm` binaries:
+* `libc.a` compiles integer-only `__vfprintf_int`/`__vfnprintf_int` and `__vfscanf_int` with tiny `.pubweak` redirectors (`weak_vfprintf.s`, `weak_vfscanf.s`).
+* `libm.a` provides a float32-safe `_fnum()` (`fuzix/libm/fnum_neo.c` supporting `%f`, `%e`, `%E`, `%g`, `%G`, `-0.0`, `nan`/`NAN`, `inf`/`-INF`) plus `-DBUILD_LIBM` `vfprintf_m.o` and `vfscanf_m.o`.
+* `fuzix/patches/10-libc-sscanf-large-model.patch` fixes `(uchar*)(unsigned)-1` (`$00:FFFF` truncation) in `sscanf.c`/`vsscanf.c` under 24-bit large model and widens `fp_scan()`'s `n`, `frac`, and `expo` parameters from `int` to `long` in `vfscanf.c`.
 
 #### D. Build Tool Integration (`fuzix/tools/build_userland.py`)
 Add `-lm` / `libm.a` support to `build_userland.py` (analogous to `libreadline.a` and `libtermcap.a`), linking `fuzix/build/libc/libm.a` before `libc.a` so `float32_mathrom` symbols take precedence over Calypsi's generic software FP helpers.
@@ -202,10 +205,10 @@ Because FUZIX preserves Bank `$25:0000` and `$00:1000-$00:105F` identically (now
 
 ### Phase 2: Calypsi `libm.a`, `<math.h>`, `float32` Shims & `/bin/fpu` — COMPLETED
 * Add `fuzix/cpu-65c816-calypsi/mathrom_api.s` (24 active Bank `$25` slots) and `float32_mathrom_fuzix.s` (Calypsi `_Float32*` operator overrides verified via `cc65816 --list-file`).
-* Added `fuzix/libm/neo_math.h`, `fuzix/libm/math.h`, and `fuzix/libm/mathrom_libm.c` (overlaid into `fuzix/build/libc/include/` by `build_libc.py` and installed into `/usr/include/` by `mk_sdcard.py`; `libm.a` = 3 objs, 32,322 B).
+* Added `fuzix/libm/neo_math.h`, `fuzix/libm/math.h`, `fuzix/libm/mathrom_libm.c`, and `fuzix/libm/fnum_neo.c` (overlaid into `fuzix/build/libc/include/` by `build_libc.py` and installed into `/usr/include/` by `mk_sdcard.py`; `libm.a` = 6 objs, 79,272 B including `-DBUILD_LIBM` `vfprintf_m.o` and `vfscanf_m.o`).
 * Update `fuzix/tools/build_libc.py` to build `fuzix/build/libc/libm.a` and update `fuzix/tools/build_userland.py` to support optional `libm.a` linking.
 * Add `/bin/fpu` utility (`fuzix/userland/fpu.c`) and install `/usr/include/math_syms.inc` via `fuzix/tools/mk_sdcard.py`.
-* Audit/verify `printf("%f")` / `atof()` in FUZIX `libc.a`.
+* Enabled `%f`/`%e`/`%E`/`%g`/`%G` `printf`/`sprintf` and `sscanf` via `fnum_neo.c` + `.pubweak` overrides in `libm.a`, and fixed large-model `sscanf`/`vsscanf`/`vfscanf` via `10-libc-sscanf-large-model.patch` (verified alongside `strtod`/`atof` in `tests/test_fuzix_math_rom.py`).
 * **Exit Gate:** Standalone C test binary linked with `libm.a` compiles cleanly, shrinks vs. Calypsi software FP, and executes `float` operators and `<math.h>` functions on FUZIX.
 
 ### Phase 3: Multitasking Preemption, Signal, `fork()` & Dual-Mode FPU Verification — COMPLETED

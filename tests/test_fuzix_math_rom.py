@@ -141,6 +141,7 @@ def _build_math_bin(tmp_path: Path, name: str, c_code: str, use_libm: bool = Tru
 
 ACCURACY_C = r"""
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <neo_math.h>
 #include <math.h>
@@ -213,6 +214,23 @@ int main(void) {
            (long)neo_i32_pow(3L, 9L),
            neo_i32_cmp(-5L, 5L),
            neo_fcmpf(1.5f, 2.5f));
+
+    /* Floating-point printf / sprintf / sscanf / atof / strtod */
+    {
+        char sbuf[48];
+        float sf1 = 0.0f, sf2 = 0.0f, sf3 = 0.0f;
+        double sd = 0.0;
+        char *ep = NULL;
+        int nscan = 0;
+        printf("FPF %.4f %.2f %.2f\n", 3.14159265, -123.456, -0.0);
+        printf("FPE %.2e %.2E %g %g\n", 1234.5, 0.0001234, 3.1400, 1.0e-5);
+        sprintf(sbuf, "%s:%f:%E", "SPC", (double)sqrtf(-1.0f), (double)expf(100.0f));
+        printf("FPS %s\n", sbuf);
+        nscan = sscanf("-42.25 1.5e-2 0.123456", "%f %e %g", &sf1, &sf2, &sf3);
+        sd = strtod("6.75xyz", &ep);
+        printf("FPI %d %.2f %.4f %.6f %.2f %.2f %c\n",
+               nscan, (double)sf1, (double)sf2, (double)sf3, sd, atof("12.5"), ep ? *ep : '?');
+    }
 
     printf("ACCURACY_DONE\n");
     return 0;
@@ -369,11 +387,12 @@ def test_fuzix_math_rom_accuracy_and_operators(tmp_path: Path):
     acc_bin, acc_info = _build_math_bin(tmp_path, "mathacc", ACCURACY_C, use_libm=True)
 
     op_only_c = """
-#include <stdio.h>
+#include <unistd.h>
 int main(void) {
     volatile float a = 3.5f, b = 1.25f;
     float r = (a + b) * (a - b) / b;
-    printf("%d\\n", (int)r);
+    char ch = (char)('0' + ((int)r & 7));
+    write(1, &ch, 1);
     return 0;
 }
 """
@@ -456,6 +475,10 @@ int main(void) {
     assert "I frexp_e 4" in out
     assert "I edge_flags 1 1 1 1" in out
     assert "I i32 -8369910 -14285 -5 19683 -1 -1" in out
+    assert "FPF 3.1416 -123.46 -0.00" in out
+    assert "FPE 1.23e+03 1.23E-04 3.14 1e-05" in out
+    assert "FPS SPC:nan:INF" in out
+    assert "FPI 3 -42.25 0.0150 0.123456 6.75 12.50 x" in out
 
 
 @pytest.mark.skipif(not LIBM_A.is_file() or not MATH_ROM.is_file(), reason="Requires libm.a and Math_ROM.raw")

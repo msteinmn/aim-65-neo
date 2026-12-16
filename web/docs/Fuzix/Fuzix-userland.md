@@ -18,10 +18,11 @@ Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned c
 - `07-libc-calypsi-execl-null.patch` — select the `stdarg.h` `va_list` implementation in `Library/libs/execl.c` under `__CALYPSI__` (`arg0` is passed in `_Dp`, not adjacent to stack varargs) and define `NULL` as `((void *)0)` in `stdio.h` and `stdlib.h` so 24-bit variadic pointer sentinels carry full width
 - `08-dosread-fat16-hd.patch` — FAT16 partition / hard-disk support for `dosread` on dual-boot SD images
 - `09-kernel-exec16-multibank.patch` — hook `neo_exec_load_extra()` into `Kernel/syscall_exec16.c:_execve()` to load extra banks and apply 3-byte multi-bank relocations
+- `10-libc-sscanf-large-model.patch` — fix `(uchar*)(unsigned)-1` pointer truncation in `sscanf.c`/`vsscanf.c` under 24-bit large model and widen `fp_scan()` accumulators to `long` in `vfscanf.c`
 
 ## Verified Commands (72 Binaries + 3 Hard Links)
 
-All commands below are built against `libc.a` (248 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (3 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, and `tests/test_fuzix_math_rom.py`.
+All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (6 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU, including float32 `%f`/`%e`/`%g` `printf`/`scanf` support), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, and `tests/test_fuzix_math_rom.py`.
 
 ### Shells
 | Command | Binary | Notes |

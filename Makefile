@@ -397,7 +397,7 @@ dual-sd: os-sd fuzix
 FUZIX_ROM_RAW  := $(ROM_DIR)/Fuzix_ROM.raw
 FLASH_512K_BIN := $(ROM_DIR)/aim65_neo_flash_512k.bin
 
-fuzix: check-tools dirs
+fuzix: check-tools dirs math-rom
 	$(MAKE) -C fuzix HOSTCC="$(HOST_CC)" PYTHON="$(PYTHON)"
 
 fuzix-rom: check-tools dirs

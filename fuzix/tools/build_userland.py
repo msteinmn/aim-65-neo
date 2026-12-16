@@ -87,7 +87,7 @@ def _write_scm(path: Path, bank: int, img_end: int, bss_start: int, bss_end: int
     path.write_text(scm, encoding="utf-8")
 
 
-def _link_bank(td_p: Path, tag: str, bank: int, img_end: int, bss_start: int, objs: list[str], libs: list[str], lst_path: Path | None = None) -> tuple[int, bytes]:
+def _link_bank(td_p: Path, tag: str, bank: int, img_end: int, bss_start: int, objs: list[str], libs: list[str], lst_path: Path | None = None, quiet: bool = False) -> tuple[int, bytes]:
     scm = td_p / f"{tag}.scm"
     hex_p = td_p / f"{tag}.hex"
     _write_scm(scm, bank, img_end=img_end, bss_start=bss_start, bss_end=0xEFFF)
@@ -98,7 +98,7 @@ def _link_bank(td_p: Path, tag: str, bank: int, img_end: int, bss_start: int, ob
     ]
     if lst_path is not None:
         cmd += ["--list-file", str(lst_path)]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, capture_output=quiet, text=quiet)
     _, end_off, body = _parse_ihex(hex_p, bank)
     return end_off, body
 
@@ -145,11 +145,15 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
         # Pass 1: measure image end and relocation count at Bank 1 & Bank 2
         for p1_split in (0xC000, 0xD000, 0x8000, 0xA000):
             try:
-                img_end1, b1 = _link_bank(td_p, "p1_b1", 1, p1_split - 1, p1_split, objs, libs)
-                img_end2, b2 = _link_bank(td_p, "p1_b2", 2, p1_split - 1, p1_split, objs, libs)
+                img_end1, b1 = _link_bank(td_p, "p1_b1", 1, p1_split - 1, p1_split, objs, libs, quiet=True)
+                img_end2, b2 = _link_bank(td_p, "p1_b2", 2, p1_split - 1, p1_split, objs, libs, quiet=True)
                 break
-            except subprocess.CalledProcessError:
+            except subprocess.CalledProcessError as exc:
                 if p1_split == 0xA000:
+                    if exc.stdout:
+                        sys.stderr.write(exc.stdout)
+                    if exc.stderr:
+                        sys.stderr.write(exc.stderr)
                     raise
         relocs1 = _diff_relocs(b1, b2)
         reloc_bytes = len(relocs1) * 2 + 4
@@ -306,6 +310,7 @@ def _link_multibank(
     objs: list[str],
     libs: list[str],
     lst_path: Path | None = None,
+    quiet: bool = False,
 ) -> dict[int, tuple[int, int, bytes]]:
     scm = td_p / f"{tag}.scm"
     hex_p = td_p / f"{tag}.hex"
@@ -317,7 +322,7 @@ def _link_multibank(
     ]
     if lst_path is not None:
         cmd += ["--list-file", str(lst_path)]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, capture_output=quiet, text=quiet)
     return _parse_ihex_multibank(hex_p, base_bank, 1 + num_code_extra + num_bss_extra)
 
 
@@ -376,10 +381,14 @@ def build_app_multibank(
         p1 = None
         for b0_split in (0xC000, 0xD000, 0xA000, 0x8000):
             try:
-                p1 = _link_multibank(td_p, "mb_p1", 0x01, b0_split - 1, b0_split, num_code_extra, num_bss_extra, objs, libs)
+                p1 = _link_multibank(td_p, "mb_p1", 0x01, b0_split - 1, b0_split, num_code_extra, num_bss_extra, objs, libs, quiet=True)
                 break
-            except subprocess.CalledProcessError:
+            except subprocess.CalledProcessError as exc:
                 if b0_split == 0x8000:
+                    if exc.stdout:
+                        sys.stderr.write(exc.stdout)
+                    if exc.stderr:
+                        sys.stderr.write(exc.stderr)
                     raise
         assert p1 is not None
         _, b0_end1, _ = p1[0]

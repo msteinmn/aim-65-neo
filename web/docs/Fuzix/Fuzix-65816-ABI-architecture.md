@@ -57,7 +57,7 @@ AIM-65 NEO is a workstation where running multi-bank applications (>64 KB) such 
 
 ## 5. Completed Implementation (Milestones 1–6)
 
-Option 2 has been implemented and verified end-to-end across the kernel, Flash Bank `$27` residency and autonomous cold boot (`Fuzix_ROM.raw`), `MAX_MAPS = 31` (1,984 KiB user RAM), 24-bit signal delivery, DS3231M hardware RTC sync, multi-bank (>56 KiB) executable loading/relocation/`fork()`, `libc.a` (248 modules), `libm.a` (3 modules backed by Flash Bank `$25` `Math_ROM.raw`), `libreadline.a` (2 modules), `libtermcap.a` (2 modules), all 72 userland binaries (+ 3 hard links, including `/bin/fpu`), and the 49-test FUZIX pytest suite (`test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, `test_fuzix_milestone3.py`, and `test_fuzix_math_rom.py`).
+Option 2 has been implemented and verified end-to-end across the kernel, Flash Bank `$27` residency and autonomous cold boot (`Fuzix_ROM.raw`), `MAX_MAPS = 31` (1,984 KiB user RAM), 24-bit signal delivery, DS3231M hardware RTC sync, multi-bank (>56 KiB) executable loading/relocation/`fork()`, `libc.a` (250 modules), `libm.a` (6 modules backed by Flash Bank `$25` `Math_ROM.raw`, including float32 `%f`/`%e`/`%g` `printf`/`scanf` overrides), `libreadline.a` (2 modules), `libtermcap.a` (2 modules), all 72 userland binaries (+ 3 hard links, including `/bin/fpu`), and the 49-test FUZIX pytest suite (`test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, `test_fuzix_milestone3.py`, and `test_fuzix_math_rom.py`).
 
 ### 5.1 Non-Overlapping Address Map (`PROGLOAD = $1000`, `PROGTOP = $F000`, `PROGBASE = $0700`)
 
@@ -92,7 +92,7 @@ Option 2 has been implemented and verified end-to-end across the kernel, Flash B
 
 ### 5.4 Large-Model C Runtime, `libc.a` & Calypsi Boundary Patches
 
-* `fuzix/tools/build_libc.py` compiles **248** object modules into `libc.a` (~600 KB) and **2** modules into `libreadline.a` (~20 KB) with `--code-model=large --data-model=large` (`-D__STDC__ -D__SIZE_T_DEFINED -D__NO_INLINE_ASM`).
+* `fuzix/tools/build_libc.py` compiles **250** object modules into `libc.a` (~600 KB) and **2** modules into `libreadline.a` (~20 KB) with `--code-model=large --data-model=large` (`-D__STDC__ -D__SIZE_T_DEFINED -D__NO_INLINE_ASM`).
 * **`crt0_libc.s` startup sequence:**
   1. Reads `argc` and 16-bit `argv`/`envp` from `u_isp` (`X`).
   2. Widens every 16-bit `argv` and `envp` entry into 32-bit far pointers (`offset:16, DBR:16`) in `__far_argv[]` and `environ`.
@@ -210,7 +210,7 @@ FUZIX shares the exact 16 KiB Flash-resident `Math_ROM.raw` image at Bank `$25:0
 
 * **Bank 0 reservation & boot banner (`neo_fuzix.scm`, `main.c`, `devices.c`):** `KernelLow` begins at `$00:1060` (~728 B free at `-O1`). `pagemap_init()` zeroes `$00:1000..$00:105F` (booting in SW mode `0`), `neo_exec_load_extra()` zeroes `$00:1000..$00:105E` on `execve()`, and `device_init()` probes Bank `$25` and `$00:A84E == $54` (`'T'`) to log `Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present|absent)`.
 * **Preemption, signal & Teensy MMIO safety (`tricks.s`, `main.c`, `tools/build_math_rom.c`):** `save_kcontext()` / `restore_kcontext()` `MVN`-copy 95 bytes (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`) per process while leaving `$00:105F` (`MATH_FPU_MODE`) global. `neo_check_and_deliver_signal()` defers signal delivery whenever `frame[12] == 0x25U` (`PBR == $25`), and `tools/build_math_rom.c` emits `SEI` on the Teensy HW FPU trampoline path (restored by `PLP; RTL`) so `$00:A840..$00:A87F` MMIO transactions are atomic under 100 Hz preemption.
-* **Calypsi `libm.a`, `<math.h>`, `<neo_math.h>`, and `/bin/fpu`:** `build_libc.py` archives `mathrom_api.s` (all 24 Bank `$25` slots + Bank `$25` presence guards), `float32_mathrom_fuzix.s` (`_Float32Add`/`Sub`/`Mul`/`Div` compiler overrides), and `mathrom_libm.c` (derived C99 `<math.h>` functions + `double` aliases) into `fuzix/build/libc/libm.a`, while `mk_sdcard.py` installs `/usr/include/{math.h,neo_math.h,math_syms.inc}` and `/bin/fpu` (`status`, `on`/`hw`, `off`/`sw`, `check`, `run <hw|sw> <cmd>`). Verified end-to-end by `tests/test_fuzix_math_rom.py`.
+* **Calypsi `libm.a`, `<math.h>`, `<neo_math.h>`, and `/bin/fpu`:** `build_libc.py` archives `mathrom_api.s` (all 24 Bank `$25` slots + Bank `$25` presence guards), `float32_mathrom_fuzix.s` (`_Float32Add`/`Sub`/`Mul`/`Div` compiler overrides), `mathrom_libm.c` (derived C99 `<math.h>` functions + `double` aliases), and `fnum_neo.c` + `-DBUILD_LIBM` `vfprintf_m`/`vfscanf_m` (overriding `.pubweak` integer stdio shims in `libc.a`) into `fuzix/build/libc/libm.a`, while `mk_sdcard.py` installs `/usr/include/{math.h,neo_math.h,math_syms.inc}` and `/bin/fpu` (`status`, `on`/`hw`, `off`/`sw`, `check`, `run <hw|sw> <cmd>`). Verified end-to-end by `tests/test_fuzix_math_rom.py`.
 
 ## 6. Next Steps (Future Milestones)
 

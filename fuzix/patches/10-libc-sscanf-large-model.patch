@@ -1,0 +1,39 @@
+diff --git a/Library/libs/sscanf.c b/Library/libs/sscanf.c
+index 887c4d8f..7d36a7c6 100644
+--- a/Library/libs/sscanf.c
++++ b/Library/libs/sscanf.c
+@@ -20,7 +20,7 @@ int sscanf(const char * sp, const char * fmt, ...)
+ {
+  static FILE  string[1] =
+  {
+-   {0, (uchar*)(unsigned) -1, 0, 0, (uchar*) (unsigned) -1, -1,
++   {0, (uchar *) -1, 0, 0, (uchar *) -1, -1,
+     _IOFBF | __MODE_READ}
+   };
+ 
+diff --git a/Library/libs/vfscanf.c b/Library/libs/vfscanf.c
+index da01c638..61e8400d 100644
+--- a/Library/libs/vfscanf.c
++++ b/Library/libs/vfscanf.c
+@@ -82,7 +82,7 @@ static const uint8_t fp_sval[NSTATE] = {
+ 	0,0,1,0,1,0,0,1
+ };
+ 
+-double fp_scan(int neg, int eneg, int n, int frac, int expo, int fraclen)
++double fp_scan(int neg, int eneg, long n, long frac, long expo, int fraclen)
+ {
+   double f;
+   f = frac;
+diff --git a/Library/libs/vsscanf.c b/Library/libs/vsscanf.c
+index 4c3d1ca6..025da8d4 100644
+--- a/Library/libs/vsscanf.c
++++ b/Library/libs/vsscanf.c
+@@ -22,7 +22,7 @@ int vsscanf(const char * sp, const char *fmt, va_list ap)
+   int rv;
+   static FILE  string[1] =
+   {
+-    {0, (uchar*)(unsigned) -1, 0, 0, (uchar*) (unsigned) -1, -1,
++    {0, (uchar *) -1, 0, 0, (uchar *) -1, -1,
+     _IOFBF | __MODE_READ}
+   };
+   unsigned char *p = string->bufpos;
