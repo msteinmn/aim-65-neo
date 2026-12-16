@@ -546,6 +546,7 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("dosread",   ["Applications/util/dosread.c"]),
     ("find",      ["LOCAL:find.c"]),
     ("expr",      ["LOCAL:expr.c"]),
+    ("fpu",       ["LOCAL:fpu.c"], None, ["libm.a"]),
 
 ]
 
@@ -557,12 +558,13 @@ def build_batch(selected: list[str] | None = None) -> int:
     for entry in CORE_MANIFEST:
         name, rel_srcs = entry[0], entry[1]
         extra_cflags = entry[2] if len(entry) > 2 else None
+        extra_libs = [LIBC_DIR / l for l in entry[3]] if len(entry) > 3 and entry[3] else None
         if selected and name not in selected:
             continue
         srcs = [(UDIR / s[len("LOCAL:"):]) if s.startswith("LOCAL:") else (UPSTREAM / s) for s in rel_srcs]
         out = bin_dir / f"{name}.bin"
         try:
-            info = build_app(name, srcs, out, extra_cflags=extra_cflags)
+            info = build_app(name, srcs, out, extra_libs=extra_libs, extra_cflags=extra_cflags)
             print(
                 f"[OK]   {name:10s} {info['file_bytes']:6d}B "
                 f"bss={info['bss_size']:5d}B relocs={info['relocs']}"
@@ -578,11 +580,16 @@ def build_batch(selected: list[str] | None = None) -> int:
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "--batch":
         sys.exit(build_batch(sys.argv[2:] or None))
-    if len(sys.argv) < 4:
-        print("Usage: build_userland.py <name> <out.bin> <src1.c> [src2.c ...]")
+    cli_args = sys.argv[1:]
+    cli_libs = []
+    while cli_args and cli_args[0] in ("--lm", "-lm"):
+        cli_libs.append(LIBC_DIR / "libm.a")
+        cli_args = cli_args[1:]
+    if len(cli_args) < 3:
+        print("Usage: build_userland.py [--lm] <name> <out.bin> <src1.c> [src2.c ...]")
         print("       build_userland.py --batch [cmd1 cmd2 ...]")
         sys.exit(2)
-    info = build_app(sys.argv[1], [Path(p) for p in sys.argv[3:]], Path(sys.argv[2]))
+    info = build_app(cli_args[0], [Path(p) for p in cli_args[2:]], Path(cli_args[1]), extra_libs=cli_libs or None)
     print(
         f"[OK] {info['name']}: file={info['file_bytes']}B "
         f"(0x1000..0x{info['img_end']:04X}), bss={info['bss_size']}B "

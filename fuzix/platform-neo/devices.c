@@ -8,6 +8,8 @@
 #include <devtty.h>
 
 extern void neo_rtc_sync_tod(void);
+extern uint8_t neo_fpeek(uint16_t off, uint16_t bank);
+extern void kputs(const char *p);
 
 struct devsw dev_tab[] =
 {
@@ -39,6 +41,10 @@ void device_init(void)
     *(volatile uint8_t *)0xA80E = 0xC0; /* IER: Enable T1 IRQ */
 
     neo_rtc_sync_tod();
+    if (neo_fpeek(0x0000U, 0x25U) == 0x4CU && neo_fpeek(0x0058U, 0x25U) == 0x4CU) {
+        kputs("Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: ");
+        kputs((*(volatile uint8_t *)0xA84E == 0x54U) ? "present)\n" : "absent)\n");
+    }
     devsd_init();
 
     /* Check Flash bootloader mailbox at $00:04F0 ("FZBT" + "hdaN\0") */

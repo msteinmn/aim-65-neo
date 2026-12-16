@@ -4,7 +4,10 @@
 ;   p_tab:  p_status=+0, p_pid=+3, p_page=+15
 ;   u_data: u_ptab=+0, u_page=+2, u_sp=+14, u_ininterrupt=+16
 ;
-; Per-process kernel state saved at top of each user bank (above PROGTOP $FC00):
+; Per-process kernel state saved at top of each user bank (above PROGTOP $F000):
+;   bank:$F000..$F05E ( 95 B) = saved Math Direct Page ($00:1000..$105E; excl. global $105F)
+;   bank:$F100..$F1FF (256 B) = saved Kernel Direct Page ($00:0000..$00FF)
+;   bank:$F200..$FBFF (2560B) = saved User DP ($0600) + User Stack ($0700..$0FFF)
 ;   bank:$FC00..$FDFF (512 B) = saved udata ($00:D000)
 ;   bank:$FE00..$FFFF (512 B) = saved KernelStack ($00:0200)
 
@@ -50,6 +53,10 @@ save_kcontext:
         lda     #0x00
         sta     mvn_tramp+2             ; src bank = kernel bank 0
         rep     #0x20
+        ldx     ##0x1000                ; Shared Math Direct Page ($1000..$105E)
+        ldy     ##0xF000
+        lda     ##0x005E                ; 95 bytes (excl. global $105F mode)
+        jsr     do_mvn
         ldx     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
         ldy     ##0xF100
         lda     ##0x00FF                ; 256 bytes
@@ -75,6 +82,10 @@ restore_kcontext:
         lda     #0x00
         sta     mvn_tramp+1             ; dst bank = kernel bank 0
         rep     #0x20
+        ldx     ##0xF000
+        ldy     ##0x1000                ; Shared Math Direct Page ($1000..$105E)
+        lda     ##0x005E                ; 95 bytes (excl. global $105F mode)
+        jsr     do_mvn
         ldx     ##0xF100
         ldy     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
         lda     ##0x00FF                ; 256 bytes

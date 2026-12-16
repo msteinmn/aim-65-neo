@@ -11,7 +11,7 @@ On the AIM-65 NEO, FUZIX runs as a full multitasking Unix-like operating system 
 As this manual grows, it covers both development workflows available on the AIM-65 NEO:
 
 1. **Host Cross-Development with Calypsi 65816 (Chapter 1 — this edition):**
-   Compile C and 65C816 assembly on macOS/Linux/Windows using the **Calypsi 65816** toolchain against the AIM-65 NEO FUZIX C runtime (`crt0_libc.s`, `libc.a`, `libreadline.a`, `libtermcap.a`), then link-diff the output into a relocatable FUZIX `0x80A8` binary (single-bank up to 56 KiB, or multi-bank up to 16 logical 64 KiB banks). Calypsi gives you full C99, native IEEE-754 floating point, and 64-bit `long long`.
+   Compile C and 65C816 assembly on macOS/Linux/Windows using the **Calypsi 65816** toolchain against the AIM-65 NEO FUZIX C runtime (`crt0_libc.s`, `libc.a`, `libm.a`, `libreadline.a`, `libtermcap.a`), then link-diff the output into a relocatable FUZIX `0x80A8` binary (single-bank up to 56 KiB, or multi-bank up to 16 logical 64 KiB banks). Calypsi gives you full C99, 64-bit `long long`, and hardware-accelerated IEEE-754 floating point backed by Flash Bank `$25` `Math_ROM.raw` and the optional Teensy 4.1 NE FPU.
 2. **Native On-Target Compilers, Assemblers, and Runtimes (Upcoming Chapters):**
    Write and build programs directly inside FUZIX on the AIM-65 NEO using native tools (`cc`/`fcc`, `as`, `ld`, `make`) and multi-bank language runtimes ported to FUZIX.
 
@@ -33,9 +33,12 @@ Every FUZIX user process on the AIM-65 NEO executes in W65C816S native mode (`E 
 | :--- | :--- | :--- | :--- |
 | `$00:0600..$00:06FF` | Bank `$00` | 256 B | Isolated User Direct Page (`D = $0600`; Calypsi `_Dp` pseudo-registers) |
 | `$00:0700..$00:0FFF` | Bank `$00` | 2,304 B | Isolated User Hardware Stack (`S = $0FFF`, grows downward) |
+| `$00:1000..$00:105E` | Bank `$00` | 95 B | Shared Math Direct Page (`D = $1000` inside `Math_ROM.raw`, context-switched per process) |
+| `$00:105F` | Bank `$00` | 1 B | Global `MATH_FPU_MODE` (`$00` = 65C816 SW default, `$01` = Teensy 4.1 HW FPU) |
 | `u_page:$0000..$0FFF` | Base Bank | 4,096 B | Multi-bank metadata (`$0000`), `a_text` (`$003E`), and `fork()` reloc cache (`$0040..$0FFF`) |
 | `u_page:$1000..$100F` | Base Bank | 16 B | FUZIX `0x80A8` executable header (`PROGLOAD = $1000`) |
 | `u_page:$1010..$EFFF` | Base Bank | ~56 KiB | Program entry (`$1010`), base code, data, BSS, and `sbrk()`/`malloc()` heap (`PROGTOP = $F000`) |
+| `u_page:$F000..$F05E` | Base Bank | 95 B | Kernel-saved per-process Shared Math Direct Page (`$00:1000..$00:105E`) |
 | `u_page:$F100..$FFFF` | Base Bank | 3,840 B | Kernel-saved process context (Kernel DP, User DP + Stack, `udata`, Kernel Stack) |
 | `extra:$0000..$FFEF` | Banks `1..15` | ~64 KiB each | Optional multi-bank extra code (`farcode`/`cfar`/`far`) and RAM (`zfar`) banks |
 
@@ -50,7 +53,7 @@ Because the W65C816S locks the hardware stack (`S`) and Direct Page (`D`) to **B
 Any portable C89 or C99 program written against the classic POSIX.1-1990 / Unix V7 / System V API can be compiled with Calypsi 65816 and run under FUZIX on the AIM-65 NEO.
 
 #### Supported API Surface
-* **Standard C & Math:** `<stdio.h>`, `<stdlib.h>`, `<string.h>`, `<stdint.h>`, `<ctype.h>`, `<stdarg.h>`, `<errno.h>`, `<time.h>`, `<setjmp.h>`, plus Calypsi's native IEEE-754 `float`/`double` and 64-bit `long long`.
+* **Standard C & Math:** `<stdio.h>`, `<stdlib.h>`, `<string.h>`, `<stdint.h>`, `<ctype.h>`, `<stdarg.h>`, `<errno.h>`, `<time.h>`, `<setjmp.h>`, `<math.h>`, `<neo_math.h>` (linked via `libm.a`, backed by Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU), plus 64-bit `long long`.
 * **Files & Directories:** `open()`, `read()`, `write()`, `close()`, `lseek()`, `stat()`, `fstat()`, `mkdir()`, `rmdir()`, `unlink()`, `rename()`, `chdir()`, `chmod()`, `fcntl()`, `opendir()`/`readdir()`.
 * **Processes & IPC:** `fork()`, `execve()`/`execl()`/`execvp()`, `wait()`/`waitpid()`, `_exit()`, `getpid()`, `getppid()`, `kill()`, `pipe()`, `dup()`/`dup2()`, `sbrk()`, `signal()`/`sigaction()`.
 * **Terminal & Timing:** POSIX `termios` (`tcgetattr`/`tcsetattr`), `ioctl()`, `sleep()`, `time()`, `gettimeofday()`.
@@ -77,6 +80,7 @@ When a Calypsi C program runs on FUZIX, four runtime layers work together:
    * Built from upstream FUZIX `Library/libs/` with Calypsi `--code-model=large --data-model=large` and NEO boundary patches (`fuzix/patches/02`, `05`, `07`).
    * Includes `setjmp_calypsi.s`, which saves and restores the 24-bit `RTL` return address (`PC-1` + `PBR`), hardware stack pointer `S`, and Calypsi callee-saved Direct Page registers (`_Dp+8.._Dp+22`).
    * Optional libraries built alongside `libc.a`:
+     * `fuzix/build/libc/libm.a` (3 modules — `<math.h>`, `<neo_math.h>`, Bank `$25` `Math_ROM.raw` bindings, and Calypsi `_Float32Add`/`Sub`/`Mul`/`Div` operator overrides).
      * `fuzix/build/libc/libreadline.a` (2 modules — interactive line editing, used by `fsh`).
      * `fuzix/build/libc/libtermcap.a` (2 modules — terminal capability lookup, used by `less` and `vile`).
 3. **80-Syscall Large-Model Bridge (`syscalls_c.c` + `syscalls_asm.s`):**
@@ -86,9 +90,10 @@ When a Calypsi C program runs on FUZIX, four runtime layers work together:
      * `sbrk()` ORs `((uint32_t)__get_dbr() << 16)` onto the kernel's 16-bit break so `malloc()` returns full 24-bit far pointers.
      * `execve()` marshals far `argv[]`/`envp[]` arrays into Bank 0 stack tables (`uint16_t av[32], ev[32]`).
      * Variadic `open()`, `ioctl()`, and `fcntl()` unpack `va_arg` before calling `__sys3`.
+     * **24-bit multi-bank `signal()` dispatch:** `signal()` stores the full 24-bit handler pointer in Bank 0 `zdata` BSS (`__sig_vec[32]`, automatically relocated across `fork()` by `neo_fork_reloc()`) and registers a base-bank `code` trampoline (`__sig_dispatch`) with the kernel, allowing signal handlers in extra `farcode` banks to run cleanly across all 16 logical banks.
      * **Multi-bank far-pointer marshaling:** Because kernel `usermem.s` routes 16-bit offsets only to Bank 0 (`< $1000`) or `udata.u_page` (`>= $1000`), syscall wrappers detect pointers targeting extra banks via `__is_far_other(ptr)` (`bank != 0 && bank != __get_dbr()`) and bounce paths (`__far_path`, `__far_str_pool`) and `read()`/`write()` buffers (256-byte chunks) transparently through Bank 0 stack buffers.
-4. **Calypsi Compiler Support Library:**
-   * Automatically linked by `ln65816` to supply 16/32/64-bit multiply/divide helpers and full IEEE-754 floating-point arithmetic.
+4. **Calypsi Compiler Support Library & `libm.a` Overrides:**
+   * Automatically linked by `ln65816` to supply 16/32/64-bit integer helpers and `double` software fallback. When `fuzix/build/libc/libm.a` is linked before `libc.a` (via `--lm` in `build_userland.py`), its `_Float32Add`/`Sub`/`Mul`/`Div` shims override Calypsi's generic single-precision helpers so plain C `float` expressions execute directly in Bank `$25` `Math_ROM.raw` (shrinking binaries and enabling runtime Teensy 4.1 HW FPU acceleration).
 
 ---
 
@@ -102,7 +107,7 @@ From the repository root, run:
 make fuzix
 ```
 
-This checks out and patches upstream FUZIX, compiles the kernel (`build/rom/Fuzix_ROM.raw`), builds `crt0_libc.o`, `libc.a`, `libreadline.a`, and `libtermcap.a` under `fuzix/build/libc/`, compiles all 71 standard userland utilities, and writes `build/fuzix_sd.img`.
+This checks out and patches upstream FUZIX, compiles the kernel (`build/rom/Fuzix_ROM.raw`), builds `crt0_libc.o`, `libc.a`, `libm.a`, `libreadline.a`, and `libtermcap.a` under `fuzix/build/libc/`, compiles all 72 standard userland utilities (including `/bin/fpu`), and writes `build/fuzix_sd.img`.
 
 If upstream is already checked out and you only want to rebuild the C runtime:
 
@@ -121,6 +126,7 @@ cc65816 \
   --data-model=large \
   -O1 \
   -D__STDC__ -D__SIZE_T_DEFINED -D__NO_INLINE_ASM \
+  -Ifuzix/build/libc/include \
   -Ifuzix/upstream/fuzix-65816/Library/include \
   -Ifuzix/upstream/fuzix-65816/Library/include/65c816 \
   -c -o myapp.o myapp.c
@@ -161,7 +167,7 @@ Where `user_bank1.scm` defines the Bank 0 Direct Page and the Bank 1 image/BSS w
   ))
 ```
 
-*(Add `fuzix/build/libc/libreadline.a` or `fuzix/build/libc/libtermcap.a` before `libc.a` if your program uses readline or termcap.)*
+*(Add `fuzix/build/libc/libm.a`, `fuzix/build/libc/libreadline.a`, or `fuzix/build/libc/libtermcap.a` before `libc.a` if your program uses math, readline, or termcap. Linking `libm.a` before `libc.a` ensures its Bank `$25` `_Float32*` operator shims take precedence over Calypsi's built-in software float helpers.)*
 
 In practice, you do not have to run `ln65816` manually—`fuzix/tools/build_userland.py` automates compiling, dual-bank linking, diffing, and header generation in one step (shown in Section 1.4 and Section 1.6).
 
@@ -523,3 +529,62 @@ To test a newly compiled binary on a running AIM-65 NEO without removing the SD 
 #### Method 4: Inspecting Your Binary on Disk Before Booting
 
 You can verify that your binary landed with executable permissions (`-rwxr-xr-x`, mode `0100755`), check its inode and block allocation, and inspect its `0x80A8` header in hex using the read-only **AIM-65 NEO SD-Card Explorer** in your browser (`Browser` and `Disk map` tabs).
+---
+
+### 1.8 Shared Math ROM (`libm.a`), `<math.h>` & Teensy 4.1 HW FPU Control
+
+FUZIX integrates the 16 KiB Flash-resident **AIM-65 NEO Shared Math ROM (`Math_ROM.raw`, Bank `$25:0000..$25:3FFF`)** directly into userland with full 100 Hz preemption and multi-bank safety:
+
+* **Kernel isolation & preemption safety:** `KernelLow` starts at `$00:1060` so `$00:1000..$00:105F` is reserved exclusively for `Math_ROM.raw` (`D = $1000`). On every context switch (`tricks.s`), the kernel saves and restores the 95-byte Math Direct Page (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`), leaving global `$00:105F` (`MATH_FPU_MODE`) shared system-wide. Signal delivery is deferred while `PBR == $25`, and Teensy HW FPU trampolines run atomically under `SEI`/`PLP`.
+* **Boot default = SW mode:** On boot, FUZIX zeroes `$00:1000..$00:105F` so execution always starts in 65C816 software mode (`NEO_FPU_SW = 0`) and prints the detected status in the boot banner:
+  `Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present|absent)`.
+
+#### Building C Programs with `libm.a` (`--lm`)
+
+Pass `--lm` to `build_userland.py` (or `extra_libs=[Path("fuzix/build/libc/libm.a")]` to `build_app()` / `build_app_multibank()`):
+
+```bash
+python3 fuzix/tools/build_userland.py --lm mymath fuzix/userland/bin/mymath.bin /tmp/fuzix_lab/mymath.c
+```
+
+* **`<math.h>`:** Provides C99 single-precision (`sqrtf`, `sinf`, `cosf`, `tanf`, `asinf`, `acosf`, `atanf`, `atan2f`, `expf`, `exp2f`, `expm1f`, `logf`, `log10f`, `log2f`, `log1pf`, `powf`, `cbrtf`, `hypotf`, `sinhf`, `coshf`, `tanhf`, `fabsf`, `copysignf`, `floorf`, `ceilf`, `truncf`, `roundf`, `fmodf`, `ldexpf`, `frexpf`, `isnan`, `isinf`, `isfinite`, `signbit`) plus `double` aliases delegated to float32 (24-bit mantissa precision).
+* **Plain C `float` operators:** Linking `libm.a` automatically routes `a + b`, `a - b`, `a * b`, and `a / b` on `float` through Bank `$25` (`_Float32Add`/`Sub`/`Mul`/`Div`), shrinking executables and speeding up arithmetic in both SW and Teensy HW modes.
+* **On-target headers:** `mk_sdcard.py` installs `/usr/include/math.h`, `/usr/include/neo_math.h`, and `/usr/include/math_syms.inc` on `build/fuzix_sd.img` for native assembly and future `fcc` builds.
+
+#### Console Control (`/bin/fpu`)
+
+Toggle or scope Teensy 4.1 HW FPU acceleration at runtime with zero recompilation:
+
+```sh
+fpu                          # Show Bank $25 Math ROM, Teensy FPU probe, and active mode
+fpu status                   # Same as bare 'fpu'
+fpu check                    # Silent probe for scripts (exit 0 if Teensy present, 1 if absent)
+fpu on                       # Enable Teensy HW FPU (root; aliases: hw, 1; falls back to SW + exit 1 if absent)
+fpu off                      # Return to 65C816 SW mode (root; aliases: sw, 0)
+fpu run hw /bin/mymath       # Run one command in HW mode (auto-falls back to SW if absent), then restore prior mode
+```
+
+#### Programmatic Control (`<neo_math.h>`)
+
+Include `<neo_math.h>` to query hardware availability, call low-level `neo_*` 32-bit integer / float32 routines directly, or scope HW FPU mode around a hot loop with automatic SW fallback:
+
+```c
+#include <stdio.h>
+#include <math.h>
+#include <neo_math.h>
+
+int main(void)
+{
+uint8_t prev = neo_fpu_get_mode();
+uint8_t active = neo_fpu_enable();   /* returns NEO_FPU_HW (1) if Teensy present, else NEO_FPU_SW (0) */
+
+float x = 1.0f;
+float s = sinf(x), c = cosf(x);
+printf("mode=%s, sin^2+cos^2=%.6f\n",
+       active == NEO_FPU_HW ? "HW" : "SW", (double)(s * s + c * c));
+
+neo_fpu_set_mode(prev);              /* restore caller's mode (or call neo_fpu_disable()) */
+return 0;
+}
+```
+

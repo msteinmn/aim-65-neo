@@ -92,6 +92,28 @@ __sys4:
         ply
         ply
         bra     __syscall_ret
+
+        .public __sig_dispatch
+__sig_dispatch:
+        tay                     ; preserve signum (16-bit) in Y across RTL tail-jump
+        asl     a
+        asl     a               ; signum * 4 (index into 32-bit __sig_vec[])
+        tax
+        lda     long:__sig_vec+2,x
+        sep     #0x20
+        pha                     ; push target PBR (1 byte)
+        rep     #0x20
+        lda     long:__sig_vec,x
+        sec
+        sbc     ##0x0001        ; RTL adds 1 to 16-bit PC within PBR
+        pha                     ; push (target PC - 1) (2 bytes)
+        tya                     ; restore A = signum (16-bit)
+        rtl                     ; enter handler with stack = [$00:06CF]
+
+        .section zdata, bss
+        .public __sig_vec
+__sig_vec:
+        .space  128
 """
 
 protos = {}
@@ -113,6 +135,8 @@ c_lines = [
     "#include <syscalls.h>",
     "",
     "extern uint16_t __get_dbr(void);",
+    "extern void __sig_dispatch(int sig);",
+    "extern sighandler_t __sig_vec[32];",
     "extern uint16_t __sys0(uint16_t num);",
     "extern uint16_t __sys1(uint16_t num, uint16_t a0);",
     "extern uint16_t __sys2(uint16_t num, uint16_t a0, uint16_t a1);",
@@ -448,7 +472,21 @@ for num, (name, nargs) in enumerate(zip(names, args)):
         if ret == "void":
             c_lines.append(f"{sig} {{ (void){call}; }}")
         elif ret == "sighandler_t":
-            c_lines.append(f"{sig} {{ uintptr_t _v = (uintptr_t){call}; if (_v == 0 || _v == 1 || _v == (uintptr_t)-1L) return (sighandler_t)_v; return (sighandler_t)(((uint32_t)__get_dbr() << 16) | (_v & 0xFFFFU)); }}")
+            c_lines.append(f"""{sig} {{
+    uintptr_t _hv = (uintptr_t)sighandler;
+    uintptr_t _v;
+    sighandler_t _prev = (signum > 0 && signum < 32) ? __sig_vec[signum] : (sighandler_t)0;
+    if (_hv == 0 || _hv == 1 || _hv == (uintptr_t)-1L) {{
+        if (signum > 0 && signum < 32) __sig_vec[signum] = (sighandler_t)0;
+        _v = (uintptr_t)__sys2({num}, U16(signum), (uint16_t)_hv);
+    }} else {{
+        if (signum > 0 && signum < 32) __sig_vec[signum] = sighandler;
+        _v = (uintptr_t)__sys2({num}, U16(signum), U16(__sig_dispatch));
+    }}
+    if (_v == 0 || _v == 1 || _v == (uintptr_t)-1L) return (sighandler_t)_v;
+    if (_v == (uintptr_t)U16(__sig_dispatch) && _prev) return _prev;
+    return (sighandler_t)(((uint32_t)__get_dbr() << 16) | (_v & 0xFFFFU));
+}}""")
         else:
             c_lines.append(f"{sig} {{ return ({ret}){call}; }}")
     else:

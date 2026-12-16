@@ -356,6 +356,30 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
     ])
     write_inode(tmp_ino, S_IFDIR | 0o777, 2, tmp_sz, tmp_blks)
 
+    usr_ino = alloc_ino()
+    usr_inc_ino = alloc_ino()
+    inc_entries = [
+        (usr_inc_ino, "."),
+        (usr_ino, ".."),
+    ]
+    for inc_name, inc_path in [
+        ("math_syms.inc", REPO_ROOT / "build" / "calypsi" / "math_syms.inc"),
+        ("math.h", REPO_ROOT / "fuzix" / "libm" / "math.h"),
+        ("neo_math.h", REPO_ROOT / "fuzix" / "libm" / "neo_math.h"),
+    ]:
+        if inc_path.is_file():
+            f_ino = make_reg_file(inc_path.read_bytes(), S_IFREG | 0o644)
+            inc_entries.append((f_ino, inc_name))
+    usr_inc_sz, usr_inc_blks = pack_dir_entries(inc_entries)
+    write_inode(usr_inc_ino, S_IFDIR | 0o755, 2, usr_inc_sz, usr_inc_blks)
+
+    usr_sz, usr_blks = pack_dir_entries([
+        (usr_ino, "."),
+        (root_ino, ".."),
+        (usr_inc_ino, "include"),
+    ])
+    write_inode(usr_ino, S_IFDIR | 0o755, 3, usr_sz, usr_blks)
+
     root_sz, root_blks = pack_dir_entries([
         (root_ino, "."),
         (root_ino, ".."),
@@ -364,12 +388,13 @@ def build_sd_image(out_path: Path, fs_blocks: int = 2048, extra_bins: dict[str, 
         (dev_ino, "dev"),
         (etc_ino, "etc"),
         (tmp_ino, "tmp"),
+        (usr_ino, "usr"),
         (tty1_root_ino, "tty1"),
         (hda1_root_ino, "hda1"),
         (readme_ino, "README.txt"),
     ])
-    # nlink = 2 (., ..) + 4 subdirs (bin, dev, etc, tmp) = 6
-    write_inode(root_ino, S_IFDIR | 0o755, 6, root_sz, root_blks)
+    # nlink = 2 (., ..) + 5 subdirs (bin, dev, etc, tmp, usr) = 7
+    write_inode(root_ino, S_IFDIR | 0o755, 7, root_sz, root_blks)
 
     # Build FUZIX superblock with chained free-block lists so full disk is writable
     # FUZIX s_free[50] holds up to 50 block numbers; s_free[0] links to next 50-block free-list block (or 0).

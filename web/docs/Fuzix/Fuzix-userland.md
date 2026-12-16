@@ -4,9 +4,9 @@
 
 The AIM-65 NEO FUZIX userland is compiled with **Calypsi 65816** in 24-bit large model (`--code-model=large --data-model=large`) into relocatable `0x80A8` FUZIX binaries. Processes allocate 1–16 physical 64 KiB RAM banks from the full 2 MiB pool (`MAX_MAPS = 31`, 1,984 KiB available to processes out of 2,048 KiB physical RAM):
 
-- **Base user bank (`udata.u_page`, `$1000..$EFFF`, 56 KiB) + optional extra banks (`$0000..$FFEF`):** Logical bank 0 holds entry code, base data/BSS, and the `sbrk()`/`malloc()` heap (`PROGLOAD = 0x1000`, `PROGTOP = 0xF000`), with multi-bank metadata/relocation cache at `u_page:$0000..$0FFF` and saved kernel/stack context at `u_page:$F100..$FFFF`. Multi-bank executables (>56 KiB) allocate additional 64 KiB code (`farcode`/`cfar`/`far`) and RAM (`zfar`) banks chained via `neo_bank_next[]`.
+- **Base user bank (`udata.u_page`, `$1000..$EFFF`, 56 KiB) + optional extra banks (`$0000..$FFEF`):** Logical bank 0 holds entry code, base data/BSS, and the `sbrk()`/`malloc()` heap (`PROGLOAD = 0x1000`, `PROGTOP = 0xF000`), with multi-bank metadata/relocation cache at `u_page:$0000..$0FFF`, saved per-process Shared Math Direct Page (`$00:1000..$00:105E`, 95 B) at `u_page:$F000..$F05E`, and saved kernel/stack context at `u_page:$F100..$FFFF`. Multi-bank executables (>56 KiB) allocate additional 64 KiB code (`farcode`/`cfar`/`far`) and RAM (`zfar`) banks chained via `neo_bank_next[]`.
 - **Bank 0 isolated user context (`$00:0600..$00:0FFF`, 2,560 B):** User Direct Page (`$0600..$06FF`, 256 B) and User Hardware Stack (`$0700..$0FFF`, 2,304 B, `S = $0FFF`). Kernel copy helpers (`usermem.s`) route user addresses `< $1000` to Bank 0 and `>= $1000` to `udata.u_page`.
-- **Flash-resident kernel & autonomous boot (Bank `$27`, `$270000..$27FFFF`):** `fuzix/tools/pack_flash_kernel.py` packs `fuzix/build/fuzix.hex` (~44.3 KiB across 3 segments at `-O1`) into a 64 KiB Bank `$27` Flash image (`build/rom/Fuzix_ROM.raw`, `"FZ81"` header + CRC16-CCITT). On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank 0 SRAM, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
+- **Flash-resident kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` packs `fuzix/build/fuzix.hex` (~44.2 KiB across 3 segments at `-O1`, with `KernelLow` starting at `$00:1060` to reserve `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) into a 64 KiB Bank `$27` Flash image (`build/rom/Fuzix_ROM.raw`, `"FZ81"` header + CRC16-CCITT). On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank 0 SRAM, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
 
 Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned commit `f469e587e686d85bc3bbfb417f064305c1969189` into `fuzix/upstream/fuzix-65816/` (`make clean` removes `fuzix/upstream/`) and patched reproducibly from `fuzix/patches/`:
 - `01-kernel-bank65c816.patch` — kernel bank allocation / DP isolation fixes (`Kernel/mm/bank65c816.c`)
@@ -19,9 +19,9 @@ Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned c
 - `08-dosread-fat16-hd.patch` — FAT16 partition / hard-disk support for `dosread` on dual-boot SD images
 - `09-kernel-exec16-multibank.patch` — hook `neo_exec_load_extra()` into `Kernel/syscall_exec16.c:_execve()` to load extra banks and apply 3-byte multi-bank relocations
 
-## Verified Commands (71 Binaries + 3 Hard Links)
+## Verified Commands (72 Binaries + 3 Hard Links)
 
-All commands below are built against `libc.a` (248 modules, 80 far-pointer-aware syscall wrappers), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py` and `tests/test_fuzix_milestone2.py`.
+All commands below are built against `libc.a` (248 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (3 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, and `tests/test_fuzix_math_rom.py`.
 
 ### Shells
 | Command | Binary | Notes |
@@ -36,7 +36,9 @@ All commands below are built against `libc.a` (248 modules, 80 far-pointer-aware
 `ed`, `vile`, `fleamacs`, `more`, `less`, `clear`, `diff`, `echo`, `wc`, `grep`, `fgrep`, `sed`, `sort`, `uniq`, `tr`, `head`, `tail`, `tee`, `cut`, `cmp`, `od`, `sum`, `cksum`, `seq`, `cal`
 
 ### Shell & System Utilities
-`test`, `[` (link to `test`), `true`, `false`, `expr`, `sleep`, `uname`, `env`, `basename`, `dirname`, `which`, `xargs`, `ps`, `kill`, `free`, `uptime`, `stty`, `chmem`, `date`, `setdate`, `reboot`, `id`, `whoami`
+`test`, `[` (link to `test`), `true`, `false`, `expr`, `fpu`, `sleep`, `uname`, `env`, `basename`, `dirname`, `which`, `xargs`, `ps`, `kill`, `free`, `uptime`, `stty`, `chmem`, `date`, `setdate`, `reboot`, `id`, `whoami`
+
+- **`fpu` (`/bin/fpu`):** Queries or toggles Bank `$25` `Math_ROM.raw` / Teensy 4.1 NE hardware FPU acceleration (`fpu [status | on | off | hw | sw | check | run <hw|sw> <cmd> [args...]]`). FUZIX boots in 65C816 SW mode (`0`); requesting HW mode falls back cleanly to SW if the Teensy FPU is not installed.
 
 ## Multi-Bank Executables (>56 KiB)
 
@@ -48,18 +50,19 @@ Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0,
 
 ## Root Filesystem Layout (`build/fuzix_sd.img`)
 
-Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (~98 inodes used, ~30,247 free blocks):
+Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (~104 inodes used, ~30,206 free blocks):
 
 - `/init` — minimal Calypsi small-model PID 1 (`948` bytes): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, and spawns `/bin/sh` as `-sh` (respawning on exit).
-- `/bin/` — all 71 compiled large-model binaries plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
+- `/bin/` — all 72 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
 - `/dev/` — `tty1` (2,1), `hda1` (0,1), `null` (4,0), `zero` (4,2), `proc` (4,3).
 - `/etc/` — `motd`, `passwd` (`root:x:0:0:root:/:/bin/sh`), `group`, `profile` (`PATH=/bin:/usr/bin:.` and `CTTY=/dev/tty1`, exported), `mtab` (`/dev/hda1 / fuzix rw 0 0`).
 - `/tmp/` — world-writable (`0777`) temporary directory.
+- `/usr/include/` — `math.h`, `neo_math.h`, and `math_syms.inc` (Bank `$25` `Math_ROM.raw` C headers and 65C816 assembly jump-table symbols).
 
 ## Build & Verification Commands
 
 ```bash
-# Unified build (clones & patches upstream if missing, builds kernel + Fuzix_ROM.raw + libc + 71 binaries + build/fuzix_sd.img)
+# Unified build (clones & patches upstream if missing, builds kernel + Fuzix_ROM.raw + libc/libm + 72 binaries + build/fuzix_sd.img)
 make fuzix
 # Build just the Bank $27 Flash kernel image or the full 512 KiB SST39VF040 Flash image:
 make fuzix-rom         # -> build/rom/Fuzix_ROM.raw (64 KiB, Bank $27)
@@ -77,7 +80,7 @@ python3 fuzix/tools/build_libc.py
 python3 fuzix/tools/build_userland.py --batch
 python3 fuzix/tools/mk_sdcard.py
 
-# Run all 46 FUZIX tests across boot, userland, Flash cold-boot, hardening, Milestone 2, and Milestone 3:
+# Run all 49 FUZIX tests across boot, userland, Flash cold-boot, hardening, Milestone 2, Milestone 3, and Math ROM:
 make test-fuzix
 # or run pytest suites individually:
 pytest tests/test_fuzix_boot.py -s
@@ -86,6 +89,7 @@ pytest tests/test_fuzix_flash_boot.py -s
 pytest tests/test_fuzix_hardening.py -s
 pytest tests/test_fuzix_milestone2.py -s
 pytest tests/test_fuzix_milestone3.py -s
+pytest tests/test_fuzix_math_rom.py -s
 ```
 
 ## Known Quirks & V7 Syntax Notes

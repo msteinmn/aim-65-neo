@@ -1,5 +1,7 @@
 # FUZIX Shared Math ROM (`Math_ROM.raw`) Integration Specification — AIM-65 NEO
 
+**Status:** Phases 1–3 **Implemented & Verified** (`tests/test_fuzix_math_rom.py`: 3/3 passed; Phase 1 full Math ROM + FUZIX regression: 63/63 passed). Phase 4 native `fcc` soft-float bridge remains a follow-up item.
+
 ## 1. Executive Summary & Motivation
 
 Upstream FUZIX 0.5 for 6502/65C816 has historically been built with `cc65`, which provides neither IEEE-754 floating point (`float`/`double`) nor 64-bit integers, and its emerging self-hosting compiler (`fcc`) lacks 65C816 soft-float backend primitives. Meanwhile, the AIM-65 NEO already ships a 16 KiB, thoroughly verified, Flash-resident **Shared Math ROM (`Math_ROM.raw`, Bank `$25:0000-$25:3FFF`)** featuring:
@@ -26,7 +28,7 @@ Direct inspection of `Math_ROM.raw` against the AIM-65 NEO FUZIX Bank `$00` memo
 * **Cause:** Every `Math_ROM.raw` trampoline at `$25:0100` sets `DPR = $1000` (`PEA $1000; PLD`) and uses `$00:1000-$00:105F` (96 bytes in Bank `$00` RAM) for operands (`$00:1020-$00:102B`), scratch (`$00:1000-$00:105E`), and `MATH_FPU_MODE` (`$00:105F`).
 * **Collision:** In FUZIX today (`fuzix/neo_fuzix.scm`), `KernelLow` begins at **`$00:1000`** (`$001000-$009FFF`). Calling any `Math_ROM.raw` routine from FUZIX would immediately overwrite the first 96 bytes of live kernel code in Bank `$00`.
 * **Resolution:** Reserve `$00:1000-$00:105F` exclusively for the Shared Math Direct Page by moving `KernelLow` start in `fuzix/neo_fuzix.scm` from `$001000` to **`$001060`** (`$001060-$009FFF`).
-  * **Cost:** Exactly **96 bytes** out of the 1,026 bytes currently free in `KernelLow` (leaving **930 bytes free** at `-O1`).
+  * **Cost:** Exactly **96 bytes** in `KernelLow` (with `save_kcontext`/`restore_kcontext`, signal guard, and the Math ROM boot banner added, `Fuzix_ROM.raw` segment 0 packs `$00:1060..$9D27` = 36,040 B, leaving **728 bytes free** in `KernelLow` at `-O1`).
   * **Benefit:** `Math_ROM.raw` keeps `DPR = $1000` unchanged; Monitor, SD-DOS, FOR-NEO, Go VM, MicroPython, and FUZIX share the exact same Bank `$25` ROM image with zero ABI drift.
   * **Flash Unpacker Impact:** `fuzix/tools/pack_flash_kernel.py` derives segment load addresses directly from `fuzix/build/fuzix.hex`, so the `"FZ81"` Bank `$27` unpacker will automatically unpack segment 0 to `$00:1060..` without touching `$00:1000-$00:105F`.
 
@@ -89,7 +91,7 @@ Direct inspection of `Math_ROM.raw` against the AIM-65 NEO FUZIX Bank `$00` memo
 | `$00:0700 - $00:0FFF` | 2,304 B | User Hardware Stack | Saved per process in `u_page:$F300-$FBFF` |
 | **`$00:1000 - $00:105E`** | **95 B** | **Shared Math Direct Page** | **Saved per process in `u_page:$F000-$F05E`** |
 | **`$00:105F`** | **1 B** | **`MATH_FPU_MODE` (Global)** | **`$00` = 65C816 SW, `$01` = Teensy 4.1 HW FPU** |
-| **`$00:1060 - $00:9FFF`** | **36,768 B** | **FUZIX `KernelLow`** | **Shifted +96 B; ~930 B free at `-O1`** |
+| **`$00:1060 - $00:9FFF`** | **36,768 B** | **FUZIX `KernelLow`** | **Shifted +96 B; 728 B free at `-O1` (with boot banner)** |
 | `$00:A000 - $00:AFFF` | 4,096 B | Hardware I/O | VIA, DUART, CPLD, Teensy FPU (`$A840-$A87F`) |
 | `$00:B000 - $00:CF9F` | 8,096 B | FUZIX `KernelHighCode` | Unchanged |
 | `$00:CFA0 - $00:FFE3` | 12,356 B | FUZIX `KernelHighBss` | Includes `udata` at `$D000` |
@@ -98,10 +100,10 @@ Direct inspection of `Math_ROM.raw` against the AIM-65 NEO FUZIX Bank `$00` memo
 ### 3.2 Shared Flash Residency (Bank `$25`)
 
 * `Math_ROM.raw` (16 KiB) is already mapped permanently at Flash **`$25:0000-$25:3FFF`** in `build/rom/aim65_neo_flash_512k.bin` (`make flash-image`) and loaded by `run_sim.sh`.
-* FUZIX kernel boot (`fuzix/platform-neo/main.c`) performs a non-destructive Bank `$25` presence check (verifying `$25:0000 == 0x5C` or `0x4C` `JMP` opcode and `$25:005C` valid), zeroes `$00:1000-$00:105E`, and initializes `MATH_FPU_MODE` (`$00:105F = 0` by default, or auto-detectable via `JSL $250058`).
-* Kernel boot banner prints Math ROM / FPU status, e.g.:
+* FUZIX kernel boot zeroes `$00:1000-$00:105F` in `pagemap_init()` (`main.c`, always booting in SW mode `0`), and `device_init()` (`devices.c`) probes Bank `$25` (`neo_fpeek(0x0000, 0x25) == 0x4C && neo_fpeek(0x0058, 0x25) == 0x4C`) and `$00:A84E == 0x54` (`'T'`) to print:
 
-    Math ROM: Bank $25 (16 KiB, SW mode; Teensy FPU: present/absent)
+    Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present)
+    Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: absent)
 
 ---
 
@@ -123,11 +125,14 @@ To serve every programming model on FUZIX, Math ROM integration is organized int
 4. **Teensy IRQ atomicity (`tools/build_math_rom.c`):**
    * Add `SEI` inside the Teensy HW FPU branch of the `$25:0100` trampolines (restored automatically by `PLP; RTL`).
 5. **Userland FPU control utility (`/bin/fpu`):**
-   * Small Calypsi C utility (`fuzix/userland/fpu.c`) mirroring SD-DOS `FPU.PGZ`:
+   * Calypsi C utility (`fuzix/userland/fpu.c`, 12,792 B, root-gated for mode switches):
      * `fpu` / `fpu status` — prints Bank `$25` Math ROM presence, Teensy 4.1 HW FPU probe (`$00:A84E == $54`), and active mode (`SW` or `HW`).
-     * `fpu on` — calls `MATH_FPU_SET_MODE(1)` (`JSL $250058`); prints active mode (falls back to `SW` if Teensy absent).
-     * `fpu off` — calls `MATH_FPU_SET_MODE(0)` (`JSL $250058`).
-     * *(Optional privilege check: restrict `fpu on`/`off` to `geteuid() == 0` so unprivileged multi-user sessions cannot toggle global HW mode.)*
+     * `fpu on` / `fpu hw` / `fpu 1` — calls `neo_fpu_set_mode(NEO_FPU_HW)`; if Teensy is absent, stays in SW mode and exits `1`.
+     * `fpu off` / `fpu sw` / `fpu 0` — calls `neo_fpu_set_mode(NEO_FPU_SW)` and exits `0`.
+     * `fpu check` — silent probe for shell scripts (exits `0` if Teensy present, `1` if absent).
+     * `fpu run <hw|sw> <cmd> [args...]` — runs `<cmd>` under the requested mode (falling back cleanly to SW if Teensy absent) and restores the prior mode on exit.
+6. **24-bit multi-bank signal dispatch (`fuzix/tools/gen_syscalls.py`):**
+   * During Phase 3 multi-bank testing, `signal()` handlers placed in extra `farcode` banks failed because the kernel's 16-bit `u_sigvec[]` defaulted `hbank` to base Bank 0. `gen_syscalls.py` now stores full 24-bit handler pointers in Bank 0 `zdata` BSS (`__sig_vec[32]`, automatically remapped on `fork()`) and registers a base-bank `code` trampoline (`__sig_dispatch`) that tail-jumps via `RTL` to the full 24-bit handler address.
 
 ### 4.2 Layer 2: Calypsi C Userland (`libm.a`, `<math.h>` & Transparent `float` Intrinsics)
 
@@ -140,7 +145,7 @@ Large-model (`--code-model=large --data-model=large`, `JSL`/`RTL`) bindings dire
   * 32-bit integer: `neo_i32_neg`, `neo_i32_mul`, `neo_i32_div`, `neo_i32_mod`, `neo_i32_pow`, `neo_i32_cmp`
   * Single-precision core: `neo_i32_to_f32`, `neo_f32_to_i32`, `neo_faddf`, `neo_fsubf`, `neo_fmulf`, `neo_fdivf`, `neo_fcmpf`
   * Transcendentals: `neo_sqrtf`, `neo_fpowif`, `neo_sinf`, `neo_cosf`, `neo_tanf`, `neo_expf`, `neo_logf`, `neo_log10f`, `neo_atanf`, `neo_atan2f`
-  * FPU control: `neo_fpu_available`, `neo_fpu_set_mode`, `neo_fpu_get_mode`
+  * FPU control: `NEO_FPU_SW` (`0U`), `NEO_FPU_HW` (`1U`), `neo_math_rom_available`, `neo_fpu_available`, `neo_fpu_set_mode`, `neo_fpu_get_mode`, `neo_fpu_enable`, `neo_fpu_disable` (with Bank `$25` presence guards in `mathrom_api.s`)
 * **Calypsi Compiler `float` Operator Overrides (`float32_mathrom_fuzix.s`):**
   * Overrides Calypsi's internal single-precision runtime symbols (`_Float32Add`, `_Float32Sub`, `_Float32Mul`, `_Float32Div`, plus optional `_Float32Compare` / conversions — exact symbol names verified against `cc65816 --list-file` output on Calypsi 5.19).
   * When linked with `libm.a` (before Calypsi's default runtime), **plain C expressions `a + b`, `a - b`, `a * b`, `a / b` on `float` execute in Bank `$25`** with zero source changes and shrink userland binaries by ~2 KiB.
@@ -187,7 +192,7 @@ Because FUZIX preserves Bank `$25:0000` and `$00:1000-$00:105F` identically (now
 
 ## 5. Phased Implementation Plan
 
-### Phase 1: Kernel Memory Reservation, Context Switch & Simulator Parity (1 day)
+### Phase 1: Kernel Memory Reservation, Context Switch & Simulator Parity — COMPLETED
 * Shift `KernelLow` to `$001060-$009FFF` in `fuzix/neo_fuzix.scm`; verify `pack_flash_kernel.py` and `Fuzix_ROM.raw` unpack cleanly with >= 900 B free in `KernelLow`.
 * Add 95-byte `$00:1000-$00:105E` <-> `u_page:$F000-$F05E` `MVN` save/restore to `save_kcontext` and `restore_kcontext` in `fuzix/platform-neo/tricks.s`.
 * Add boot-time Math DP zeroing/probe, per-`execve` Math DP zeroing, and `if (frame[12] == 0x25U) return;` signal guard in `fuzix/platform-neo/main.c`.
@@ -195,15 +200,15 @@ Because FUZIX preserves Bank `$25:0000` and `$00:1000-$00:105F` identically (now
 * Ensure FUZIX simulator test fixtures (`tests/test_fuzix_*.py`) load `build/rom/Math_ROM.raw` into Bank `$25` (`$250000`).
 * **Exit Gate:** All 46 existing FUZIX pytest tests pass with `KernelLow` at `$001060`, and `make flash-image` builds cleanly.
 
-### Phase 2: Calypsi `libm.a`, `<math.h>`, `float32` Shims & `/bin/fpu` (1–2 days)
+### Phase 2: Calypsi `libm.a`, `<math.h>`, `float32` Shims & `/bin/fpu` — COMPLETED
 * Add `fuzix/cpu-65c816-calypsi/mathrom_api.s` (24 active Bank `$25` slots) and `float32_mathrom_fuzix.s` (Calypsi `_Float32*` operator overrides verified via `cc65816 --list-file`).
-* Add `fuzix/include/neo_math.h`, `fuzix/include/math.h`, and `fuzix/libm/mathrom_libm.c` (derived functions: `powf`, `asinf`, `acosf`, `sinhf`, `coshf`, `tanhf`, `floorf`, `ceilf`, `fmodf`, `fabsf`, `hypotf`, plus `double` wrappers).
+* Added `fuzix/libm/neo_math.h`, `fuzix/libm/math.h`, and `fuzix/libm/mathrom_libm.c` (overlaid into `fuzix/build/libc/include/` by `build_libc.py` and installed into `/usr/include/` by `mk_sdcard.py`; `libm.a` = 3 objs, 32,322 B).
 * Update `fuzix/tools/build_libc.py` to build `fuzix/build/libc/libm.a` and update `fuzix/tools/build_userland.py` to support optional `libm.a` linking.
 * Add `/bin/fpu` utility (`fuzix/userland/fpu.c`) and install `/usr/include/math_syms.inc` via `fuzix/tools/mk_sdcard.py`.
 * Audit/verify `printf("%f")` / `atof()` in FUZIX `libc.a`.
 * **Exit Gate:** Standalone C test binary linked with `libm.a` compiles cleanly, shrinks vs. Calypsi software FP, and executes `float` operators and `<math.h>` functions on FUZIX.
 
-### Phase 3: Multitasking Preemption, Signal, `fork()` & Dual-Mode FPU Verification (1 day)
+### Phase 3: Multitasking Preemption, Signal, `fork()` & Dual-Mode FPU Verification — COMPLETED
 * Create `tests/test_fuzix_math_rom.py` covering:
   1. **Accuracy & Edge Cases under FUZIX:** `fadd`, `fsub`, `fmul`, `fdiv`, `sqrtf`, `sinf`, `cosf`, `tanf`, `expf`, `logf`, `log10f`, `atanf`, `atan2f`, `powf`, `asinf`, `acosf`, `floorf`, `ceilf`, `fmodf`, plus `±0.0`, `±Inf`, `qNaN` domain checks (`<= 2 ULP`).
   2. **100 Hz Concurrent Preemption Stress:** Spawn 4 concurrent FUZIX processes in tight loops executing `sinf`/`cosf`/`expf`/`logf`/`sqrtf` (`sin^2(x) + cos^2(x) == 1.0`, `exp(log(x)) == x`) simultaneously under 100 Hz VIA timer preemption; assert **zero** cross-process Math DP corruption across hundreds of context switches.
@@ -222,9 +227,9 @@ Because FUZIX preserves Bank `$25:0000` and `$00:1000-$00:105F` identically (now
 
 | Criterion | Verification Method | Requirement |
 |---|---|---|
-| **No Bank `$00` Kernel Corruption** | `fuzix/build/fuzix.lst` + full boot/hardening tests | `KernelLow` starts at `$001060` with >= 900 B free; `$00:1000-$00:105F` strictly reserved |
-| **Preemption Isolation** | `test_fuzix_math_rom.py` (4+ concurrent processes @ 100 Hz) | 0 corrupted results across hundreds of `switchout`/`switchin` cycles |
-| **Teensy HW FPU Atomicity** | `test_fuzix_math_rom.py` with `fpu on` + concurrent workers | Identical results to SW mode; zero MMIO races; `/bin/fpu` toggles SW/HW cleanly |
-| **IEEE-754 Accuracy** | `test_fuzix_math_rom.py` | <= 1 ULP for `+`/`-`/`*`/`/`/`sqrtf`; <= 2 ULP for transcendentals; exact `NaN`/`±Inf`/`±0.0` |
-| **Signal & `fork()` Safety** | Async signal + multi-bank `fork()` tests | `PBR == $25` signal deferral works cleanly; `$25` bank bytes untouched by relocator |
-| **Monitor/SD-DOS Parity** | `make build-all && pytest` (Math ROM + Fortran + Monitor) | Zero regressions; single unified `Math_ROM.raw` in Flash Bank `$25` |
+| **No Bank `$00` Kernel Corruption** | `fuzix/build/fuzix.lst` + full boot/hardening tests | **PASS:** `KernelLow` starts at `$001060` (728 B free incl. boot banner); `$00:1000-$00:105F` strictly reserved |
+| **Preemption Isolation** | `test_fuzix_math_rom.py` (4 concurrent processes @ 100 Hz) | **PASS:** 0 corrupted results across 4-way SW & HW worker stress |
+| **Teensy HW FPU Atomicity** | `test_fuzix_math_rom.py` (`fpu status/check/run/on/off` + OpenBus fallback) | **PASS:** Identical results to SW mode; zero MMIO races; clean SW fallback when Teensy absent |
+| **IEEE-754 Accuracy** | `test_fuzix_math_rom.py` | **PASS:** <= 1 ULP core/`sqrtf`; <= 2 ULP transcendentals; exact `NaN`/`±Inf`/`-0.0`; `_Float32*` shims shrink binary |
+| **Signal & `fork()` Safety** | Multi-bank `fork()` + async `SIGINT` via `__sig_dispatch` | **PASS:** `PBR == $25` deferral + 24-bit multi-bank signal dispatch verified (`errs=0`, `sigs>=2`) |
+| **Monitor/SD-DOS Parity** | `pytest tests/test_math_rom*.py tests/test_fuzix_*.py` | **PASS:** 63/63 Phase 1 regression + 3/3 `test_fuzix_math_rom.py`; unified `Math_ROM.raw` in Bank `$25` |

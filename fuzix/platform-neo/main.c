@@ -22,6 +22,7 @@ void do_beep(void)
 
 void pagemap_init(void)
 {
+    memset((void *)0x1000U, 0, 0x60U); /* Zero Shared Math DP + global MATH_FPU_MODE=0 */
     ramsize = (MAX_MAPS + 1) * 64;
     procmem = MAX_MAPS * 64;
     int i;
@@ -138,7 +139,7 @@ uint16_t hpc, orig_usp, new_usp;
 uint8_t hbank;
 uint8_t *nf;
 
-if (udata.u_insys || !udata.u_cursig)
+if (udata.u_insys || !udata.u_cursig || frame[12] == 0x25U)
 return;
 sig = (uint8_t)udata.u_cursig;
 udata.u_cursig = 0;
@@ -315,6 +316,8 @@ int neo_exec_load_extra(inoptr ino, struct exec *hdr)
 
     if (base == 0U || base > MAX_MAPS)
         return 0;
+
+    memset((void *)0x1000U, 0, 0x5FU); /* Clean Math DP for fresh execve() image */
 
     if ((hdr->a_hints & 0x80U) == 0U) {
         neo_fpokew(0x0000U, base, 0U);

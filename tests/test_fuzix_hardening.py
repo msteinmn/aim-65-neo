@@ -68,6 +68,9 @@ def _boot_fuzix_vm(sd_img: Path):
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
+    math_rom = REPO_ROOT / "build" / "rom" / "Math_ROM.raw"
+    if math_rom.is_file():
+        bus.load_binary(math_rom.read_bytes(), 0x250000)
     _load_intel_hex(hex_path, bus.ram)
 
     cpu = CPU65C816(bus)

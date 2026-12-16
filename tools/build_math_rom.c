@@ -73,11 +73,12 @@ static uint16_t emit_dual_trampoline(uint8_t *rom, uint16_t off, uint16_t sw_tar
     rom[off+8]=0xA5; rom[off+9]=0x5F; rom[off+10]=0x29; rom[off+11]=0xFF; rom[off+12]=0x00;
     rom[off+13]=0xD0; rom[off+14]=0x05;
     rom[off+15]=0x20; rom[off+16]=(uint8_t)(sw_target&0xFFu); rom[off+17]=(uint8_t)((sw_target>>8)&0xFFu);
-    rom[off+18]=0x80; rom[off+19]=0x06;
-    rom[off+20]=0xA9; rom[off+21]=opcode; rom[off+22]=0x00;
-    rom[off+23]=0x20; rom[off+24]=(uint8_t)(hw_helper&0xFFu); rom[off+25]=(uint8_t)((hw_helper>>8)&0xFFu);
-    rom[off+26]=0x2B; rom[off+27]=0x28; rom[off+28]=0x6B;
-    return (uint16_t)(off + 29u);
+    rom[off+18]=0x80; rom[off+19]=0x07;
+    rom[off+20]=0x78; /* SEI: keep Teensy FPU MMIO atomic under FUZIX preemption; PLP restores I */
+    rom[off+21]=0xA9; rom[off+22]=opcode; rom[off+23]=0x00;
+    rom[off+24]=0x20; rom[off+25]=(uint8_t)(hw_helper&0xFFu); rom[off+26]=(uint8_t)((hw_helper>>8)&0xFFu);
+    rom[off+27]=0x2B; rom[off+28]=0x28; rom[off+29]=0x6B;
+    return (uint16_t)(off + 30u);
 }
 
 static uint16_t emit_fpu_mode_routines(uint8_t *rom, uint16_t off,
@@ -241,7 +242,7 @@ int main(int argc, char **argv) {
             }
         }
         if (hw_vec) {
-            if ((uint32_t)pc + 29u > MATH_OPT_BASE) return 1;
+            if ((uint32_t)pc + 30u > MATH_OPT_BASE) return 1;
             tramp_off = pc;
             pc = emit_dual_trampoline(rom, pc, entries[i].target_off, hw_vec, (uint8_t)entries[i].slot);
         } else {

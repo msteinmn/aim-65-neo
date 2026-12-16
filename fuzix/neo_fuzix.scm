@@ -6,7 +6,8 @@
     (memory KernelStack (address (#x000200 . #x0003ff)) (type ram)
       (section stack))
 
-    (memory KernelLow (address (#x001000 . #x009fff)) (type rom)
+    ;; $001000 - $00105F reserved for Shared Math ROM Direct Page ($00105F = MATH_FPU_MODE)
+    (memory KernelLow (address (#x001060 . #x009fff)) (type rom)
       (section code cdata switch data_init_table idata))
 
     ;; $00A000 - $00AFFF reserved for AIM-65 NEO I/O (CPLD, SD, VIA, DUART)

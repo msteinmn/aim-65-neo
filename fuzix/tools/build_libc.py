@@ -71,6 +71,10 @@ def main():
         if src_h.is_file():
             (INC_OVERLAY / "sys" / hdr).write_bytes(src_h.read_bytes())
     (INC_OVERLAY / "setjmp.h").write_text(SETJMP_H, encoding="utf-8")
+    for mhdr in ("neo_math.h", "math.h"):
+        src_mh = ROOT / "libm" / mhdr
+        if src_mh.is_file():
+            (INC_OVERLAY / mhdr).write_bytes(src_mh.read_bytes())
 
     # 1. Syscall stubs + setjmp/longjmp
     subprocess.run([sys.executable, str(ROOT / "tools" / "gen_syscalls.py")], check=True)
@@ -114,6 +118,26 @@ def main():
     print(f"[OK] Built {libc_a} ({len(libc_objs)} objs, {libc_a.stat().st_size} bytes)")
     print(f"[OK] Built {librl_a} ({len(rl_objs)} objs, {librl_a.stat().st_size} bytes)")
     print(f"[OK] Built {libtc_a} ({len(tc_objs)} objs, {libtc_a.stat().st_size} bytes)")
+
+    # 4. Build libm.a backed by Flash Bank $25 Math_ROM.raw
+    mathrom_api_o = OBJ_DIR / "mathrom_api.o"
+    float32_o = OBJ_DIR / "float32_mathrom_fuzix.o"
+    libm_c_o = OBJ_DIR / "mathrom_libm.o"
+    subprocess.run([
+        "as65816", "--core=65816", "--code-model=large", "--data-model=large",
+        "-o", str(mathrom_api_o), str(ROOT / "cpu-65c816-calypsi" / "mathrom_api.s"),
+    ], check=True)
+    subprocess.run([
+        "as65816", "--core=65816", "--code-model=large", "--data-model=large",
+        "-o", str(float32_o), str(ROOT / "cpu-65c816-calypsi" / "float32_mathrom_fuzix.s"),
+    ], check=True)
+    subprocess.run(CC_FLAGS + ["-o", str(libm_c_o), str(ROOT / "libm" / "mathrom_libm.c")], check=True)
+    libm_a = BUILD_DIR / "libm.a"
+    if libm_a.exists():
+        libm_a.unlink()
+    libm_objs = [str(mathrom_api_o), str(float32_o), str(libm_c_o)]
+    subprocess.run(["nlib", str(libm_a)] + libm_objs, check=True)
+    print(f"[OK] Built {libm_a} ({len(libm_objs)} objs, {libm_a.stat().st_size} bytes)")
 
 if __name__ == "__main__":
     main()

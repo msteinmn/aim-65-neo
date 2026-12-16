@@ -41,6 +41,7 @@ def _run_cold_boot(
         ("Bank20_Mnemonic.raw", 0x20A000),
         ("Bank20_LineEditor.raw", 0x20B000),
         ("Bank20_Monitor.raw", 0x20E000),
+        ("Math_ROM.raw", 0x250000),
         ("Fuzix_ROM.raw", 0x270000),
     ]:
         p = ROM_DIR / fname

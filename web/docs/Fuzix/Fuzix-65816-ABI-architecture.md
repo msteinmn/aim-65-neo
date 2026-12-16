@@ -47,7 +47,7 @@ Request a Calypsi 65816 compiler option to place address-taken C locals on a sof
 | **Native `fork()`?** | Yes (full Unix `fork()`) | Yes (reloc-aware `fork()` implemented) | Yes (full Unix `fork()`) |
 | **Max single-process size** | ~64 KB code + ~39 KB data | 56 KB single-bank; arbitrary multi-bank | 64 KB (small model) |
 | **Path to Python / Go / Fortran** | Separate ABI/loader later | Direct, unified ABI | Separate ABI/loader later |
-| **Implementation effort** | Medium (kernel bank move + `MVN` swap) | Completed (single- & multi-bank loader + 80 syscalls + 71 apps) | External dependency (compiler team) |
+| **Implementation effort** | Medium (kernel bank move + `MVN` swap) | Completed (single- & multi-bank loader + 80 syscalls + `libm.a` + 72 apps) | External dependency (compiler team) |
 
 ## 4. Decision
 
@@ -57,7 +57,7 @@ AIM-65 NEO is a workstation where running multi-bank applications (>64 KB) such 
 
 ## 5. Completed Implementation (Milestones 1–6)
 
-Option 2 has been implemented and verified end-to-end across the kernel, Flash Bank `$27` residency and autonomous cold boot (`Fuzix_ROM.raw`), `MAX_MAPS = 31` (1,984 KiB user RAM), 24-bit signal delivery, DS3231M hardware RTC sync, multi-bank (>56 KiB) executable loading/relocation/`fork()`, `libc.a` (248 modules), `libreadline.a` (2 modules), `libtermcap.a` (2 modules), all 71 userland binaries (+ 3 hard links), and the 46-test FUZIX pytest suite (`test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, and `test_fuzix_milestone3.py`).
+Option 2 has been implemented and verified end-to-end across the kernel, Flash Bank `$27` residency and autonomous cold boot (`Fuzix_ROM.raw`), `MAX_MAPS = 31` (1,984 KiB user RAM), 24-bit signal delivery, DS3231M hardware RTC sync, multi-bank (>56 KiB) executable loading/relocation/`fork()`, `libc.a` (248 modules), `libm.a` (3 modules backed by Flash Bank `$25` `Math_ROM.raw`), `libreadline.a` (2 modules), `libtermcap.a` (2 modules), all 72 userland binaries (+ 3 hard links, including `/bin/fpu`), and the 49-test FUZIX pytest suite (`test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, `test_fuzix_milestone3.py`, and `test_fuzix_math_rom.py`).
 
 ### 5.1 Non-Overlapping Address Map (`PROGLOAD = $1000`, `PROGTOP = $F000`, `PROGBASE = $0700`)
 
@@ -66,7 +66,9 @@ Option 2 has been implemented and verified end-to-end across the kernel, Flash B
   * `lowlevel.s` sets `D = $0600` (`$0600..$06FF`, 256 B) and `S = $0FFF` (`$0700..$0FFF`, 2,304 B) in Bank 0 upon entering userspace.
   * Expanded from the initial 768-byte `$0700..$09FF` window after 513-byte `PATHLEN + 1` stack buffers in `execvp()` (`xargs`) and recursive `nftw()` (`tree`) overflowed 768 bytes into `$0600..$06FF`.
   * Because the user stack occupies `$0700..$0FFF` contiguously right up to `PROGLOAD = $1000`, there is no unmapped gap between `PROGBASE` and `PROGLOAD`, and every 16-bit offset uniquely identifies its bank (`< $1000` -> Bank 0, `>= $1000` -> `udata.u_page`).
-* **Per-process saved context (`bank:$F100..$FFFF` in `fuzix/platform-neo/tricks.s`):**
+* **Reserved Bank 0 Shared Math Direct Page (`$00:1000..$00:105F`, 96 B):** `KernelLow` in `fuzix/neo_fuzix.scm` starts at `$00:1060` so Bank `$25` `Math_ROM.raw` keeps `D = $1000` collision-free with Monitor/SD-DOS (`$00:1000..$00:105E` per-process operands/scratch; `$00:105F` global `MATH_FPU_MODE`).
+* **Per-process saved context (`bank:$F000..$FFFF` in `fuzix/platform-neo/tricks.s`):**
+  * `bank:$F000..$F05E` (95 B) — saved Shared Math Direct Page (`$00:1000..$00:105E`; excludes global `$00:105F`)
   * `bank:$F100..$F1FF` (256 B) — saved Kernel Direct Page (`$00:0000..$00FF`)
   * `bank:$F200..$FBFF` (2,560 B) — saved User Direct Page (`$00:0600..$06FF`) + User Stack (`$00:0700..$0FFF`)
   * `bank:$FC00..$FDFF` (512 B) — saved `udata` (`$00:D000`)
@@ -86,6 +88,7 @@ Option 2 has been implemented and verified end-to-end across the kernel, Flash B
   * `sbrk(intptr_t)`: Combines the kernel's 16-bit break return value with `__get_dbr()` (`((uint32_t)__get_dbr() << 16) | r`) so `malloc()` heap blocks carry full 24-bit far pointers.
   * `execve(path, argv, envp)`: Marshals arrays of 32-bit far `char *` pointers into Bank 0 stack-resident `uint16_t av[32], ev[32]` tables before trapping into `_execve`.
   * Variadic `open`, `ioctl`, `fcntl`: Unpacks `va_arg` parameters in C before invoking `__sys3`.
+  * `signal(signum, handler)`: Stores the full 24-bit handler pointer in Bank 0 `zdata` BSS (`__sig_vec[32]`, automatically relocated across `fork()` by `neo_fork_reloc()`) and registers the base-bank `code` trampoline `__sig_dispatch` with the kernel, which tail-dispatches via `RTL` to the full 24-bit address so handlers in extra `farcode` banks work cleanly on multi-bank binaries.
 
 ### 5.4 Large-Model C Runtime, `libc.a` & Calypsi Boundary Patches
 
@@ -128,7 +131,7 @@ Option 2 has been implemented and verified end-to-end across the kernel, Flash B
 
 ### 5.8 Flash-Resident Kernel (Bank `$27`) & Autonomous Cold Boot (Milestone 4)
 
-* **Bank `$27` Flash packer (`fuzix/tools/pack_flash_kernel.py` -> `build/rom/Fuzix_ROM.raw`):** Parses `fuzix/build/fuzix.hex` into contiguous Bank 0 segments (`$2600..$9CAE`, `$B000..$D3FF`, `$FFE4..$FFFF`; 39,627 bytes total), validates no overlap with Bank 0 I/O (`$A000..$AFFF`), writes a 16-byte `"FZ81"` header (version, segment count, `$FFFC` entry address, CRC16-CCITT, payload byte count) plus an 8-byte-per-segment `MVN` table (`flash_off`, `ram_dst`, `length`, `mvn_count = length - 1`), and pads to 65,536 bytes with `0xFF`. Bank `$26` stays erased (`0xFF`) for user/`FLASHRAW` use.
+* **Bank `$27` Flash packer (`fuzix/tools/pack_flash_kernel.py` -> `build/rom/Fuzix_ROM.raw`):** Parses `fuzix/build/fuzix.hex` into contiguous Bank 0 segments (`$1060..$9D27`, `$B000..$CF9F`, `$FFE4..$FFFF`; 44,164 bytes total at `-O1`, reserving `$00:1000..$00:105F` for `Math_ROM.raw`), validates no overlap with Bank 0 I/O (`$A000..$AFFF`), writes a 16-byte `"FZ81"` header (version, segment count, `$FFFC` entry address, CRC16-CCITT, payload byte count) plus an 8-byte-per-segment `MVN` table (`flash_off`, `ram_dst`, `length`, `mvn_count = length - 1`), and pads to 65,536 bytes with `0xFF`. Bank `$26` stays erased (`0xFF`) for user/`FLASHRAW` use.
 * **Unified 512 KiB SST39VF040 image (`tools/build_flash_image.py`, `make flash-image`):** Combines Banks `$20–$25` (Monitor, SD-DOS, Editor, Language ROMs, Math ROM) and Bank `$27` (`Fuzix_ROM.raw`) into `build/rom/aim65_neo_flash_512k.bin`.
 * **Autonomous MBR detection & `MVN` unpacker (`FUZIX_AUTO_BOOT_ENTRY` in `src/AIM-65-SD-DOS.s`, invoked from `RSET` in `src/AIM-65-Monitor-RevB.s`):**
   1. Returns immediately via `RTL` to the Monitor if Flash Bank `$27` lacks `"FZ81"`, if no SD card is inserted (`SD_CARD_PRESENT == 0`), or if any key is waiting in DUART Channel A (`$00:A905` bit 0, rescue escape hatch).
@@ -200,16 +203,26 @@ Because the small-model kernel's `usermem.s` routes 16-bit offsets only to Bank 
 * **Fixed 2,304-byte Bank 0 hardware stack (`$00:0700..$00:0FFF`):** Shared across all bank counts; far-pointer syscall bounce buffers (`execve` `sbuf[512]`, `read`/`write` `tmp[256]`) draw from this stack while a syscall is active.
 * **Kernel compiler optimization level (`-O1`):** The small-model kernel stays on Calypsi `-O1 --no-cross-call` because Calypsi 5.19 `-O2` miscompiles 8-bit `(x & 0x80)` bit-7 tests followed by a merge store (breaking `Kernel/dev/devsd.c:sd_send_command`).
 
+
+### 5.10 Shared Math ROM (Bank `$25`), `libm.a` & Dual-Mode Teensy 4.1 HW FPU
+
+FUZIX shares the exact 16 KiB Flash-resident `Math_ROM.raw` image at Bank `$25:0000..$25:3FFF` with Monitor, SD-DOS, FOR-NEO, Go VM, and MicroPython—requiring zero recompilation or Bank `$25` relocations (`$25` and `$00` are invariant across link-diff passes and untouched by `neo_fork_reloc()`):
+
+* **Bank 0 reservation & boot banner (`neo_fuzix.scm`, `main.c`, `devices.c`):** `KernelLow` begins at `$00:1060` (~728 B free at `-O1`). `pagemap_init()` zeroes `$00:1000..$00:105F` (booting in SW mode `0`), `neo_exec_load_extra()` zeroes `$00:1000..$00:105E` on `execve()`, and `device_init()` probes Bank `$25` and `$00:A84E == $54` (`'T'`) to log `Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present|absent)`.
+* **Preemption, signal & Teensy MMIO safety (`tricks.s`, `main.c`, `tools/build_math_rom.c`):** `save_kcontext()` / `restore_kcontext()` `MVN`-copy 95 bytes (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`) per process while leaving `$00:105F` (`MATH_FPU_MODE`) global. `neo_check_and_deliver_signal()` defers signal delivery whenever `frame[12] == 0x25U` (`PBR == $25`), and `tools/build_math_rom.c` emits `SEI` on the Teensy HW FPU trampoline path (restored by `PLP; RTL`) so `$00:A840..$00:A87F` MMIO transactions are atomic under 100 Hz preemption.
+* **Calypsi `libm.a`, `<math.h>`, `<neo_math.h>`, and `/bin/fpu`:** `build_libc.py` archives `mathrom_api.s` (all 24 Bank `$25` slots + Bank `$25` presence guards), `float32_mathrom_fuzix.s` (`_Float32Add`/`Sub`/`Mul`/`Div` compiler overrides), and `mathrom_libm.c` (derived C99 `<math.h>` functions + `double` aliases) into `fuzix/build/libc/libm.a`, while `mk_sdcard.py` installs `/usr/include/{math.h,neo_math.h,math_syms.inc}` and `/bin/fpu` (`status`, `on`/`hw`, `off`/`sw`, `check`, `run <hw|sw> <cmd>`). Verified end-to-end by `tests/test_fuzix_math_rom.py`.
+
 ## 6. Next Steps (Future Milestones)
 
 ### Completed Since Initial Bring-Up
 
 * **24-bit signal delivery trampoline & `SIGINT` (`^C`) recovery:** Implemented in `main.c` (`neo_check_and_deliver_signal`, trampoline at `$00:06D0`) and verified with `longjmp()`, `SIGPIPE`, `sh` traps, and `ed` async `^C` (`tests/test_fuzix_hardening.py`).
 * **31-bank RAM scaling, 16 MiB rootfs, DS3231M RTC & 71-binary userland:** Raised `MAX_MAPS` to `31` (1,984 KiB user RAM), expanded `build/fuzix_sd.img` to 32,768 blocks (16 MiB), added DS3231M RTC sync via DUART Ch B -> SC18IM704 I2C, and added `vile`, `fleamacs`, `less`, `clear`, `diff`, `mkfs`, `chmem`, `reboot`, `setdate`, `dosread`, `find`, and `expr` (`tests/test_fuzix_milestone2.py`).
-* **Multi-bank (>56 KiB) loader, relocator, far-pointer syscalls & multi-bank `fork()`:** Implemented and verified end-to-end including double-indirect SD file reads (`tests/test_fuzix_milestone3.py`).
+* **Multi-bank (>56 KiB) loader, relocator, far-pointer syscalls & multi-bank `fork()`:** Implemented and verified end-to-end including double-indirect SD file reads (`tests/test_fuzix_milestone3.py`) and 24-bit multi-bank signal dispatch (`__sig_dispatch` + Bank 0 `zdata` `__sig_vec[32]`).
+* **Shared Math ROM (Bank `$25`), `libm.a` & Teensy 4.1 HW FPU integration:** Reserved `$00:1000..$00:105F`, added 95-byte per-process Math DP context switching (`u_page:$F000..$F05E`), `PBR == $25` signal deferral, `SEI`-atomic Teensy FPU trampolines, kernel boot status banner, `libm.a` (`<math.h>`, `<neo_math.h>`, `_Float32*` overrides), `/bin/fpu`, and `/usr/include/{math.h,neo_math.h,math_syms.inc}` (`tests/test_fuzix_math_rom.py`).
 
 ### Remaining Milestones
 
 1. **Port large multi-bank applications onto FUZIX:** Package the existing AIM-65 NEO MicroPython (`v1.29.0`), Go VM, Fortran runtime, and upstream `cpm` emulator as multi-bank FUZIX `0x80A8` binaries.
-2. **Networking (`select`/`poll` + `netd`):** Track/finish `select`/`poll` and bring up `netd` over SLIP or a VIA-attached WizNet W5500.
-3. **Hardware FPU & debugging:** Add `/dev/fpu` / Math ROM acceleration, an SD-DOS native volume reader alongside `dosread`, and optional `ptrace` + CPLD single-step integration.
+2. **Native `fcc` soft-float bridge & networking (`select`/`poll` + `netd`):** Map on-target `fcc` float helpers to Bank `$25` `JSL` stubs, and bring up `netd` over SLIP or a VIA-attached WizNet W5500.
+3. **Storage interop & hardware debugging:** Add an SD-DOS native volume reader alongside `dosread`, and optional `ptrace` + CPLD single-step integration.
