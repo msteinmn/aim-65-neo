@@ -7,7 +7,7 @@ HOSTCC  ?= cc
 PYTHON  ?= python3
 
 UPSTREAM_URL    := https://codeberg.org/EtchedPixels/FUZIX.git
-UPSTREAM_COMMIT ?= f469e587e686d85bc3bbfb417f064305c1969189
+UPSTREAM_COMMIT := 901db6b06e658af1be0a655f388117db3bbbf5af
 UPSTREAM_REPO   := upstream/fuzix-65816
 PATCH_DIR       := patches
 CHECKOUT_STAMP  := $(UPSTREAM_REPO)/.checked_out
@@ -97,6 +97,7 @@ $(CHECKOUT_STAMP):
 		  /Applications/util \
 		  /Target; \
 	fi
+	git -C $(UPSTREAM_REPO) cat-file -e $(UPSTREAM_COMMIT)^{commit} 2>/dev/null || git -C $(UPSTREAM_REPO) fetch --depth=1 origin $(UPSTREAM_COMMIT)
 	git -C $(UPSTREAM_REPO) checkout -f $(UPSTREAM_COMMIT)
 	@touch $@
 
@@ -158,7 +159,7 @@ $(USERLAND_STAMP): $(LIBC_A) $(LIBREADLINE_A) $(PATCH_STAMP) tools/build_userlan
 $(MICROPYTHON_BIN): $(LIBC_A) tools/build_micropython.py $(wildcard ../Python/port-fuzix/*.c ../Python/port-fuzix/*.h)
 	$(PYTHON) tools/build_micropython.py
 
-$(SD_IMG): $(USERLAND_STAMP) $(MICROPYTHON_BIN) tools/mk_sdcard.py userland/init.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm
+$(SD_IMG): $(USERLAND_STAMP) $(MICROPYTHON_BIN) tools/mk_sdcard.py userland/init.c userland/init_login.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm
 	$(PYTHON) tools/mk_sdcard.py
 
 $(FUZIX_ROM): $(BLD_DIR)/fuzix.hex tools/pack_flash_kernel.py

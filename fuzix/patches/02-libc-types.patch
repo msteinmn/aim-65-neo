@@ -1,15 +1,21 @@
 diff --git a/Library/include/sys/types.h b/Library/include/sys/types.h
-index da87855c..b8e6abb3 100644
+index 78a8e567..f0dd3009 100644
 --- a/Library/include/sys/types.h
 +++ b/Library/include/sys/types.h
-@@ -15,8 +15,8 @@ typedef unsigned char uint8_t;
- typedef signed char int8_t;
- 
- /* C99 */
--typedef int16_t intptr_t;
--typedef uint16_t uintptr_t;
-+typedef int32_t intptr_t;
-+typedef uint32_t uintptr_t;
+@@ -13,6 +13,16 @@ typedef unsigned char uchar;
+ typedef unsigned int uint;
  #endif
  
- /* USER! basic data types */
++#if !defined(__SIZE_T_DEFINED) && !defined(_SIZE_T_DEFINED)
++#define __SIZE_T_DEFINED
++typedef uint16_t size_t;
++#endif
++
++#if !defined(__SSIZE_T_DEFINED) && !defined(_SSIZE_T_DEFINED)
++#define __SSIZE_T_DEFINED
++typedef int16_t ssize_t;
++#endif
++
+ /* Unix historic */
+ typedef unsigned char uchar_t;
+ typedef unsigned long ulong_t;

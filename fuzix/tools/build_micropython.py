@@ -195,7 +195,6 @@ def compile_unit(task: tuple[Path, Path, list[str]]) -> tuple[str, bool, str]:
         f"-I{BUILD}",
         f"-I{LIBC_INC}",
         f"-I{UPSTREAM_LIB_INC}",
-        f"-I{UPSTREAM_LIB_INC / '65c816'}",
         *extra_flags,
         "-o", str(obj), str(src),
     ]
