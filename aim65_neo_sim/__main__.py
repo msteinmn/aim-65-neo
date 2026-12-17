@@ -51,6 +51,7 @@ class TcpConsoleAdapter:
         self.server_sock.setblocking(False)
         self.client_sock = None
         self.rx_queue = bytearray()
+        self.tx_history = bytearray()
         self.lock = threading.Lock()
         self._stop = False
         self._thread = threading.Thread(target=self._accept_loop, daemon=True)
@@ -64,8 +65,16 @@ class TcpConsoleAdapter:
                     if self.client_sock:
                         try: self.client_sock.close()
                         except: pass
-                    self.client_sock, _ = self.server_sock.accept()
-                    self.client_sock.setblocking(False)
+                    sock, _ = self.server_sock.accept()
+                    sock.setblocking(False)
+                    with self.lock:
+                        hist = bytes(self.tx_history)
+                    if hist:
+                        try:
+                            sock.sendall(hist)
+                        except Exception:
+                            pass
+                    self.client_sock = sock
             except Exception: pass
 
     def poll_rx(self, rx_fifo):
@@ -86,12 +95,16 @@ class TcpConsoleAdapter:
         maxlen = rx_fifo.maxlen or 64
         with self.lock:
             while self.rx_queue and len(rx_fifo) < maxlen:
-                b = self.rx_queue.pop(0)
-                rx_fifo.append(0x0D if b in (0x0A, 0x0D) else (b & 0x7F))
+                rx_fifo.append(self.rx_queue.pop(0) & 0xFF)
 
     def on_tx(self, value):
+        b = value & 0xFF
+        with self.lock:
+            self.tx_history.append(b)
+            if len(self.tx_history) > 4096:
+                del self.tx_history[:-4096]
         if self.client_sock:
-            try: self.client_sock.sendall(bytes([value & 0xFF]))
+            try: self.client_sock.sendall(bytes([b]))
             except Exception:
                 try: self.client_sock.close()
                 except: pass

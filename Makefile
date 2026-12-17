@@ -218,9 +218,9 @@ setup-deps:
 		echo "[INFO] Creating local Python virtualenv (.venv)..."; \
 		python3 -m venv .venv; \
 	fi; \
-	.venv/bin/python3 -c "import pytest, xdist, pytest_sugar, serial, markdown" >/dev/null 2>&1 || { \
-		echo "[INFO] Installing Python dependencies into .venv (pytest, pytest-xdist, pytest-sugar, pyserial, markdown)..."; \
-		.venv/bin/python3 -m pip install pytest pytest-xdist pytest-sugar pyserial markdown; \
+	.venv/bin/python3 -c "import pytest, xdist, pytest_sugar, serial, markdown, aiohttp" >/dev/null 2>&1 || { \
+		echo "[INFO] Installing Python dependencies into .venv (pytest, pytest-xdist, pytest-sugar, pyserial, markdown, aiohttp)..."; \
+		.venv/bin/python3 -m pip install pytest pytest-xdist pytest-sugar pyserial markdown aiohttp; \
 	}; \
 	$(MAKE) -C Python PYTHON="$(PYTHON)" MICROPYTHON_TAG="$(MICROPYTHON_TAG)" deps; \
 	echo ""; \

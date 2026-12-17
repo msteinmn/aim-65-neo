@@ -65,6 +65,52 @@ for arg in "$@"; do
     esac
 done
 
+
+_pick_free_port() {
+    local py_bin="$1" pref="$2"
+    "${py_bin}" -c "
+import socket, sys
+pref = int(sys.argv[1])
+for p in (pref, 0):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(('127.0.0.1', p))
+            print(s.getsockname()[1])
+            sys.exit(0)
+    except OSError:
+        continue
+" "${pref}"
+}
+
+launch_with_web() {
+    local py_bin="${SCRIPT_DIR}/.venv/bin/python3"
+    [[ -x "${py_bin}" ]] || py_bin="python3"
+    local tcp_port
+    local web_port
+    tcp_port="$(_pick_free_port "${py_bin}" "${NEO_CONSOLE_TCP:-9650}")"
+    web_port="$(_pick_free_port "${py_bin}" "${NEO_WEB_PORT:-8650}")"
+
+    echo "[WEB] Starting AIM-65 NEO simulator on TCP 127.0.0.1:${tcp_port}..."
+    PYTHONPATH="${PKG_PARENT}${PYTHONPATH:+:${PYTHONPATH}}" \
+        "${py_bin}" -m "${PKG_NAME}" --console-tcp "${tcp_port}" "$@" &
+    local sim_pid=$!
+
+    cleanup_web() {
+        if kill -0 "${sim_pid}" 2>/dev/null; then
+            kill "${sim_pid}" 2>/dev/null || true
+            wait "${sim_pid}" 2>/dev/null || true
+        fi
+    }
+    trap cleanup_web EXIT INT TERM
+    sleep 0.25
+
+    echo "[WEB] Launching Web Terminal Concentrator on http://127.0.0.1:${web_port} ..."
+    "${py_bin}" "${SCRIPT_DIR}/tools/neo_term.py" \
+        --port "${web_port}" \
+        --auto-serial "socket://127.0.0.1:${tcp_port}" \
+        --open
+}
+
 if [[ "${FUZIX_MODE}" -eq 1 ]]; then
     FUZIX_SD="${SCRIPT_DIR}/build/fuzix_sd.img"
     FUZIX_HEX="${SCRIPT_DIR}/fuzix/build/fuzix.hex"
@@ -82,6 +128,10 @@ if [[ "${FUZIX_MODE}" -eq 1 ]]; then
     [[ "${QUIET_MODE}" -eq 1 ]] && FUZIX_OPT_ARGS+=(-q)
     [[ "${CUSTOM_SD}" -eq 0 && -f "${FUZIX_SD}" ]] && FUZIX_OPT_ARGS+=(--sd-image "${FUZIX_SD}")
 
+    if [[ "${WEB_MODE}" -eq 1 ]]; then
+        launch_with_web --fuzix "${FUZIX_OPT_ARGS[@]}" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
+        exit $?
+    fi
     PYTHONPATH="${PKG_PARENT}${PYTHONPATH:+:${PYTHONPATH}}" \
         exec python3 -m "${PKG_NAME}" \
             --fuzix \
@@ -130,6 +180,10 @@ if [[ -f "${LISTING_FILE}" ]]; then
     POS_ARGS+=("${LISTING_FILE}")
 fi
 
+if [[ "${WEB_MODE}" -eq 1 ]]; then
+    launch_with_web --system neo ${OPT_ARGS[@]+"${OPT_ARGS[@]}"} ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"} "${POS_ARGS[@]}"
+    exit $?
+fi
 PYTHONPATH="${PKG_PARENT}${PYTHONPATH:+:${PYTHONPATH}}" \
     exec python3 -m "${PKG_NAME}" \
         --system neo \
