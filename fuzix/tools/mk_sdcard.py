@@ -134,8 +134,15 @@ def build_sd_image(
     print("[1/3] Compiling FUZIX C userland binaries with Calypsi...")
     bins: dict[str, bytes] = {}
     eb_keys = set(extra_bins.keys()) if extra_bins else set()
-    for name in ("init", "sh", "echo", "cat", "ls"):
-        if name != "init" and name in eb_keys:
+    from build_userland import build_app, LIBC_DIR
+    init_login_src = UDIR / "init_login.c"
+    init_bin_path = UDIR / "init.bin"
+    build_app("init", [init_login_src], init_bin_path)
+    bins["init"] = init_bin_path.read_bytes()
+    print(f"      - {'init':6s} -> {init_bin_path.relative_to(REPO_ROOT)} ({len(bins['init'])} bytes, large-model inittab+login)")
+
+    for name in ("sh", "echo", "cat", "ls"):
+        if name in eb_keys:
             continue
         src = UDIR / f"{name}.c"
         out_bin = UDIR / f"{name}.bin"
@@ -172,11 +179,11 @@ def build_sd_image(
         data_blocks[b] = bytes(buf)
         return b
 
-    def write_inode(ino: int, mode: int, nlink: int, size: int, blks: list[int]) -> None:
+    def write_inode(ino: int, mode: int, nlink: int, size: int, blks: list[int], uid: int = 0, gid: int = 0) -> None:
         assert len(blks) <= 18 + 256 + 256 * 256, f"File exceeds double-indirect limit ({len(blks)} blocks)"
         off = ino * 64
         ts = int(time.time())
-        struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, 0, 0, size, ts, ts, ts)
+        struct.pack_into("<HHHHIIII", inodes, off, mode, nlink, uid, gid, size, ts, ts, ts)
         for idx, b in enumerate(blks[:18]):
             struct.pack_into("<H", inodes, off + 24 + idx * 2, b)
         if len(blks) > 18:
@@ -231,7 +238,11 @@ def build_sd_image(
     tty1_root_ino = make_dev_node(S_IFCHR | 0o666, BOOT_TTY)
     hda1_root_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
 
-    dev_tty1_ino = make_dev_node(S_IFCHR | 0o666, BOOT_TTY)
+    dev_tty_ino  = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 0)
+    dev_tty1_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 1)
+    dev_tty2_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 2)
+    dev_tty3_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 3)
+    dev_tty4_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 4)
     dev_hda_ino  = make_dev_node(S_IFBLK | 0o660, HDA_DEV)
     dev_hda1_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
     dev_hda2_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
@@ -271,7 +282,7 @@ def build_sd_image(
         (ls_ino, "ls"),
     ]
     built_inos: dict[str, int] = {
-        "sh": sh_ino, "echo": echo_ino, "cat": cat_ino, "ls": ls_ino,
+        "init": init_ino, "sh": sh_ino, "echo": echo_ino, "cat": cat_ino, "ls": ls_ino,
     }
     if extra_bins:
         for bname, bdata in extra_bins.items():
@@ -287,6 +298,8 @@ def build_sd_image(
         ("halt", "reboot"), ("shutdown", "reboot"),
         ("dosdir", "dosread"), ("doswrite", "dosread"), ("dosdel", "dosread"),
         ("python3", "python"),
+        ("login", "init"),
+        ("getty", "init"),
     ]
     extra_links_by_ino: dict[int, int] = {}
     for alias, target in link_pairs:
@@ -305,7 +318,11 @@ def build_sd_image(
     dev_sz, dev_blks = pack_dir_entries([
         (dev_ino, "."),
         (root_ino, ".."),
+        (dev_tty_ino,  "tty"),
         (dev_tty1_ino, "tty1"),
+        (dev_tty2_ino, "tty2"),
+        (dev_tty3_ino, "tty3"),
+        (dev_tty4_ino, "tty4"),
         (dev_hda_ino, "hda"),
         (dev_hda1_ino, "hda1"),
         (dev_hda2_ino, "hda2"),
@@ -320,8 +337,28 @@ def build_sd_image(
     ])
     write_inode(dev_ino, S_IFDIR | 0o755, 2, dev_sz, dev_blks)
 
-    passwd_ino = make_reg_file(b"root:x:0:0:root:/:/bin/sh\n", S_IFREG | 0o644)
-    group_ino = make_reg_file(b"root:x:0:root\n", S_IFREG | 0o644)
+    inittab_ino = make_reg_file(
+        b"# AIM-65 NEO /etc/inittab\n"
+        b"01:123:respawn:getty -L -h /dev/tty1\n"
+        b"02:123:respawn:getty -h /dev/tty2\n"
+        b"03:123:respawn:getty -h /dev/tty3\n"
+        b"04:123:respawn:getty -h /dev/tty4\n",
+        S_IFREG | 0o644,
+    )
+    issue_ino = make_reg_file(
+        b"\r\nFUZIX 0.5 on AIM-65 NEO (W65C816S)\r\n",
+        S_IFREG | 0o644,
+    )
+    passwd_ino = make_reg_file(
+        b"root::0:0:root:/root:/bin/sh\n"
+        b"neo::100:100:NEO User:/home/neo:/bin/sh\n",
+        S_IFREG | 0o644,
+    )
+    group_ino = make_reg_file(
+        b"root:x:0:root\n"
+        b"neo:x:100:neo\n",
+        S_IFREG | 0o644,
+    )
     profile_ino = make_reg_file(
         b"PATH=/bin:/usr/bin:.\nCTTY=/dev/tty1\nTERM=vt100\nexport PATH CTTY TERM\n",
         S_IFREG | 0o644,
@@ -347,6 +384,8 @@ def build_sd_image(
     etc_sz, etc_blks = pack_dir_entries([
         (etc_ino, "."),
         (root_ino, ".."),
+        (inittab_ino, "inittab"),
+        (issue_ino, "issue"),
         (motd_ino, "motd"),
         (passwd_ino, "passwd"),
         (group_ino, "group"),
@@ -403,10 +442,34 @@ def build_sd_image(
     write_inode(usr_ino, S_IFDIR | 0o755, 4, usr_sz, usr_blks)
 
     # Optional pre-staged files (e.g. '/mptests/basics/bool1.py' -> bytes)
+    root_dir_ino = alloc_ino()
+    root_dir_sz, root_dir_blks = pack_dir_entries([
+        (root_dir_ino, "."),
+        (root_ino, ".."),
+    ])
+    write_inode(root_dir_ino, S_IFDIR | 0o755, 2, root_dir_sz, root_dir_blks, uid=0, gid=0)
+
+    home_ino = alloc_ino()
+    home_neo_ino = alloc_ino()
+    neo_sz, neo_blks = pack_dir_entries([
+        (home_neo_ino, "."),
+        (home_ino, ".."),
+    ])
+    write_inode(home_neo_ino, S_IFDIR | 0o755, 2, neo_sz, neo_blks, uid=100, gid=100)
+
+    home_sz, home_blks = pack_dir_entries([
+        (home_ino, "."),
+        (root_ino, ".."),
+        (home_neo_ino, "neo"),
+    ])
+    write_inode(home_ino, S_IFDIR | 0o755, 3, home_sz, home_blks, uid=0, gid=0)
+
     root_sub_inos: dict[str, int] = {
         "bin": bin_ino,
         "dev": dev_ino,
         "etc": etc_ino,
+        "home": home_ino,
+        "root": root_dir_ino,
         "tmp": tmp_ino,
         "usr": usr_ino,
     }

@@ -5,3 +5,4 @@ extern void tty_poll(void);
 extern void plt_interrupt(void);
 
 #endif
+extern void tty_mux_bye(void);

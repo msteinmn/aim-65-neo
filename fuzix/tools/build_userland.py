@@ -556,6 +556,9 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("find",      ["LOCAL:find.c"]),
     ("expr",      ["LOCAL:expr.c"]),
     ("fpu",       ["LOCAL:fpu.c"], None, ["libm.a"]),
+    ("passwd",    ["Applications/util/passwd.c"]),
+    ("su",        ["Applications/util/su.c"]),
+    ("who",       ["Applications/util/who.c"]),
 
 ]
 

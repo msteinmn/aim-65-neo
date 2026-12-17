@@ -10,12 +10,12 @@
     (memory KernelLow (address (#x001060 . #x009fff)) (type rom)
       (section code cdata switch data_init_table idata))
 
-    ;; $00A000 - $00AFFF reserved for AIM-65 NEO I/O (CPLD, SD, VIA, DUART)
+    ;; $00A000 - $00AFFF: AIM-65 NEO I/O + Bank 0 SRAM ($A100-$A7FF used by devtty.c MUX/TTY rings)
 
-    (memory KernelHighCode (address (#x00b000 . #x00cf9f)) (type rom)
+    (memory KernelHighCode (address (#x00b000 . #x00dcff)) (type rom)
       (section code cdata switch data_init_table idata))
 
-    (memory KernelHighBss (address (#x00cfa0 . #x00ffe3)) (type ram)
+    (memory KernelHighBss (address (#x00dd00 . #x00ffe3)) (type ram)
       (section data zdata bss zbss common))
 
     (memory Vectors (address (#x00ffe4 . #x00ffff)) (type rom)

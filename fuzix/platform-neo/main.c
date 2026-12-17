@@ -759,5 +759,6 @@ extern void neo_hard_reset(void);
 
 void plt_reboot(void)
 {
+    tty_mux_bye();
     neo_hard_reset();
 }

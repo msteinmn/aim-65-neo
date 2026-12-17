@@ -32,12 +32,12 @@
 #define BOOT_TTY            513
 #define CMDLINE             NULL
 
-#define NUM_DEV_TTY         2
+#define NUM_DEV_TTY         4
 #define TTYDEV              BOOT_TTY
-#define NBUFS               8
+#define NBUFS               4
 #define NMOUNTS             2
 #define OFTSIZE             32
-#define ITABSIZE            40
+#define ITABSIZE            24
 
 /* Hardware DS3231M RTC via DUART Ch B -> SC18IM704 I2C bridge */
 #define CONFIG_RTC
