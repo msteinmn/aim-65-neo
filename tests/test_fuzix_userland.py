@@ -69,6 +69,7 @@ def _run_userland_session(
     send_keys = console.send_keys
 
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     num_cmds = len(cmds)
     last_out_len = 0
@@ -94,7 +95,10 @@ def _run_userland_session(
             send_keys("hda1\r")
             sent_bootdev = True
             last_progress_step = step
-        elif sent_bootdev and cmd_idx < num_cmds and out.count("# ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < num_cmds and out.count("# ") > cmd_idx:
             send_keys(cmds[cmd_idx] + "\r")
             cmd_idx += 1
             last_progress_step = step

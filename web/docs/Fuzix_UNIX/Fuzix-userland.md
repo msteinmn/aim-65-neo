@@ -8,7 +8,7 @@ The AIM-65 NEO FUZIX userland is compiled with **Calypsi 65816** in 24-bit large
 - **Bank 0 isolated user context (`$00:0600..$00:0FFF`, 2,560 B):** User Direct Page (`$0600..$06FF`, 256 B) and User Hardware Stack (`$0700..$0FFF`, 2,304 B, `S = $0FFF`). Kernel copy helpers (`usermem.s`) route user addresses `< $1000` to Bank 0 and `>= $1000` to `udata.u_page`.
 - **Flash-resident kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` packs `fuzix/build/fuzix.hex` (~44.2 KiB across 3 segments at `-O1`, with `KernelLow` starting at `$00:1060` to reserve `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) into a 64 KiB Bank `$27` Flash image (`build/rom/Fuzix_ROM.raw`, `"FZ81"` header + CRC16-CCITT). On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank 0 SRAM, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
 
-Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned commit `f469e587e686d85bc3bbfb417f064305c1969189` into `fuzix/upstream/fuzix-65816/` (`make clean` removes `fuzix/upstream/`) and patched reproducibly from `fuzix/patches/`:
+Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned commit `901db6b06e658af1be0a655f388117db3bbbf5af` into `fuzix/upstream/fuzix-65816/` (`make clean` removes `fuzix/upstream/`) and patched reproducibly from `fuzix/patches/`:
 - `01-kernel-bank65c816.patch` — kernel bank allocation / DP isolation fixes (`Kernel/mm/bank65c816.c`)
 - `02-libc-types.patch` — `Library/include/sys/types.h` adjustments for Calypsi
 - `03-v7sh-large-model.patch` — V7 Bourne shell 24-bit pointer fixes (`intptr_t` for `execexp` / `eval` across `args.c`, `defs.h`, `name.c`, `xec.c`)
@@ -54,14 +54,47 @@ Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0,
 - **Far-pointer syscalls:** `gen_syscalls.py` wraps POSIX syscalls so paths and `read`/`write` buffers located in extra banks bounce transparently through Bank 0 stack buffers.
 - **Key limits:** Up to 16 logical banks per binary (31 physical banks system-wide), `sbrk()` heap stays in logical bank 0 (`$1000..$EFFF`), `fork()` static relocations are capped at 1,344 cached entries, and dynamically created pointers stored inside extra RAM banks (`lb > 0`) are not scanned on `fork()`. See `Fuzix-65816-ABI-architecture.md` (Section 5.9) for the complete wire format and relocation details.
 
+## Multi-User Login, Accounts, Passwords & Permissions
+
+FUZIX on the AIM-65 NEO boots into a standard Unix multi-user login stack driven by `/init` (`fuzix/userland/init_login.c`, multi-call `init`/`getty`/`login`) and `/etc/inittab`.
+
+### Login Procedure
+
+1. **Bootstrap:** `/init` opens `/dev/tty1`, remounts `/` read-write, syncs the kernel clock from `/dev/rtc` (DS3231M), initializes `/var/run/utmp`, and emits the invisible ECMA-48 APC beacon `ESC _ NEO-MUX 1 ESC \` (ignored by plain serial terminals; detected by `tools/neo_term.py` to activate 4-channel NEO-MUX v1).
+2. **TTY Supervision (`/etc/inittab`):** `/init` spawns `getty` on `/dev/tty1` (`-L` local) and `/dev/tty2`–`/dev/tty4` (carrier-gated so idle MUX channels block in `open()` with zero shells spawned until a browser pane opens).
+3. **Authentication:** `getty` prints `/etc/issue` and prompts `login: `. If the account has a non-empty password hash in `/etc/passwd`, `login` disables terminal echo, prompts `Password: `, and verifies via `crypt()`.
+4. **Session Startup:** On success, `login` records the session in `/var/run/utmp`, sets `gid`/`uid` (`initgroups`, `setgid`, `setuid`), changes to the user's home directory (`chdir(pw_dir)`, falling back to `/`), displays `/etc/motd`, sets `PATH`, `TERM`, `HOME`, `USER`, `LOGNAME`, and `SHELL`, and `exec`s the login shell (`-sh`).
+5. **Logout & Respawn:** Press `Ctrl-D` on an empty prompt (or close a NEO-MUX browser pane, which sends `MUX_CLOSE` -> `SIGHUP`) to terminate the session; `/init` automatically respawns `getty` with a fresh `login: ` prompt.
+
+### Default Accounts (`/etc/passwd` & `/etc/group`)
+
+| Username | UID / GID | Home Directory | Default Shell | Default Password | Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `root` | `0` / `0` | `/root` | `/bin/sh` | *(empty — press Enter at `login: root`)* | Superuser; unrestricted filesystem & hardware access |
+| `neo` | `100` / `100` | `/home/neo` | `/bin/sh` | *(empty — press Enter at `login: neo`)* | Standard unprivileged user for everyday sessions & demos |
+
+### Managing Passwords & Switching Users
+
+* **`passwd`:** Set or change the password for the current user (or `passwd neo` as `root`), writing the `crypt()` hash to `/etc/passwd`.
+* **`su [user]`:** Switch to `root` (or another user) within an existing terminal session.
+* **`id`, `whoami`, `who`:** Inspect active UID/GID (`uid=0(root)` / `uid=100(neo)`) and list all logged-in TTY sessions across `/dev/tty1`–`/dev/tty4`.
+
+### Permissions & Hardware Privilege Boundaries
+
+* **Filesystem Permissions:** Standard Unix `rwx` owner/group/other bits are enforced by the kernel. `/home/neo` is owned by `100:100` (`0755`), `/root` is owned by `0:0` (`0755`), `/tmp` is world-writable (`0777`), and system binaries/config under `/bin` and `/etc` are owned by `root` (`0755` / `0644`).
+* **Root-Gated Hardware Access:** Non-root users (`neo`) can run compilers, editors, pipes, and `/bin/python` (including Bank `$25` `math`), but kernel/userland guards return `EPERM` when non-root processes attempt privileged hardware operations:
+  * `/bin/fpu on` / `/bin/fpu off` (switching global `$00:105F` Teensy 4.1 HW FPU mode)
+  * `/bin/python` `machine.Pin`, `machine.Signal`, `machine.SoftSPI`, and `machine.mem8`/`mem16`/`mem32` VIA GPIO writes
+
 ## Root Filesystem Layout (`build/fuzix_sd.img`)
 
 Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (~104 inodes used, ~30,206 free blocks):
 
-- `/init` — minimal Calypsi small-model PID 1 (`948` bytes): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, and spawns `/bin/sh` as `-sh` (respawning on exit).
+- `/init` — multi-user PID 1 (`init_login.c`, hard-linked to `/bin/getty` and `/bin/login`): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, emits the `NEO-MUX 1` APC beacon, and supervises `/etc/inittab` across `/dev/tty1`–`/dev/tty4`.
 - `/bin/` — all 73 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
-- `/dev/` — `tty1` (2,1), `hda1` (0,1), `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,6).
-- `/etc/` — `motd`, `passwd` (`root:x:0:0:root:/:/bin/sh`), `group`, `profile` (`PATH=/bin:/usr/bin:.` and `CTTY=/dev/tty1`, exported), `mtab` (`/dev/hda1 / fuzix rw 0 0`).
+- `/dev/` — `tty` (2,0), `tty1`–`tty4` (2,1..4), `hda`/`hda1`–`hda4`, `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,5).
+- `/etc/` — `inittab`, `issue`, `motd`, `passwd` (`root` UID 0 `/root`, `neo` UID 100 `/home/neo`), `group`, `profile` (`PATH=/bin:/usr/bin:.`, `CTTY=/dev/tty1`, `TERM=vt100`), `termcap`, `mtab` (`/dev/hda1 / fuzix rw 0 0`).
+- `/root/` & `/home/neo/` — home directories for `root` (`0:0`, `0755`) and `neo` (`100:100`, `0755`).
 - `/tmp/` — world-writable (`0777`) temporary directory.
 - `/usr/include/` — `math.h`, `neo_math.h`, and `math_syms.inc` (Bank `$25` `Math_ROM.raw` C headers and 65C816 assembly jump-table symbols).
 
@@ -99,6 +132,7 @@ pytest tests/test_fuzix_milestone2.py -s
 pytest tests/test_fuzix_milestone3.py -s
 pytest tests/test_fuzix_math_rom.py -s
 pytest tests/test_fuzix_micropython.py -m "not slow" -v
+pytest tests/test_fuzix_login.py tests/test_fuzix_mux.py -v
 ```
 
 ## Known Quirks & V7 Syntax Notes

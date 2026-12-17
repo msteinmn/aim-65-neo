@@ -288,6 +288,7 @@ def test_m3_multibank_exec_double_indirect_far_syscalls_and_fork(tmp_path: Path)
     _audit_fuzix_v1_fs(raw, p1_start)
 
     cmds = [
+        "sleep 1",
         "free",
         "mbtest && echo MB_EXIT_0",
         "free",
@@ -295,6 +296,7 @@ def test_m3_multibank_exec_double_indirect_far_syscalls_and_fork(tmp_path: Path)
     ]
     cpu, via, console = _boot_fuzix_vm(sd_img)
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     last_out_len = 0
     last_progress_step = 0
@@ -316,7 +318,10 @@ def test_m3_multibank_exec_double_indirect_far_syscalls_and_fork(tmp_path: Path)
         if not sent_bootdev and "bootdev:" in out:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif sent_bootdev and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
             console.send_keys(cmds[cmd_idx] + "\r")
             cmd_idx += 1
         if cmd_idx >= len(cmds) and out.count("# ") > len(cmds):

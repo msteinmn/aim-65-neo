@@ -108,6 +108,7 @@ def _run_with_extra_bin(
     send_keys = console.send_keys
 
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     num_cmds = len(cmds)
     last_out_len = 0
@@ -131,7 +132,10 @@ def _run_with_extra_bin(
             send_keys("hda1\r")
             sent_bootdev = True
             last_progress = step
-        elif sent_bootdev and cmd_idx < num_cmds and out.count("# ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < num_cmds and out.count("# ") > cmd_idx:
             send_keys(cmds[cmd_idx] + "\r")
             cmd_idx += 1
             last_progress = step
@@ -258,6 +262,7 @@ int main(void) {
     sd_img = _prepare_userland_sd(tmp_path)
     cpu, via, console = _boot_fuzix_vm(sd_img)
     sent_bootdev = False
+    sent_login = False
     sent_sleep = False
     sent_ctrlc = False
     sent_echo = False
@@ -271,7 +276,10 @@ int main(void) {
         if not sent_bootdev and "bootdev:" in out2:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif sent_bootdev and not sent_sleep and out2.count("# ") >= 1:
+        elif sent_bootdev and not sent_login and "login: " in out2:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and not sent_sleep and out2.count("# ") >= 1:
             console.send_keys("sleep 5\r")
             sent_sleep = True
             sleep_step = step
@@ -557,6 +565,7 @@ def test_offline_fuzix_fs_consistency_after_churn(tmp_path: Path) -> None:
     ]
     cpu, via, console = _boot_fuzix_vm(sd_img)
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     for step in range(45_000_000):
         cycles = cpu.step()
@@ -567,7 +576,10 @@ def test_offline_fuzix_fs_consistency_after_churn(tmp_path: Path) -> None:
         if not sent_bootdev and "bootdev:" in out:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif sent_bootdev and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
             console.send_keys(cmds[cmd_idx] + "\r")
             cmd_idx += 1
         if cmd_idx >= len(cmds) and out.count("# ") > len(cmds):
@@ -641,7 +653,10 @@ def test_interactive_fsh_line_editing_and_sh_heredoc(tmp_path: Path) -> None:
         if stage == 0 and "bootdev:" in out:
             console.send_keys("hda1\r")
             stage = 1
-        elif stage == 1 and out.count("# ") >= 1:
+        elif stage == 1 and "login: " in out:
+            console.send_keys("root\r")
+            stage = 11
+        elif stage == 11 and out.count("# ") >= 1:
             console.send_keys("cat <<EOF> /tmp/hd.txt\rHEREDOC_LINE_1\rHEREDOC_LINE_2\rEOF\r")
             stage = 2
         elif stage == 2 and out.count("# ") >= 2:
@@ -695,7 +710,10 @@ def test_sh_trap_and_ed_async_ctrlc_recovery(tmp_path: Path) -> None:
         if stage == 0 and "bootdev:" in out:
             console.send_keys("hda1\r")
             stage = 1
-        elif stage == 1 and out.count("# ") >= 1:
+        elif stage == 1 and "login: " in out:
+            console.send_keys("root\r")
+            stage = 11
+        elif stage == 11 and out.count("# ") >= 1:
             # Busy user-space loop with SIGINT trap that breaks out cleanly on ^C
             console.send_keys("stop=0; trap 'echo TRAP_CAUGHT; stop=1' 2\r")
             stage = 2

@@ -68,6 +68,7 @@ def _run_cold_boot(
     mon_pos = 0
     mon_script = mon_script or []
     cmd_idx = 0
+    sent_login = False
     cmds = cmds or []
 
     cpu_step = cpu.step
@@ -97,6 +98,9 @@ def _run_cold_boot(
             else:
                 break
         else:
+            if not sent_login and "login: " in out:
+                console.send_keys("root\r")
+                sent_login = True
             if cmd_idx < len(cmds) and out.count("# ") > cmd_idx:
                 console.send_keys(cmds[cmd_idx])
                 cmd_idx += 1

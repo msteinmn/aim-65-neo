@@ -891,9 +891,10 @@ def test_fuzix_standalone_sd_image(tmp_path: Path) -> None:
     cpu.pc = bus.ram[0xFFFC] | (bus.ram[0xFFFD] << 8)
 
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     cmds = ["ls /bin\r", "cat /README.txt\r", "echo standalone_ok\r"]
-    for _ in range(4_000_000):
+    for _ in range(25_000_000):
         cycles = cpu.step()
         step_cycles = cycles if isinstance(cycles, int) and cycles > 0 else 4
         if hasattr(bus, "tick"):
@@ -904,7 +905,10 @@ def test_fuzix_standalone_sd_image(tmp_path: Path) -> None:
         if not sent_bootdev and "bootdev:" in out:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif cmd_idx < len(cmds) and out.count("$ ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < len(cmds) and out.count("$ ") > cmd_idx:
             console.send_keys(cmds[cmd_idx])
             cmd_idx += 1
         if "standalone_ok" in out and out.count("$ ") >= 4:
@@ -950,9 +954,10 @@ def test_fuzix_v7ls_large_model(tmp_path: Path) -> None:
     cpu.pc = bus.ram[0xFFFC] | (bus.ram[0xFFFD] << 8)
 
     sent_bootdev = False
+    sent_login = False
     cmd_idx = 0
     cmds = ["v7ls -l /\r", "echo v7ls_done\r"]
-    for _ in range(8_000_000):
+    for _ in range(25_000_000):
         cycles = cpu.step()
         step_cycles = cycles if isinstance(cycles, int) and cycles > 0 else 4
         if hasattr(bus, "tick"):
@@ -963,7 +968,10 @@ def test_fuzix_v7ls_large_model(tmp_path: Path) -> None:
         if not sent_bootdev and "bootdev:" in out:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif cmd_idx < len(cmds) and out.count("$ ") > cmd_idx:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and cmd_idx < len(cmds) and out.count("$ ") > cmd_idx:
             console.send_keys(cmds[cmd_idx])
             cmd_idx += 1
         if "v7ls_done" in out and out.count("$ ") >= 3:
@@ -1020,6 +1028,7 @@ def test_fuzix_v7sh_bourne_shell(tmp_path: Path) -> None:
     cpu.pc = bus.ram[0xFFFC] | (bus.ram[0xFFFD] << 8)
 
     sent_bootdev = False
+    sent_login = False
     sent_v7sh = False
     cmd_idx = 0
     cmds = [
@@ -1043,7 +1052,10 @@ def test_fuzix_v7sh_bourne_shell(tmp_path: Path) -> None:
         if not sent_bootdev and "bootdev:" in out:
             console.send_keys("hda1\r")
             sent_bootdev = True
-        elif not sent_v7sh and "$ " in out:
+        elif sent_bootdev and not sent_login and "login: " in out:
+            console.send_keys("root\r")
+            sent_login = True
+        elif sent_login and not sent_v7sh and "$ " in out:
             console.send_keys("/bin/v7sh\r")
             sent_v7sh = True
         elif sent_v7sh and cmd_idx < len(cmds) and out.count("# ") > cmd_idx:

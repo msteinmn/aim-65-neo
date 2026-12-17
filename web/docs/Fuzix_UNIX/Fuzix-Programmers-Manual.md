@@ -128,7 +128,6 @@ cc65816 \
   -D__STDC__ -D__SIZE_T_DEFINED -D__NO_INLINE_ASM \
   -Ifuzix/build/libc/include \
   -Ifuzix/upstream/fuzix-65816/Library/include \
-  -Ifuzix/upstream/fuzix-65816/Library/include/65c816 \
   -c -o myapp.o myapp.c
 ```
 

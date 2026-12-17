@@ -130,7 +130,10 @@ def test_m2_dual_sd_fat16_dos_bridge_and_reboot_to_monitor(tmp_path: Path) -> No
         elif stage == 1 and "SD> " in txt:
             console.send_keys("FUZIX\r")
             stage = 2
-        elif stage == 2 and "# " in txt:
+        elif stage == 2 and "login: " in txt:
+            console.send_keys("root\r")
+            stage = 21
+        elif stage == 21 and "# " in txt:
             reboot_pos = len(txt)
             console.send_keys("reboot -f\r")
             stage = 3

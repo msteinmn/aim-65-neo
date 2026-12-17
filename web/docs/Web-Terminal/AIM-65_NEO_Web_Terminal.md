@@ -51,7 +51,7 @@ Because Channel B (`$00:A908`) is dedicated to the SC18IM704 I2C bridge (DS3231M
 
 ### 2.3 Simulator Integration (`aim65_neo_sim` & `run_sim.sh`)
 
-Launching `./run_sim.sh --web` starts `aim65_neo_sim` with `--console-tcp 9650` (bound to `127.0.0.1:9650`, mounting `build/dual_sd.img` by default) alongside `tools/neo_term.py --auto-serial socket://127.0.0.1:9650 --open`.
+Launching `./run_sim.sh --web` starts `aim65_neo_sim` with `--console-tcp <port>` (preferring `9650` for TCP and `8650` for the Web UI, and automatically picking free `127.0.0.1` ports if either is busy; mounting `build/dual_sd.img` by default) alongside `tools/neo_term.py --auto-serial socket://127.0.0.1:<port> --open`. `TcpConsoleAdapter` maintains an 8-bit transparent socket with a 4 KB TX history buffer so late-connecting clients immediately receive the `ROCKWELL AIM 65` or FUZIX boot banner.
 
 ---
 
@@ -151,13 +151,13 @@ Every MUX frame is encoded with **COBS (Consistent Overhead Byte Stuffing)** and
 2. **Invisible FUZIX Boot Beacon:** When `/init` completes boot (and enters multi-user mode), it emits the standard ECMA-48 APC sequence `ESC _ NEO-MUX 1 ESC \` (`1B 5F ... 1B 5C`). Plain terminals (`screen`, `picocom`, `xterm.js`) silently discard APC sequences with zero visual clutter.
 3. **Automatic MUX Activation:** `neo_term.py` watches raw RX for the APC beacon and immediately replies `0x00 <COBS(HELLO)> 0x00`. FUZIX switches `devtty.c` into MUX mode, responds with `HELLO` ACK, and spawns/unlocks `tty1..tty4`.
 4. **Hot-Attach (Post-Boot Reconnect):** In Raw mode, `devtty.c` also passively detects an incoming `0x00 <COBS(HELLO)> 0x00` packet (safe because `0x00` is ignored by `login:`/`sh`), triggered when the user clicks **"Connect MUX"** in the UI or launches with `--mux`.
-5. **Reset / Reboot Fallback:** `plt_reboot()` emits `BYE` before resetting; if the user presses the physical Reset button, `PING` times out after 1.5 s (or non-COBS printable bytes arrive) and `neo_term.py` automatically falls back to Raw Channel 0 mode to display the Monitor `<` prompt cleanly.
+5. **Reset / Reboot Fallback:** `plt_reboot()` emits `BYE` before resetting; if the user presses the physical Reset button, incoming non-COBS printable Monitor banner bytes (`ROCKWELL AIM 65`) trigger an immediate fallback to Raw Channel 0 mode. `MuxController` deliberately does **not** drop MUX on quiet or slow links (such as heavy simulator SD I/O), preventing host/target desynchronization during idle sessions.
 
 ---
 
 ## 5. Complete Implementation Plan (End-to-End)
 
-### Phase 1: Multi-User Login & `/etc/inittab` `init` (NEO Side — Raw UART First)
+### Phase 1: Multi-User Login & `/etc/inittab` `init` (NEO Side — Complete)
 
 Deliver full Unix multi-user authentication on `/dev/tty1` before touching UART framing, keeping all existing automated tests green:
 
@@ -174,7 +174,7 @@ Deliver full Unix multi-user authentication on `/dev/tty1` before touching UART 
 4. **Root Filesystem (`fuzix/tools/mk_sdcard.py`):**
    * Create `/etc/inittab`, `/etc/issue`, `/etc/passwd` (`root` UID 0 `/root`, `neo` UID 100 `/home/neo`), `/etc/group`, `/var/run/utmp`, `/root/`, `/home/neo/`, and device nodes `/dev/tty1`..`/dev/tty4` (major 2, minors 1..4).
 
-### Phase 2: NEO-Side Kernel MUX Driver (`devtty.c` + `config.h`)
+### Phase 2: NEO-Side Kernel MUX Driver (`devtty.c` + `config.h` — Complete)
 
 1. **Bank `$00` `$Axxx` SRAM Reclamation & Multi-TTY Config (`neo_fuzix.scm`, `config.h`, `devtty.c`):**
    * Reclaim unused Bank `$00` SRAM outside peripheral decode windows (`$00:A100..$A7FF` = 1,792 B and `$00:AA00..$AFFF` = 1,536 B, inactive while Monitor is not running) for kernel BSS buffers (`tbuf1..tbuf4`, COBS state, or `bufpool`), shifting `KernelHighCode`/`KernelHighBss` to open >2 KiB of code headroom in Bank `$00`.
@@ -190,7 +190,7 @@ Deliver full Unix multi-user authentication on `/dev/tty1` before touching UART 
 3. **Kernel/Simulator Verification (`tests/test_fuzix_mux.py`):**
    * Unit-test COBS framing loopback, Raw -> APC beacon -> `HELLO` -> MUX transition, concurrent I/O on `tty1` + `tty2` (including simultaneous `/bin/sh` + `/bin/python`), `RESIZE` (`TIOCSWINSZ`), `CLOSE` -> `SIGHUP` -> `getty` respawn, credit backpressure under 2 KiB paste, and `reboot` -> `BYE` -> Raw Monitor `<` recovery.
 
-### Phase 3: Host Concentrator Refactor (`tools/neo_term.py`)
+### Phase 3: Host Concentrator Refactor (`tools/neo_term.py` — Complete)
 
 1. **Fix Existing Bugs & Offline Packaging:**
    * Replace `serial.Serial(...)` with native `asyncio.open_connection` for `socket://` URLs and a single-owner serial reader/writer (`rtscts=True`, `serial_for_url`) for USB-UART ports.
@@ -215,4 +215,4 @@ Deliver full Unix multi-user authentication on `/dev/tty1` before touching UART 
 ---
 
 *Document version: 2.0*
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-17*

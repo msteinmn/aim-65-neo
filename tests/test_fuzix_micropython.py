@@ -78,6 +78,8 @@ class FuzixRawReplSession:
     def boot_and_enter_raw_repl(self) -> None:
         self._wait_for("bootdev:", "bootdev prompt")
         self.console.send_keys("hda1\r")
+        self._wait_for("login: ", "FUZIX login prompt")
+        self.console.send_keys("root\r")
         self._wait_for("# ", "FUZIX shell prompt")
         self.console.send_keys("/bin/python\r")
         self._wait_for(">>> ", "MicroPython friendly REPL")
@@ -217,8 +219,8 @@ def test_fuzix_micropython_phase1_gc_and_phase2_posix_pipes(tmp_path: Path):
         sd_img,
         cmds,
         enable_teensy_fpu=True,
-        max_steps=200_000_000,
-        stall_limit=50_000_000,
+        max_steps=280_000_000,
+        stall_limit=120_000_000,
     )
 
     assert "SILENT_PIPE 42" in out
@@ -256,14 +258,18 @@ def test_fuzix_micropython_interactive_repl_and_sigint(tmp_path: Path):
         if len(out) != last_len:
             last_len = len(out)
             last_prog = step
-        elif step - last_prog > 50_000_000:
+        elif step - last_prog > 120_000_000:
             pytest.fail(f"REPL/SIGINT test stalled at stage={stage} PC=${cpu.pc:06X}\n{out[-1000:]}")
 
         if stage == 0 and "bootdev:" in out:
             send_keys("hda1\r")
             stage = 1
             last_prog = step
-        elif stage == 1 and "# " in out:
+        elif stage == 1 and "login: " in out:
+            send_keys("root\r")
+            stage = 15
+            last_prog = step
+        elif stage == 15 and "# " in out:
             send_keys("/bin/python\r")
             stage = 2
             last_prog = step
@@ -381,7 +387,7 @@ def test_fuzix_micropython_phase3_machine_hal(tmp_path: Path):
         cmds,
         enable_teensy_fpu=True,
         max_steps=220_000_000,
-        stall_limit=55_000_000,
+        stall_limit=120_000_000,
     )
 
     assert "INFO 4000000 8000000 b'AIM65NEO'" in out
@@ -421,7 +427,7 @@ def test_fuzix_micropython_phase3_concurrent_multitasking(tmp_path: Path):
         cmds,
         enable_teensy_fpu=True,
         max_steps=260_000_000,
-        stall_limit=65_000_000,
+        stall_limit=160_000_000,
     )
 
     m1 = re.search(r"W1 True (\d+) \[([0-9, ]+)\]", out)

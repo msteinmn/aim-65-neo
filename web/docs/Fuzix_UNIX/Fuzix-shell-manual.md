@@ -49,22 +49,41 @@ The `ssh` shell reads `$HOME/.sshrc` instead.
 
     PATH=/bin:/usr/bin:.
     CTTY=/dev/tty1
-    export PATH CTTY
+    TERM=vt100
+    export PATH CTTY TERM
 
-`CTTY=/dev/tty1` lets pagers such as `more` open the controlling terminal when `stdin` is a pipe (`cat /etc/motd | more`). On cold boot with `build/fuzix_sd.img`, the Bank `$20` bootloader automatically unpacks Flash Bank `$27` (`Fuzix_ROM.raw`), passes `hda1` via the `$00:04F0` mailbox, mounts `/`, and runs `/init`, which remounts `/` read-write and drops straight to the `# ` login shell prompt (hold any key such as ESC during reset to enter the AIM-65 Monitor instead).
+`CTTY=/dev/tty1` lets pagers such as `more` open the controlling terminal when `stdin` is a pipe (`cat /etc/motd | more`), and `TERM=vt100` configures `libtermcap` for full-screen editors (`vile`, `fleamacs`) and `less`.
 
-### Customizing `/etc/profile` or `/.profile`
+### `.profile` Options & Capabilities (`$HOME/.profile`)
 
-    PATH=/bin:/usr/bin:.
-    CTTY=/dev/tty1
-    export PATH CTTY
-    umask 022
-    PS1='neo# '
+Because `sh` sources `/etc/profile` first and then `$HOME/.profile` (`/root/.profile` for `root`, `/home/neo/.profile` for `neo`), you can tailor each account's interactive environment without touching system defaults:
+
+| Capability | Example in `$HOME/.profile` | Notes |
+| :--- | :--- | :--- |
+| **Search path** | `PATH=/bin:/usr/bin:$HOME/bin:.` followed by `export PATH` | V7 `sh` requires two steps (assign, then `export`) |
+| **Prompts (`PS1` / `PS2`)** | `PS1='neo$ '; PS2='> '; export PS1 PS2` | Static strings (no bash `\u@\h:\w` escapes) |
+| **Default permissions** | `umask 022` | `022` creates `644` files / `755` dirs; `077` makes new files private |
+| **Terminal type & keys** | `TERM=vt100; export TERM` / `stty erase '^?'` | Sets `termcap` entry and backspace/kill behavior |
+| **Helper functions** | `ll() { ls -l "$@"; }` | V7 `sh` has no `alias`; use shell functions instead |
+| **Auto-launch `fsh`** | `exec /bin/fsh` *(as the last line)* | Replaces `-sh` with line-editing `/bin/fsh` while keeping exported env |
+
+Example `$HOME/.profile` for user `neo`:
+
+    PATH=/bin:/usr/bin:$HOME/bin:.
+    TERM=vt100
+    PS1='neo$ '
     PS2='> '
-    export PS1 PS2
-    exec fsh            # hand off interactive login sessions to line-editing fsh
+    export PATH TERM PS1 PS2
+    umask 022
 
-There is no `ENV` mechanism (that is a ksh-ism); put recurring environment in the profile.
+    ll() {
+        ls -l "$@"
+    }
+
+    # Optional: switch interactive login directly to line-editing fsh
+    # exec /bin/fsh
+
+There is no `ENV` mechanism (that is a ksh-ism) and no `~/.bashrc`; put all login environment setup in `/etc/profile` or `$HOME/.profile`.
 
 ---
 
@@ -400,13 +419,16 @@ As a login shell it reads `$HOME/.sshrc`, defaults `PATH=/bin` and `HOME=/`, and
 
 ---
 
-## 14. Interactive tips
+## 14. Interactive tips, line editing & command history
 
-- Run `fsh` (or `exec fsh` from `.profile`) for `libreadline` line editing and history at the prompt
-- Ctrl-C interrupts (SIGINT); Ctrl-\ quits with a core (SIGQUIT); Ctrl-D on an empty line logs out
-- Fix erase/kill characters with `stty`; `stty -a` shows the current termios settings
-- `PS1='neo# '` changes the prompt; the secondary prompt `PS2` appears inside multi-line constructs
-- `!!`-style bang history does not exist in `sh` or `fsh`
+- **Plain `/bin/sh` vs. `/bin/fsh`:** `/bin/sh` is the classic V7 Bourne shell with cooked-mode line input only (backspace/erase, no arrow-key editing or history). Run `/bin/fsh` (or put `exec /bin/fsh` at the end of `$HOME/.profile`) for `libreadline.a` interactive editing.
+- **Line editing & history in `fsh`:**
+  - **Left / Right arrows** move the cursor within the current command line for in-place editing.
+  - **Up / Down arrows** recall previous commands from the in-memory session history ring.
+  - **Limitations:** History is **in-memory per session** (no persistent `$HOME/.sh_history` file across logouts yet), and csh/bash `!!` / `!n` bang-history expansion is not supported.
+- **Control keys:** `Ctrl-C` interrupts (`SIGINT`); `Ctrl-\` quits with a core (`SIGQUIT`); `Ctrl-D` on an empty line logs out cleanly and respawns `getty` (`login: `).
+- **Terminal tuning:** Use `stty -a` to inspect termios settings and `stty erase '^?'` (or `'^H'`) if backspace behaves unexpectedly.
+- **Prompts:** `PS1='neo# '` changes the primary prompt; `PS2` appears inside multi-line constructs.
 
 ---
 
