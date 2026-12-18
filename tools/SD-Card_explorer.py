@@ -11,12 +11,12 @@ Format: Fuzix blk512 (magic 12742), per Kernel/include/kernel.h / blk512.c / dev
 and https://ronangaillard.com/posts/understanding-the-fuzix-filesystem/
 Visual tokens from https://aim65.caliviaconsult.com
 """
-import argparse, json, mmap, os, posixpath, struct, sys, threading, traceback, webbrowser, fnmatch, socket
+import argparse, json, mmap, os, posixpath, struct, sys, threading, traceback, webbrowser, fnmatch, socket, time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-BUILD      = '2026-12-16.8'
+BUILD      = '2026-12-18.1'
 MAGIC      = 12742
 MAGIC_BE   = 0xC631
 MAGIC_400  = 12743
@@ -978,7 +978,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             if urlparse(self.path).path == '/api/reload':
-                IMG.reload()
+                IMG.reload(); bump_gen()
                 return self._json(info_payload())
             return self._err('not found', 404)
         except Exception as e:
@@ -991,6 +991,8 @@ class Handler(BaseHTTPRequestHandler):
             route = u.path
             if route == '/':
                 return self._send(PAGE, 'text/html; charset=utf-8')
+            if route == '/api/watch':
+                return self._json(watch_payload(int(q.get('gen', '0'))))
             if route == '/api/info':
                 return self._json(info_payload())
             if route == '/api/mbr':
@@ -1048,7 +1050,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def info_payload():
     st = os.stat(IMG.path)
-    return {'build': BUILD,
+    return {'build': BUILD, 'gen': WATCH['gen'],
             'image': {'name': os.path.basename(IMG.path), 'size': st.st_size,
                       'mtime': iso(int(st.st_mtime))},
             'volumes': [dict(v.info(), id=i) for i, v in enumerate(IMG.vols)]}
@@ -1082,6 +1084,71 @@ def do_dump(path, forced):
         print('    all treemap/list/inode operations: OK')
 
 
+# ---- live view: change watcher + long-poll (zero busy-looping) ----
+WATCH = {'gen': 0, 'cond': threading.Condition()}
+
+def _sig(path):
+    st = os.stat(path)
+    return (st.st_mtime_ns, st.st_size, st.st_ino, st.st_dev)
+
+def bump_gen():
+    with WATCH['cond']:
+        WATCH['gen'] += 1
+        WATCH['cond'].notify_all()
+
+def watcher(path, forced):
+    # stat() twice a second (microseconds of work), debounce write bursts,
+    # rebuild the Image only after the file goes quiet, notify waiters.
+    global IMG
+    try:
+        last = _sig(path)
+    except OSError:
+        last = None
+    changed_at = 0.0
+    def rebuild():
+        global IMG
+        try:
+            new = Image(path, forced)
+        except (OSError, FSError):
+            return
+        IMG = new  # atomic swap; in-flight requests keep the old object alive
+        bump_gen()
+    while True:
+        time.sleep(0.5)
+        try:
+            sig = _sig(path)
+        except OSError:
+            continue
+        now = time.monotonic()
+        if sig != last:
+            last = sig
+            if not changed_at:
+                changed_at = now
+            elif now - changed_at >= 3.0:
+                rebuild()
+                changed_at = 0.0
+            continue
+        if changed_at and now - changed_at >= 0.4:
+            rebuild()
+            changed_at = 0.0
+
+def watch_payload(gen):
+    deadline = time.monotonic() + 20.0
+    with WATCH['cond']:
+        while WATCH['gen'] == gen:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            WATCH['cond'].wait(left)
+        g = WATCH['gen']
+    try:
+        st = os.stat(IMG.path)
+        mtime, size = st.st_mtime, st.st_size
+    except OSError:
+        mtime, size = 0, 0
+    return {'gen': g, 'mtime': mtime, 'size': size}
+
+
 def main():
     global IMG
     ap = argparse.ArgumentParser(description='Read-only web viewer for Fuzix filesystem images.')
@@ -1106,6 +1173,7 @@ def main():
               f'{"little" if v.endian == "<" else "big"}-endian · {v.n_inodes} inodes')
         for w in v.warnings:
             print(f'      ! {w}')
+    threading.Thread(target=watcher, args=(args.image, args.offset), daemon=True).start()
     srv = None
     if args.port is not None:
         try:
@@ -1379,6 +1447,8 @@ footer{padding:18px 20px 26px;font-family:var(--mono);font-size:10.5px;color:var
   #fsline{display:none}
   #imgname{display:none}
 }
+@keyframes livepulse{0%{box-shadow:0 0 0 0 rgba(63,251,140,.45)}100%{box-shadow:0 0 0 14px rgba(63,251,140,0)}}
+#live.pulse{animation:livepulse .7s ease-out}
 </style>
 </head>
 <body>
@@ -1392,6 +1462,7 @@ footer{padding:18px 20px 26px;font-family:var(--mono);font-size:10.5px;color:var
     <select id="vol" title="Filesystem volume"></select>
     <span class="chip ro">READ-ONLY</span>
     <button id="reload" class="btn" title="Re-read the image file from disk">↻ Reload</button>
+<button id="live" class="btn on" title="Follow writes to the image file — click to pause">● Live</button>
   </div>
 </header>
 <div class="tabs">
@@ -1504,6 +1575,7 @@ const enc=encodeURIComponent;
 const state={vol:0,fstype:'fuzix',path:'/',sel:null,tab:'browser',tree:null,map:null,mapTreeData:null,mapSel:null,
   tm:'/',tmData:null,tmMode:'balanced',info:null,pending:null,pv:null,inspMode:'hex',inspBuf:null,inspHole:false,inspToken:0};
 const mapState={cell:18,cols:0,rows:0,firstRow:0};
+const liveState={on:true,gen:0,busy:false,fail:0,token:0};
 const V=()=>'vol='+state.vol;
 const isFat=()=>state.fstype==='fat16';
 function setHealth(ok){$('#health').classList.toggle('dead',!ok)}
@@ -1558,6 +1630,7 @@ const roleTitle=b=>{const c=state.map.classes[b];
 
 async function init(){
   state.info=await j('/api/info');
+liveState.gen=state.info.gen||0;
   $('#build').textContent=state.info.build||'?';
   const sel=$('#vol');sel.innerHTML='';
   state.info.volumes.forEach(v=>{const o=document.createElement('option');o.value=v.id;
@@ -1713,8 +1786,8 @@ async function loadMap(){
     const used=(m.counts['4']||0)+(m.counts['5']||0)+(m.counts['6']||0);
     const free=(m.counts['7']||0)+(m.counts['9']||0);
     const stats=[['filesystem',human(v.size_bytes),`${m.fsize} × ${m.bs} B`],
-      ['data',used.toLocaleString(),human(used*m.bs)],
-      ['free',free.toLocaleString(),`reported ${m.tfree_reported}`],
+      ['data',human(used*m.bs),`${used.toLocaleString()} ${isFat()?'sectors':'blocks'}`],
+      ['free',human(free*m.bs),`${free.toLocaleString()} ${isFat()?'sectors':'blocks'} · reported ${m.tfree_reported}`],
       [isFat()?'entries':'inodes',`${m.inodes_used} / ${m.inodes_total}`,`${v.files} files · ${v.dirs} dirs`],
       ['lost',(m.counts['0']||0).toLocaleString(),'unaccounted'],
       ['conflicts',(m.counts['8']||0).toLocaleString(),'double-claimed']];
@@ -2126,6 +2199,69 @@ function renderPV(){
   $('#pvtext').classList.toggle('on',mode==='text');$('#pvhex').classList.toggle('on',mode==='hex');
 }
 
+/* ---- live view ---- */
+async function pathExists(p){try{await j(`/api/list?${V()}&path=${enc(p)}`);return true}catch(e){return false}}
+function startLive(){const my=++liveState.token;liveLoop(my)}
+async function liveLoop(my){
+while(liveState.on&&liveState.token===my){
+if(document.hidden){await new Promise(r=>setTimeout(r,1500));continue}
+try{
+const r=await j(`/api/watch?gen=${liveState.gen}`);
+liveState.fail=0;
+if(!(liveState.on&&liveState.token===my))break;
+if(r.gen!==liveState.gen){const ok=await liveRefresh();if(!ok)await new Promise(r2=>setTimeout(r2,1000));}
+}catch(e){
+if(!(liveState.on&&liveState.token===my))break;
+liveState.fail++;
+await new Promise(r=>setTimeout(r,Math.min(5000,500*liveState.fail)));
+}
+}
+}
+async function liveRefresh(){
+if(liveState.busy)return false;liveState.busy=true;
+try{
+const info=await j('/api/info');
+state.info=info;liveState.gen=info.gen||0;
+const keepVol=Math.min(state.vol,info.volumes.length-1);
+const sel=$('#vol');sel.innerHTML='';
+info.volumes.forEach(v=>{const o=document.createElement('option');o.value=v.id;
+o.textContent=`[${v.fstype==='fat16'?'FAT16':'Fuzix'}] ${v.label} — ${human(v.size_bytes)}`;sel.appendChild(o)});
+sel.value=keepVol;
+$('#imgname').textContent=info.image.name+' · '+human(info.image.size);
+if(keepVol!==state.vol){state.vol=keepVol;await loadVol();}
+else{
+const v=info.volumes[state.vol];
+state.fstype=v.fstype||'fuzix';
+$('#fsline').textContent=`${v.fstype==='fat16'?'FAT16':'Fuzix'} · ${v.fsize} ${v.fstype==='fat16'?'sectors':'blocks'} × ${v.bs} B · ${v.files} files · ${v.dirs} dirs`;
+const wb=$('#warnbar');
+if(v.warnings.length){wb.innerHTML=v.warnings.map(w=>'⚠ '+esc(w)).join('<br>');wb.classList.remove('hidden')}else wb.classList.add('hidden');
+const openSet=new Set(Object.values(treeNodes).filter(o=>o.kids&&!o.kids.classList.contains('hidden')).map(o=>o.n.path));
+state.tree=await j('/api/tree?'+V());
+renderTree();
+openSet.forEach(p=>{const o=treeNodes[p];if(o&&o.kids){o.kids.classList.remove('hidden');if(o.n.children.length)o.caret.textContent='▾'}});
+if(state.tab==='browser'&&!$('#backc')){
+const sp=state.sel&&state.sel.path;
+let p=state.path;
+while(p!=='/'&&!(await pathExists(p)))p=parent(p);
+await nav(p);
+if(sp&&document.querySelector(`#files tr[data-path="${CSS.escape(sp)}"]`))select(sp);
+}
+if(state.tab==='map'){
+const sc=$('#mapscroll');const top=sc.scrollTop;
+const keep=state.mapSel&&state.mapSel.path;const keepMode=state.inspMode;
+state.map=null;await loadMap();
+if(keep&&mapTreeNodes[keep]){await selectMapFile(keep);state.inspMode=keepMode;renderInspector();}
+sc.scrollTop=top;drawMapVisible();
+}
+if(state.tab==='super')loadSuper();
+if(state.tab==='tree')loadTM(state.tm);
+if(state.tab==='part')loadPart();
+}
+const b=$('#live');b.classList.remove('pulse');void b.offsetWidth;b.classList.add('pulse');
+return true;
+}catch(e){return false /* transient (e.g. mid-reload); retried at <=1 Hz */}
+finally{liveState.busy=false}
+}
 /* ---- tabs & wiring ---- */
 function setTab(t){
   state.tab=t;
@@ -2171,7 +2307,10 @@ document.addEventListener('keydown',e=>{
     if(e.key==='ArrowUp'){e.preventDefault();inspStep(-1)}
   }
 });
-init().catch(e=>toast('init failed: '+e.message));
+$('#live').onclick=()=>{liveState.on=!liveState.on;const b=$('#live');
+b.classList.toggle('on',liveState.on);b.textContent=liveState.on?'● Live':'○ Paused';
+if(liveState.on)startLive();};
+init().then(()=>startLive()).catch(e=>toast('init failed: '+e.message));
 </script>
 </body>
 </html>
