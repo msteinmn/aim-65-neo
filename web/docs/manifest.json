@@ -56,6 +56,7 @@
         "Fuzix-Programmers-Manual.md",
         "Fuzix-shell-manual.md",
         "Fuzix-userland.md",
+        "fuzix_console_and_networking_architecture.md",
         "micropython_on_fuzix_implementation_plan.md"
       ],
       "pdf": []
@@ -93,6 +94,13 @@
         "NEO_Module.md",
         "Python_Developer_and_API_Guide.md",
         "Python_Student_Programmers_Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "SD-Card Explorer",
+      "md": [
+        "SD-Card_explorer_manual.md"
       ],
       "pdf": []
     },

@@ -203,7 +203,7 @@ def _create_rootfs_sd_image(img_path: Path, init_bin: bytes, extra_files: dict[s
         f.write(rootdir)
 
 
-def _load_intel_hex(hex_path: Path, ram: bytearray) -> None:
+def _load_intel_hex(hex_path: Path, target) -> None:
     upper = 0
     for raw_line in hex_path.read_text(encoding="ascii").splitlines():
         line = raw_line.strip()
@@ -213,10 +213,14 @@ def _load_intel_hex(hex_path: Path, ram: bytearray) -> None:
         addr = int(line[3:7], 16)
         rt = int(line[7:9], 16)
         if rt == 0x00:
-            for i in range(bc):
-                full = upper + addr + i
-                if full < len(ram):
-                    ram[full] = int(line[9 + i * 2 : 11 + i * 2], 16)
+            data = bytes(int(line[9 + i * 2 : 11 + i * 2], 16) for i in range(bc))
+            full = upper + addr
+            if hasattr(target, "load_binary"):
+                target.load_binary(data, full)
+            else:
+                for i, b in enumerate(data):
+                    if full + i < len(target):
+                        target[full + i] = b
         elif rt == 0x04:
             upper = int(line[9:13], 16) << 16
         elif rt == 0x01:
@@ -235,7 +239,7 @@ def _boot_fuzix(tmp_path: Path, init_bin: bytes, max_steps: int = 1_200_000, ext
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
     cpu.irq_check = lambda: via.irq_active
@@ -426,7 +430,7 @@ def _build_preempt_init_binary(syscalls: dict[str, int]) -> tuple[bytes, int]:
 def test_fuzix_timer_preemption(tmp_path: Path) -> None:
     syscalls = _lookup_syscalls()
     init_bin, counter_addr = _build_preempt_init_binary(syscalls)
-    output, _, bus = _boot_fuzix(tmp_path, init_bin, max_steps=1_600_000)
+    output, _, bus = _boot_fuzix(tmp_path, init_bin, max_steps=2_200_000)
     assert "Starting /init" in output, output
 
     def read_u16(bank: int, addr: int) -> int:
@@ -513,7 +517,7 @@ def test_fuzix_tty_read_and_echo(tmp_path: Path) -> None:
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
 
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
@@ -883,7 +887,7 @@ def test_fuzix_standalone_sd_image(tmp_path: Path) -> None:
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
     cpu.irq_check = lambda: via.irq_active
@@ -946,7 +950,7 @@ def test_fuzix_v7ls_large_model(tmp_path: Path) -> None:
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
     cpu.irq_check = lambda: via.irq_active
@@ -1020,7 +1024,7 @@ def test_fuzix_v7sh_bourne_shell(tmp_path: Path) -> None:
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
     cpu.irq_check = lambda: via.irq_active

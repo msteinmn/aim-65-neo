@@ -12,7 +12,7 @@
         .extern udata
         .extern _Dp
 
-        .section code, text
+        .section compactcode, text
 
 ; _uget(const void *user, void *dst, usize_t count)
 ; A = user, _Dp = dst, _Dp+2 = count

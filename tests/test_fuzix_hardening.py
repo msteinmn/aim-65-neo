@@ -71,7 +71,7 @@ def _boot_fuzix_vm(sd_img: Path):
     math_rom = REPO_ROOT / "build" / "rom" / "Math_ROM.raw"
     if math_rom.is_file():
         bus.load_binary(math_rom.read_bytes(), 0x250000)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
 
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)

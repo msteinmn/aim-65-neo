@@ -243,6 +243,7 @@ def build_sd_image(
     dev_tty2_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 2)
     dev_tty3_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 3)
     dev_tty4_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 4)
+    dev_tty5_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 5)
     dev_hda_ino  = make_dev_node(S_IFBLK | 0o660, HDA_DEV)
     dev_hda1_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
     dev_hda2_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
@@ -323,6 +324,7 @@ def build_sd_image(
         (dev_tty2_ino, "tty2"),
         (dev_tty3_ino, "tty3"),
         (dev_tty4_ino, "tty4"),
+        (dev_tty5_ino, "tty5"),
         (dev_hda_ino, "hda"),
         (dev_hda1_ino, "hda1"),
         (dev_hda2_ino, "hda2"),
@@ -340,9 +342,10 @@ def build_sd_image(
     inittab_ino = make_reg_file(
         b"# AIM-65 NEO /etc/inittab\n"
         b"01:123:respawn:getty -L -h /dev/tty1\n"
-        b"02:123:respawn:getty -h /dev/tty2\n"
-        b"03:123:respawn:getty -h /dev/tty3\n"
-        b"04:123:respawn:getty -h /dev/tty4\n",
+        b"02:123:ondemand:getty -h /dev/tty2\n"
+        b"03:123:ondemand:getty -h /dev/tty3\n"
+        b"04:123:ondemand:getty -h /dev/tty4\n"
+        b"05:123:ondemand:getty -h /dev/tty5\n",
         S_IFREG | 0o644,
     )
     issue_ino = make_reg_file(

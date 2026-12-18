@@ -62,7 +62,7 @@ def _boot_fuzix_math_vm(sd_img: Path, enable_teensy_fpu: bool = True):
     else:
         bus.register_device(OpenBusDevice(base=FPU_BASE, size=FPU_SIZE, name="TEENSY_FPU_ABSENT"))
     bus.load_binary(MATH_ROM.read_bytes(), 0x250000)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
 
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)
@@ -334,8 +334,8 @@ int main(void) {
         signal(SIGINT, on_sig);
         write(pfd[1], &ch, 1);
         close(pfd[1]);
-        /* Loop until both >= 40 math iterations AND >= 2 SIGINTs delivered (cap at 300) */
-        for (i = 0; i < 300 && (i < 40 || sig_hits < 2); i++) {
+        /* Loop until both >= 40 math iterations AND >= 2 SIGINTs delivered (cap at 600) */
+        for (i = 0; i < 600 && (i < 40 || sig_hits < 2); i++) {
             float x = 0.15f + 0.02f * (float)i;
             float v0 = expf(logf(1.2f + x)) - (1.2f + x);
             float v1 = mb_extra_trig(x) - 1.0f;

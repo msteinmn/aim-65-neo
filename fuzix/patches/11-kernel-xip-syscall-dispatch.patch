@@ -1,0 +1,24 @@
+diff --git a/Kernel/include/kdata.h b/Kernel/include/kdata.h
+--- a/Kernel/include/kdata.h
++++ b/Kernel/include/kdata.h
+@@ -92,7 +92,7 @@
+ #endif
+ 
+ typedef arg_t (*syscall_t)(void);
+-extern const syscall_t syscall_dispatch[FUZIX_SYSCALL_COUNT];
++extern syscall_t syscall_dispatch[FUZIX_SYSCALL_COUNT];
+ 
+ extern arg_t _nosys(void);
+ 
+diff --git a/Kernel/kdata.c b/Kernel/kdata.c
+--- a/Kernel/kdata.c
++++ b/Kernel/kdata.c
+@@ -35,7 +35,7 @@
+ struct cinode i_tab[ITABSIZE];	/* In-core inode table */
+ struct mount fs_tab[NMOUNTS];	/* In-core mount table */
+ 
+-const syscall_t syscall_dispatch[FUZIX_SYSCALL_COUNT] = {
++syscall_t syscall_dispatch[FUZIX_SYSCALL_COUNT] = {
+ 	__exit,			/* FUZIX system call 0 */
+ 	_open,			/* FUZIX system call 1 */
+ 	_close,			/* FUZIX system call 2 */

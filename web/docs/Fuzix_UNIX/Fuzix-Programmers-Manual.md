@@ -4,7 +4,7 @@
 
 This manual is a practical guide to writing, compiling, assembling, relocating, and running programs under **FUZIX 0.5** on the **AIM-65 NEO** (WDC W65C816S, 2 MiB SRAM, 512 KiB Flash).
 
-On the AIM-65 NEO, FUZIX runs as a full multitasking Unix-like operating system with real `fork()`, `execve()`, pipes, System V signals, POSIX `termios`, and a 32-bit-clean filesystem on SD card. The kernel resides in Bank `$00` (unpacked from Flash Bank `$27` on cold boot), while the remaining **31 physical 64 KiB RAM banks** (`MAX_MAPS = 31`, 1,984 KiB) host concurrent user processes.
+On the AIM-65 NEO, FUZIX runs as a full multitasking Unix-like operating system with real `fork()`, `execve()`, pipes, System V signals, POSIX `termios`, 5 TTYs (`/dev/tty1`–`/dev/tty4` via NEO-MUX v1 plus `/dev/tty5` standalone RP2040 80x24 LCD + CH9350 USB keyboard, with on-demand `SIGUSR1` spawning for `tty2`–`tty5`), and a 32-bit-clean filesystem on SD card. Kernel executable code (49.8 KiB) runs **in place from Flash Bank `$27`** (`PBR = $27`, `DBR = $00`, Calypsi 16-bit `--code-model=compact --data-model=small`), unpacking only **1,914 bytes** of vector trampolines and near constants to Bank `$00` SRAM so Bank `$00` can host a 48-block (24 KiB) disk cache (`NBUFS = 48`) and expanded kernel tables (`ITABSIZE = 48`, `OFTSIZE = 64`, `NMOUNTS = 4`), while the remaining **31 physical 64 KiB RAM banks** (`MAX_MAPS = 31`, 1,984 KiB) host concurrent user processes.
 
 ### Two Ways to Build Software for FUZIX
 
@@ -535,7 +535,7 @@ You can verify that your binary landed with executable permissions (`-rwxr-xr-x`
 
 FUZIX integrates the 16 KiB Flash-resident **AIM-65 NEO Shared Math ROM (`Math_ROM.raw`, Bank `$25:0000..$25:3FFF`)** directly into userland with full 100 Hz preemption and multi-bank safety:
 
-* **Kernel isolation & preemption safety:** `KernelLow` starts at `$00:1060` so `$00:1000..$00:105F` is reserved exclusively for `Math_ROM.raw` (`D = $1000`). On every context switch (`tricks.s`), the kernel saves and restores the 95-byte Math Direct Page (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`), leaving global `$00:105F` (`MATH_FPU_MODE`) shared system-wide. Signal delivery is deferred while `PBR == $25`, and Teensy HW FPU trampolines run atomically under `SEI`/`PLP`.
+* **Kernel isolation & preemption safety:** `KernelBank0Const` starts at `$00:1060` (`$00:1060..$00:1FFF`) so `$00:1000..$00:105F` is reserved exclusively for `Math_ROM.raw` (`D = $1000`). On every context switch (`tricks.s`), the kernel saves and restores the 95-byte Math Direct Page (`$00:1000..$00:105E` <-> `u_page:$F000..$F05E`), leaving global `$00:105F` (`MATH_FPU_MODE`) shared system-wide. Signal delivery is deferred while `PBR == $25`, and Teensy HW FPU trampolines run atomically under `SEI`/`PLP`.
 * **Boot default = SW mode:** On boot, FUZIX zeroes `$00:1000..$00:105F` so execution always starts in 65C816 software mode (`NEO_FPU_SW = 0`) and prints the detected status in the boot banner:
   `Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present|absent)`.
 

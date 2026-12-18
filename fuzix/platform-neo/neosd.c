@@ -1,6 +1,7 @@
 #include <kernel.h>
 #include <blkdev.h>
 #include <devsd.h>
+#include <devtty.h>
 
 #define SD_DATA      (*(volatile uint8_t *)0xA0E0)
 #define SD_STAT_CTL  (*(volatile uint8_t *)0xA0E1)
@@ -17,7 +18,7 @@
 static void sd_wait_idle(void)
 {
     while (SD_STAT_CTL & ST_BUSY)
-        ;
+        neo_kbd_poll_fast();
 }
 
 void sd_spi_clock(bool go_fast)
@@ -28,22 +29,29 @@ void sd_spi_clock(bool go_fast)
 
 void sd_spi_tx_byte(uint_fast8_t byte)
 {
+    /* Mask CPLD shared sd_irq (!rx_empty) while polling, drain CH9350 continuously */
+    irqflags_t irq = __cpu_di();
     while (SD_STAT_CTL & ST_TX_FULL)
-        ;
+        neo_kbd_poll_fast();
     SD_DATA = (uint8_t)byte;
     while (SD_STAT_CTL & ST_RX_EMPTY)
-        ;
+        neo_kbd_poll_fast();
     (void)SD_DATA;
+    __cpu_irqrestore(irq);
 }
 
 uint_fast8_t sd_spi_rx_byte(void)
 {
+    uint_fast8_t v;
+    irqflags_t irq = __cpu_di();
     while (SD_STAT_CTL & ST_TX_FULL)
-        ;
+        neo_kbd_poll_fast();
     SD_DATA = 0xFF;
     while (SD_STAT_CTL & ST_RX_EMPTY)
-        ;
-    return SD_DATA;
+        neo_kbd_poll_fast();
+    v = SD_DATA;
+    __cpu_irqrestore(irq);
+    return v;
 }
 
 void sd_spi_raise_cs(void)
@@ -65,19 +73,38 @@ bool sd_spi_rx_sector(void)
 {
     uint8_t *p = blk_op.is_user ? sd_bounce : blk_op.addr;
     uint16_t i;
+    irqflags_t irq = __cpu_di();
 
     for (i = 0; i < 8; i++)
         SD_DATA = 0xFF;
-    for (i = 0; i < 504; i++) {
-        while (SD_STAT_CTL & ST_RX_EMPTY)
-            ;
-        *p++ = SD_STREAM;
+    if (neo_kbd_present) {
+        for (i = 0; i < 504; i++) {
+            while (SD_STAT_CTL & ST_RX_EMPTY)
+                neo_kbd_poll_fast();
+            *p++ = SD_STREAM;
+            if ((i & 3U) == 0U)
+                neo_kbd_poll_fast();
+        }
+        for (i = 0; i < 8; i++) {
+            while (SD_STAT_CTL & ST_RX_EMPTY)
+                neo_kbd_poll_fast();
+            *p++ = SD_DATA;
+            if ((i & 3U) == 0U)
+                neo_kbd_poll_fast();
+        }
+    } else {
+        for (i = 0; i < 504; i++) {
+            while (SD_STAT_CTL & ST_RX_EMPTY) {
+            }
+            *p++ = SD_STREAM;
+        }
+        for (i = 0; i < 8; i++) {
+            while (SD_STAT_CTL & ST_RX_EMPTY) {
+            }
+            *p++ = SD_DATA;
+        }
     }
-    for (i = 0; i < 8; i++) {
-        while (SD_STAT_CTL & ST_RX_EMPTY)
-            ;
-        *p++ = SD_DATA;
-    }
+    __cpu_irqrestore(irq);
     if (blk_op.is_user)
         uput(sd_bounce, blk_op.addr, 512);
     return true;
@@ -87,13 +114,35 @@ bool sd_spi_tx_sector(void)
 {
     uint8_t *p = blk_op.addr;
     uint16_t i;
+    irqflags_t irq;
 
     if (blk_op.is_user) {
         uget(blk_op.addr, sd_bounce, 512);
         p = sd_bounce;
     }
 
-    for (i = 0; i < 512; i++)
-        sd_spi_tx_byte(*p++);
+    irq = __cpu_di();
+    if (neo_kbd_present) {
+        for (i = 0; i < 512; i++) {
+            while (SD_STAT_CTL & ST_TX_FULL)
+                neo_kbd_poll_fast();
+            SD_DATA = *p++;
+            while (SD_STAT_CTL & ST_RX_EMPTY)
+                neo_kbd_poll_fast();
+            (void)SD_DATA;
+            if ((i & 3U) == 0U)
+                neo_kbd_poll_fast();
+        }
+    } else {
+        for (i = 0; i < 512; i++) {
+            while (SD_STAT_CTL & ST_TX_FULL) {
+            }
+            SD_DATA = *p++;
+            while (SD_STAT_CTL & ST_RX_EMPTY) {
+            }
+            (void)SD_DATA;
+        }
+    }
+    __cpu_irqrestore(irq);
     return true;
 }

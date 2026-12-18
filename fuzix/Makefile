@@ -18,10 +18,10 @@ PLT_DIR       := platform-neo
 BLD_DIR       := build
 LINKER_SCM    := neo_fuzix.scm
 
-CFLAGS := --core=65816 --code-model=small --data-model=small -O1 --no-cross-call \
+CFLAGS := --core=65816 --code-model=compact --data-model=small -O1 --no-cross-call \
           -I$(CPU_DIR) -I$(PLT_DIR) -I$(UPSTREAM_K)/include -I$(UPSTREAM_K)/dev
 
-ASFLAGS := --core=65816 --code-model=small --data-model=small \
+ASFLAGS := --core=65816 --code-model=compact --data-model=small \
            -I$(CPU_DIR) -I$(PLT_DIR) -I$(UPSTREAM_K)/include
 
 CORE_SRCS := \
@@ -32,7 +32,7 @@ CORE_SRCS := \
 	syscall_proc.c syscall_other.c syscall_exec.c syscall_exec16.c \
 	mm/bank65c816.c mm/memalloc_none.c
 
-PLT_CSRCS := main.c devices.c devtty.c neosd.c
+PLT_CSRCS := main.c devices.c devtty.c neo_console.c neosd.c
 ASM_SRCS  := $(CPU_DIR)/crt0.s $(CPU_DIR)/lowlevel.s $(CPU_DIR)/usermem.s $(PLT_DIR)/tricks.s
 
 CORE_OBJS := $(patsubst %.c,$(BLD_DIR)/%.o,$(subst /,_,$(CORE_SRCS)))

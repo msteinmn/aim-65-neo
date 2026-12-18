@@ -4,11 +4,11 @@
 
 > **Memory & Bank `$00` Alignment:** Bank `$00` peripheral decoding (`$00:A000–$00:AFFF`, `A13`) and the CH9350 keyboard driver/ring (`$00:A500–$00:A61B`) are resident in Bank `$00`.
 
-This specification defines an alphanumeric terminal display for the **AIM-65 NEO** that mirrors the Monitor's primary serial console (`UART Channel A` / USB bridge) in parallel, without consuming a UART channel or VIA port.
+This specification defines an alphanumeric terminal display for the **AIM-65 NEO** that mirrors the Monitor / SD-DOS primary serial console (`UART Channel A` / USB bridge) in parallel and serves as an independent **80×24 VT100 standalone local console (`/dev/tty5`)** under **FUZIX 0.5** (paired with the CH9350L USB keyboard), without consuming a UART channel or VIA port.
 
 The **Adafruit Feather RP2040 with USB Type A Host**—already present on the board as the on-board CPLD JTAG programmer—acts as a dedicated **I2C-to-SPI Smart Terminal Controller**:
 
-    W65C816S CPU (Monitor OUTPUT / MicroPython)
+    W65C816S CPU (Monitor OUTPUT / SD-DOS / FUZIX /dev/tty5 / MicroPython)
        │
        ├──► XR68M752 Channel A ($00:A900) ──► MCP2200T USB Bridge ──► Host Terminal
        │
@@ -98,6 +98,15 @@ The RP2040 listens on 7-bit I2C address **`0x42`** (8-bit write address **`0x84`
    * **Phase 2B (Optional Burst Buffer):** Buffer characters in a 16-byte RAM FIFO and flush via `I2C_WRITE_BUF` on `\r`, `\n`, buffer-full, or before `INALL` waits for a keypress—cutting I2C framing overhead by >4×.
 4. **RTC Safety:** `AIM-65-RTC.s` (`RTC_READ_REG` / `RTC_WRITE_REG`) and `machine_i2c_neo.c` already use complete `'S' ... 'P'` frames on Channel B. Because `OUTPUT` and RTC calls are not re-entrant on the single-threaded Monitor, transactions never interleave.
 
+### 5.1 FUZIX 0.5 Standalone Console Integration (`/dev/tty5`)
+
+Under **FUZIX 0.5**, the RP2040 display is driven as an independent **80×24 VT100 local terminal (`/dev/tty5`)** by `fuzix/platform-neo/neo_console.c` (compiled directly into Flash Bank `$27` XIP `FlashCode` alongside the kernel, leaving UART Channel A / NEO-MUX v1 strictly on `/dev/tty1`–`/dev/tty4`):
+
+1. **Shared `DISP_EN` Flag (`$00:A4EE`) & Bounded Boot Probe:** FUZIX leaves `$00:A400..$00:A4FF` (`MONRAM`) untouched. After `pagemap_init()` probes the CH9350 and drains `IRQ4B` before `ei()`, `device_init()` calls `neo_console_init()` to run a bounded atomic SC18IM704 probe (`'S', $84, $01, $0C, 'P'` + `'R', $0A, 'P'`). If `I2CSTAT == $F0`, it sets `DISP_EN = 1` and logs `Console: /dev/tty5 (RP2040 80x24 LCD + CH9350 kbd)`; if absent (`$F1` NACK) or timed out, it sets `DISP_EN = 0` so LCD calls become instant no-ops.
+2. **16-Byte Burst Framing (`~9,500 chars/s`):** `neo_lcd_putc()` buffers characters in a 32-byte RAM FIFO and flushes up to 16 bytes per SC18IM704 `'S', $84, len, data..., 'P'` frame (fitting inside the XR68M752 64-byte TX FIFO) on `\r`, `\n`, `0x0C`, 16-byte threshold, or 100 Hz tick.
+3. **Preemptive RTC & CH9350 Coexistence:** Unlike the single-threaded Monitor, FUZIX runs a 100 Hz VIA Timer 1 scheduler and `/dev/rtc` reads (`neo_rtc_read_reg()` / `neo_rtc_write_reg()`). Every complete SC18IM704 `'S' ... 'P'` display burst executes under two-level soft-masked `di()`/`irqrestore()` (masking VIA Timer 1 via `neo_kern_masked` while leaving CPU `I=0`), so DS3231M RTC (`$68`) and RP2040 LCD (`$42`) transactions never interleave on UART Channel B while the 31-cycle CH9350 `IRQ4B` fast-path ISR still captures keystrokes without overruns.
+4. **Boot-Time Tee & On-Demand 80×24 Session:** Before `/dev/tty5` is activated, `kputchar()` mirrors kernel boot messages and panics to the RP2040 LCD. Once the first CH9350 keypress wakes `/dev/tty5` via `SIGUSR1` (`05:123:ondemand:getty -h /dev/tty5`), the LCD switches to an independent `80×24` `vt100` login session (matching `Vt100Grid<80, 24>`), and flushes cleanly in `neo_tty_close(5)` and `plt_reboot()`.
+
 ---
 
 ## 6. RP2040 Dual-Core Firmware Architecture
@@ -123,13 +132,15 @@ The Feather RP2040 runs both the **DirtyJTAG v2 CPLD programmer** and the **SPI 
 | **Phase 2: Monitor Parallel Output** *(Done)* | `src/AIM-65-Monitor-RevB.s`, `src/AIM-65-UART.s` | Added `DISP_EN` (`MONRAM+0xEE`), boot-time `0x42` probe (`0x0C` Form Feed + `I2CSTAT == $F0`), and parallel mirror hook in `OUTPUT`/`OUTTTY`. *(Optional Phase 2B: 16-byte burst buffer `I2C_WRITE_BUF`.)* |
 | **Phase 3: RP2040 I2C Slave + Coexistence** *(Done)* | `firmware/rp2040_jtag/term_ring.h`, `rp2040_jtag.ino` | Added `Wire1` slave (`0x42`, `GPIO2`/`GPIO3`) + lock-free 4 KB SPSC `term::RingBuffer<4096>` on Core 0 alongside `djtag::Engine` with `free_units_16()` status read (`0x85`) and Hi-Z JTAG safety verified. |
 | **Phase 4: SPI LCD & VT100 Engine** *(Done)* | `firmware/rp2040_jtag/term_vt100.h`, `spi_tft_dma.h`, `rp2040_jtag.ino` | Implemented 80×24 ring-scrolled `Vt100Grid` (6×12 font, `BS`/`TAB`/`LF`/`FF`/`CR`, ANSI CSI `H/f/J/K/A/B/C/D/m`) and 32 MHz `SPI1` DMA `SpiDmaDisplay` (`ILI9488` RGB666 + `ST7796S` RGB565) with shadow-cell diffing on Core 1. |
-| **Phase 5: Hardware Bring-Up** | Rev B PCB | Verify `U14` `RESET#` tie-off and 400 kHz I2C waveforms on scope; stress-test parallel Monitor `LIST` / `DIR` output alongside `CMD_C` RTC reads and `make cpld-detect`. |
+| **Phase 4B: FUZIX `/dev/tty5` Driver** *(Done & Verified)* | `fuzix/platform-neo/neo_console.c`, `devtty.c`, `devices.c`, `lowlevel.s`, `mk_sdcard.py`, `tests/test_fuzix_tty5.py` | Bank `$27` XIP driver (51,214 B XIP / 10,226 B free; 8,050 B `KernelHighRam` free) with bounded `$42` boot probe (`DISP_EN` at `$00:A4EE`), soft-masked `di()` 16-byte SC18IM704 bursts coexisting with DS3231M RTC and `IRQ4B`, boot-time `kputchar()` tee, and on-demand `80×24` `vt100` login on `/dev/tty5` verified by `tests/test_fuzix_tty5.py`. |
+| **Phase 5: Hardware Bring-Up** | Rev B PCB | Verify `U14` `RESET#` tie-off and 400 kHz I2C waveforms on scope; stress-test parallel Monitor `LIST` / `DIR` output and FUZIX `/dev/tty5` alongside `CMD_C` / `/dev/rtc` reads and `make cpld-detect`. |
 
 ---
 
 ## 8. Implementation Status
 
 * **AIM-65 NEO (65816 Monitor) — Complete:** Phases 1 and 2 are implemented in `include/AIM-65-Monitor-RevB-equates.h`, `src/AIM-65-UART.s`, and `src/AIM-65-Monitor-RevB.s`. `INIT_UART_FAR` runs from Bank `$20` (`monitor_api_far`) to preserve `MonitorROM` (`$00E000–$00FFFF`) space.
+* **AIM-65 NEO (FUZIX 0.5 `/dev/tty5`) — Complete (Verified):** Bank `$27` XIP driver in `fuzix/platform-neo/neo_console.c` (51,214 B XIP, 10,226 B free; 8,050 B `KernelHighRam` free) provides independent `80×24` VT100 console output on `/dev/tty5` with 16-byte burst framing, soft-masked `di()` UART B RTC/CH9350 coexistence, shared `$00:A4EE` `DISP_EN` caching, and boot-time `kputchar()` tee—verified end-to-end by `tests/test_fuzix_tty5.py`.
 * **Feather RP2040 Firmware — Complete (Phases 3 & 4):** Implemented in `firmware/rp2040_jtag/` (`term_ring.h`, `term_vt100.h`, `spi_tft_dma.h`, `rp2040_jtag.ino`) and verified by `make rp2040-jtag-host` and `make rp2040-jtag` (89.5 KB Flash / 33.1 KB RAM).
 * **Rev B Hardware Bring-Up — Remaining (Phase 5):** Tie `U14` Pin 4 (`RESET#`) to `RESB` (or 10 kΩ to `3V3`), verify 388 kHz I2C pull-ups, and test parallel Monitor output alongside RTC reads and `make cpld-detect`.
 

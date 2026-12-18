@@ -4,7 +4,7 @@
 
 This specification defines the standalone USB keyboard subsystem for the **AIM-65 NEO**, aligned with the **Rev D.0 Linear 2.5 MB CPLD Architecture** (`AIM65_control_4D` on Altera/Intel MAX II **`EPM570T100C5`**, `hdl/cpld/AIM65_CPLD.v`).
 
-Paired with the on-board **RP2040 I2C-to-SPI VT100 Terminal Display** (`0x42`), the **CH9350L USB HID Host Module** (`J7`) turns the AIM-65 NEO into a self-contained standalone computer while keeping `UART Channel A` (`$00:A900` USB bridge) active in parallel.
+Paired with the on-board **RP2040 I2C-to-SPI VT100 Terminal Display** (`0x42`), the **CH9350L USB HID Host Module** (`J7`) turns the AIM-65 NEO into a self-contained standalone computer under both **Monitor / SD-DOS** (multiplexed in parallel with `UART Channel A` `$00:A900`) and **FUZIX 0.5** (independent on-demand `/dev/tty5` console sharing the exact `$00:A500–$00:A61B` Bank `$00` SRAM buffer).
 
     USB Keyboard ──► CH9350L Module (J7, 5V VBUS, 3.3V TTL UART @ 115,200 8N1)
                         │
@@ -18,6 +18,7 @@ Paired with the on-board **RP2040 I2C-to-SPI VT100 Terminal Display** (`0x42`), 
                                 │
                                 ▼
                      Monitor GETTTY / GETKY (resident in Bank $00 MonitorROM)
+                     FUZIX /dev/tty5 (neo_console.c in Bank $27 XIP, 1024-byte KernelHighRam RX ring + shared $00:A500-$00:A61B state)
 
 ---
 
@@ -122,6 +123,17 @@ To keep `MONRAM` (`$00:A400–$00:A4FF`) clean and uncluttered, keyboard driver 
   * `Delete` (`0x4C`) -> `0x7F` (`DEL`)
   * `Up / Down / Right / Left` (`0x52 / 0x51 / 0x4F / 0x50`) -> `1B 5B 41 / 42 / 43 / 44` (`ESC [ A/B/C/D`)
 
+### 5.4 FUZIX 0.5 Integration (`/dev/tty5`, Shared `$00:A500–$00:A61B` SRAM & `IRQ4B` Transitions)
+
+Under **FUZIX 0.5**, `fuzix/platform-neo/neo_console.c` (compiled into Flash Bank `$27` XIP `FlashCode`) reuses `$00:A500–$00:A61B` for shared parser/CapsLock state while capturing incoming CH9350 bytes into a **1024-byte Bank `$00` `KernelHighRam` RX ring** (`neo_kbd_rx_buf[1024]`, `neo_kbd_rx_head`, `neo_kbd_rx_tail`) alongside FUZIX's TTY rings (`tbuf1..tbuf5`) and NEO-MUX state:
+
+* **Cross-OS Buffer Preservation (SD-DOS <-> FUZIX):** Leaving `$00:A400–$00:A4FF` (`MONRAM`/`DISP_EN`) and `$00:A500–$00:A61B` (CH9350 state) free of FUZIX TTY/MUX buffers eliminates cross-OS corruption on reboot (including headless boards without an RP2040 LCD) and preserves CapsLock state (`KBD_FLAGS` bit 0) across SD-DOS -> FUZIX boot.
+* **Level-Sensitive `IRQ4B` & 1-Byte CPLD Latch Handling Across All Boundaries:** Because `$00:A080` is a 1-byte latch with no CPLD interrupt mask bit (`86.8 µs` = ~347 cycles/byte @ 4 MHz):
+  1. **SD-DOS -> FUZIX (`pagemap_init()` before `fuzix_main()` calls `ei()`):** `neo_console_reset_kbd(1U)` drains `$00:A080` until `0xFF`, resets `$A600..$A61B` and `neo_kbd_rx_head`/`tail`, and sets `neo_kbd_present` (exiting early on 16 consecutive `0x00` reads when no CH9350 latch is attached).
+  2. **Two-Level Soft-Masked `di()` & 31-Cycle Fast-Path ISR (`lowlevel.s`):** Kernel `di()` sets `neo_kern_masked = 1` and masks VIA Timer 1 (`$40 -> $A80E`) while preserving CPU `I=0`. On any `IRQ4B`, `interrupt_handler` reads `$00:A080` into `neo_kbd_rx_buf[1024]` in ~31 cycles and returns via fast `RTI` if `neo_kern_masked == 1` (triggering a full burst drain if `>= 768` bytes queue while unmasked). Hard-`sei` critical paths (`neosd.c` SD SPI loops and 24-byte chunked `MVN` transfers in `tricks.s`) invoke `neo_kbd_poll_fast()` when `neo_kbd_present == 1`. `neo_kbd_poll()` parses both State 2/3/4 (`0x01`) and State 0/1 (`0x88`/`0x83`/`0x82`) frames (plus `Ctrl-[` / `Ctrl-\` / `Ctrl-]`).
+  3. **FUZIX -> Monitor (`plt_reboot()` -> `_b0_hard_reset`):** `neo_console_shutdown()` resets `$A600..$A61B` and drains `$00:A080`, and `_b0_hard_reset` (`crt0.s`) sets `DBR = $00`, clears VIA IER/IFR (`$A80E`/`$A80D = $7F`), and drains `$00:A080` until `0xFF` before restoring the Monitor Flash overlay.
+* **Early Boot & On-Demand `/dev/tty5` Spawning:** Keystrokes before `/init` starts feed `/dev/tty1` (`bootdev:`). Once multi-user `/init` is running, the first CH9350 keypress sets `neo_tty5_active = 1`, raises carrier on minor `5`, and sends `SIGUSR1` to PID 1 to spawn `05:123:ondemand:getty -h /dev/tty5` lazily; logging out (`neo_tty_close(5)`) drops carrier and returns the 64 KiB user bank to the free pool.
+
 ---
 
 ## 6. Phased Implementation Plan
@@ -132,4 +144,5 @@ To keep `MONRAM` (`$00:A400–$00:A4FF`) clean and uncluttered, keyboard driver 
 | **Phase 2: Simulator CH9350 HAL** *(Done)* | `aim65_neo_sim/hal/neo/ch9350_kbd.py`, `__init__.py`, `__main__.py`, `testing/harness.py` | Added `CH9350KeyboardDevice` at `$00:A080–$00:A0BF` with `IRQ4B` wiring into `cpu.irq_check` and State 2/3/4 (`0x01`) + State 0/1 (`0x88`/`0x82`) frame helpers. |
 | **Phase 3: Bank `$20` Driver & Monitor Hooks** *(Done)* | `src/AIM-65-KBD.s`, `src/AIM-65-Monitor-RevB.s`, `src/AIM-65-UART.s`, `Makefile` | Replaced `GETTTY`/`GETKY` with 5-byte `JSL` trampolines; hooked `KBD_IRQ_CAPTURE_FAR` into `IRQV3`/`IRQV3_EMU` (preserving 16-bit `C`/`X`/`Y` and `IRQV4_FAR` chaining); implemented 256-byte Bank `$1F` ring buffer, dual-mode CH9350 parser, and US-QWERTY/ANSI arrow translator in `monitor_api_far`. |
 | **Phase 4: Automated `pytest` Suite** *(Done)* | `tests/test_ch9350_keyboard.py` | Added and passed 6 HAL & full-system 65C816 tests covering absent CH9350 (`$FF`), State 0/1 heartbeats without keyboard, State 2/3/4 and State 0/1 Monitor commands, and `IRQV4_FAR` chaining. |
-| **Phase 5: Rev B Hardware Bring-Up** | Rev B PCB | Fix `J7` `R153` pull-up onto `PIN_78` (`KBD_RX`); verify standalone boot + typing on USB keyboard (`J7`) with output on RP2040 SPI TFT (`0x42`) and `UART_A` unplugged. |
+| **Phase 4B: FUZIX `/dev/tty5` Driver** *(Done & Verified)* | `fuzix/platform-neo/neo_console.c`, `devtty.c`, `main.c`, `devices.c`, `neosd.c`, `tricks.s`, `lowlevel.s`, `crt0.s`, `mk_sdcard.py`, `tests/test_fuzix_tty5.py` | Bank `$27` XIP CH9350 driver with 1024-byte `KernelHighRam` RX ring, `pagemap_init()` `neo_kbd_present` probe/drain before `ei()`, `I=0` soft-masked `di()` 31-cycle fast-path ISR, `neo_kbd_poll_fast()` in SD/MVN loops, early `bootdev:` input, on-demand `SIGUSR1` `/dev/tty5` spawning + bank reclamation, and cycle-accurate 1-byte CPLD timing verification. |
+| **Phase 5: Rev B Hardware Bring-Up** | Rev B PCB | Fix `J7` `R153` pull-up onto `PIN_78` (`KBD_RX`); verify standalone Monitor and FUZIX `/dev/tty5` boot + typing on USB keyboard (`J7`) with output on RP2040 SPI TFT (`0x42`) and `UART_A` unplugged. |

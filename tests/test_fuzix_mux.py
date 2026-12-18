@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 from collections import deque
@@ -107,7 +108,7 @@ def test_neo_mux_v1_concurrent_ttys_and_close_respawn(tmp_path: Path):
     ch_text = {0: "", 1: "", 2: "", 3: "", 4: ""}
     sent: set[str] = set()
 
-    for step in range(55_000_000):
+    for step in range(65_000_000):
         cycles = cpu.step()
         via.tick(cycles if cycles > 0 else 4)
         if step & 0x1FF:
@@ -116,11 +117,11 @@ def test_neo_mux_v1_concurrent_ttys_and_close_respawn(tmp_path: Path):
         if not mux_started:
             if b"\x1b_NEO-MUX 1\x1b\\" in con.tx and b"login: " in con.tx:
                 mux_rx_pos = len(con.tx)
+                # Start MUX without opening tty2 yet so we verify idle bank baseline first
                 con.send_bytes(
                     b"\x00"
                     + _mux_frame(0x01, 0, b"NM\x01\x04\x40\x00")
                     + _mux_frame(0x08, 0, struct.pack("<H", 0x1234))
-                    + _mux_frame(0x04, 2, bytes([80, 24]))
                 )
                 mux_started = True
             continue
@@ -149,23 +150,32 @@ def test_neo_mux_v1_concurrent_ttys_and_close_respawn(tmp_path: Path):
         if got_hello and "login1" not in sent:
             con.send_bytes(_mux_frame(0x02, 1, b"root\r"))
             sent.add("login1")
-        if "login1" in sent and "# " in ch_text[1] and "id1" not in sent:
-            con.send_bytes(_mux_frame(0x02, 1, b"id\r"))
-            sent.add("id1")
-        if "login: " in ch_text[2] and "login2" not in sent:
+        if "login1" in sent and "# " in ch_text[1] and "base_free" not in sent:
+            con.send_bytes(_mux_frame(0x02, 1, b"id; free; echo  BASE  _OK\r"))
+            sent.add("base_free")
+        if "base_free" in sent and "BASE _OK" in ch_text[1] and "open2" not in sent:
+            # Verify nothing was spawned on tty2 before MUX_OPEN
+            assert ch_text[2] == "", f"Unexpected tty2 output before MUX_OPEN: {ch_text[2]!r}"
+            con.send_bytes(_mux_frame(0x04, 2, bytes([80, 24])))
+            sent.add("open2")
+        if "open2" in sent and "login: " in ch_text[2] and "login2" not in sent:
             con.send_bytes(_mux_frame(0x02, 2, b"neo\r"))
             sent.add("login2")
         if "login2" in sent and "$ " in ch_text[2] and "id2" not in sent:
             con.send_bytes(_mux_frame(0x02, 2, b"id; pwd\r"))
             sent.add("id2")
         if "uid=100(neo)" in ch_text[2] and "/home/neo" in ch_text[2] and "who1" not in sent:
-            con.send_bytes(_mux_frame(0x02, 1, b"who\r"))
+            con.send_bytes(_mux_frame(0x02, 1, b"who; free; echo  OPEN2  _OK\r"))
             sent.add("who1")
-        if "who1" in sent and "neo" in ch_text[1] and "close2" not in sent:
+        if "who1" in sent and "OPEN2 _OK" in ch_text[1] and "close2" not in sent:
+            # Close tty2 without reopening and verify its 64 KiB bank is reclaimed
             con.send_bytes(_mux_frame(0x05, 2))
-            con.send_bytes(_mux_frame(0x04, 2, bytes([100, 30])))
+            con.send_bytes(_mux_frame(0x02, 1, b"sleep 1; free; echo  CLOSED2  _OK\r"))
             sent.add("close2")
-        if "close2" in sent and ch_text[2].count("login: ") >= 2:
+        if "close2" in sent and "CLOSED2 _OK" in ch_text[1] and "reopen2" not in sent:
+            con.send_bytes(_mux_frame(0x04, 2, bytes([100, 30])))
+            sent.add("reopen2")
+        if "reopen2" in sent and ch_text[2].count("login: ") >= 2:
             break
 
     assert got_hello
@@ -175,3 +185,10 @@ def test_neo_mux_v1_concurrent_ttys_and_close_respawn(tmp_path: Path):
     assert "uid=100(neo)" in ch_text[2] and "/home/neo" in ch_text[2]
     assert "neo" in ch_text[1]
     assert ch_text[2].count("login: ") >= 2
+
+    # Verify exact 64 KiB bank allocation on MUX_OPEN and full reclamation on MUX_CLOSE
+    mem_free = [int(m.group(3)) for m in re.finditer(r"Mem:\s+(\d+)\s+(\d+)\s+(\d+)", ch_text[1])]
+    assert len(mem_free) >= 3, f"Expected 3 free readings, got {mem_free} from:\n{ch_text[1]}"
+    free_base, free_open2, free_closed2 = mem_free[0], mem_free[1], mem_free[2]
+    assert free_base - free_open2 >= 60, f"Expected tty2 to consume a 64 KiB bank: {mem_free}"
+    assert free_closed2 == free_base, f"Expected tty2 bank reclaimed after MUX_CLOSE: {mem_free}" 

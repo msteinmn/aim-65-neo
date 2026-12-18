@@ -23,6 +23,7 @@ void do_beep(void)
 void pagemap_init(void)
 {
     memset((void *)0x1000U, 0, 0x60U); /* Zero Shared Math DP + global MATH_FPU_MODE=0 */
+    neo_console_reset_kbd(1U); /* Probe CH9350 & drain IRQ4B before fuzix_main() ei() */
     ramsize = (MAX_MAPS + 1) * 64;
     procmem = MAX_MAPS * 64;
     int i;
@@ -42,6 +43,8 @@ uint8_t plt_param(char *p)
 
 void plt_interrupt(void)
 {
+    /* Drain CH9350 ($A080) first to immediately clear level-sensitive IRQ4B */
+    neo_kbd_irq_drain();
     tty_poll();
     if (*(volatile uint8_t *)0xA80DU & 0x40U) {
         (void)*(volatile uint8_t *)0xA804U;
@@ -195,6 +198,7 @@ void neo_syscall_dispatch(uint8_t *frame)
     udata.u_argn2  = *(uint16_t *)(frame + 13);
     udata.u_argn3  = *(uint16_t *)(frame + 15);
     udata.u_insys  = 1;
+    __hard_ei(); /* BRK enters with I=1; upstream unix_syscall expects I=0 */
     unix_syscall();
     frame[2]  = (uint8_t)udata.u_page;
     frame[12] = (uint8_t)udata.u_page;
@@ -220,12 +224,13 @@ void neo_irq_dispatch(void)
 {
     udata.u_ininterrupt = 1;
     plt_interrupt();
-    udata.u_ininterrupt = 0;
     if (need_resched && !udata.u_insys) {
         need_resched = 0;
         udata.u_ptab->p_status = P_READY;
         switchout();
+        __hard_di(); /* Keep VIA T1 masked if switchout() took nready==1 ei() fast return */
     }
+    udata.u_ininterrupt = 0;
     if (!udata.u_insys) {
         chksigs();
         if (udata.u_cursig) {
@@ -436,6 +441,7 @@ void neo_reloc_user(void)
     count = ugetw((void *)(end - 4U));
     tbl = end - 4U - (count << 1);
     while (count--) {
+        neo_kbd_poll_fast();
         off = ugetw((void *)tbl);
         tbl += 2U;
         if (off >= 0x1000U && off < 0xF000U)
@@ -559,12 +565,11 @@ void neo_fork_reloc(uint16_t banks)
 #define DS3231_ADDR_W  0xD0U
 #define DS3231_ADDR_R  0xD1U
 
-static void rtc_uartb_tx(uint8_t b)
+static void rtc_uartb_wait_thre(void)
 {
     uint16_t lim = 30000U;
     while (((NEO_UARTB_LSR & 0x20U) == 0U) && --lim) {
     }
-    NEO_UARTB_THR = b;
 }
 
 static uint8_t rtc_uartb_rx(uint8_t *out)
@@ -583,20 +588,21 @@ static uint8_t neo_rtc_read_reg(uint8_t reg, uint8_t *out)
     irqflags_t irq = di();
     uint8_t ok;
     NEO_UARTB_LCR = 0x03U; /* Ensure DLAB=0, 8N1 */
+    rtc_uartb_wait_thre();
     /* Drain any stale RX bytes */
     while (NEO_UARTB_LSR & 0x01U)
         (void)NEO_UARTB_THR;
 
-    rtc_uartb_tx('S');
-    rtc_uartb_tx(DS3231_ADDR_W);
-    rtc_uartb_tx(0x01U);
-    rtc_uartb_tx(reg);
-    rtc_uartb_tx('P');
-
-    rtc_uartb_tx('S');
-    rtc_uartb_tx(DS3231_ADDR_R);
-    rtc_uartb_tx(0x01U);
-    rtc_uartb_tx('P');
+    /* 9 bytes fit cleanly inside empty 64-byte XR68M752 TX FIFO */
+    NEO_UARTB_THR = 'S';
+    NEO_UARTB_THR = DS3231_ADDR_W;
+    NEO_UARTB_THR = 0x01U;
+    NEO_UARTB_THR = reg;
+    NEO_UARTB_THR = 'P';
+    NEO_UARTB_THR = 'S';
+    NEO_UARTB_THR = DS3231_ADDR_R;
+    NEO_UARTB_THR = 0x01U;
+    NEO_UARTB_THR = 'P';
 
     ok = rtc_uartb_rx(out);
     irqrestore(irq);
@@ -607,12 +613,14 @@ static void neo_rtc_write_reg(uint8_t reg, uint8_t val)
 {
     irqflags_t irq = di();
     NEO_UARTB_LCR = 0x03U;
-    rtc_uartb_tx('S');
-    rtc_uartb_tx(DS3231_ADDR_W);
-    rtc_uartb_tx(0x02U);
-    rtc_uartb_tx(reg);
-    rtc_uartb_tx(val);
-    rtc_uartb_tx('P');
+    rtc_uartb_wait_thre();
+    NEO_UARTB_THR = 'S';
+    NEO_UARTB_THR = DS3231_ADDR_W;
+    NEO_UARTB_THR = 0x02U;
+    NEO_UARTB_THR = reg;
+    NEO_UARTB_THR = val;
+    NEO_UARTB_THR = 'P';
+    neo_kbd_poll_fast();
     irqrestore(irq);
 }
 
@@ -760,5 +768,6 @@ extern void neo_hard_reset(void);
 void plt_reboot(void)
 {
     tty_mux_bye();
+    neo_console_shutdown();
     neo_hard_reset();
 }

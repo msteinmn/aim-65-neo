@@ -6,7 +6,7 @@ The AIM-65 NEO FUZIX userland is compiled with **Calypsi 65816** in 24-bit large
 
 - **Base user bank (`udata.u_page`, `$1000..$EFFF`, 56 KiB) + optional extra banks (`$0000..$FFEF`):** Logical bank 0 holds entry code, base data/BSS, and the `sbrk()`/`malloc()` heap (`PROGLOAD = 0x1000`, `PROGTOP = 0xF000`), with multi-bank metadata/relocation cache at `u_page:$0000..$0FFF`, saved per-process Shared Math Direct Page (`$00:1000..$00:105E`, 95 B) at `u_page:$F000..$F05E`, and saved kernel/stack context at `u_page:$F100..$FFFF`. Multi-bank executables (>56 KiB) allocate additional 64 KiB code (`farcode`/`cfar`/`far`) and RAM (`zfar`) banks chained via `neo_bank_next[]`.
 - **Bank 0 isolated user context (`$00:0600..$00:0FFF`, 2,560 B):** User Direct Page (`$0600..$06FF`, 256 B) and User Hardware Stack (`$0700..$0FFF`, 2,304 B, `S = $0FFF`). Kernel copy helpers (`usermem.s`) route user addresses `< $1000` to Bank 0 and `>= $1000` to `udata.u_page`.
-- **Flash-resident kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` packs `fuzix/build/fuzix.hex` (~44.2 KiB across 3 segments at `-O1`, with `KernelLow` starting at `$00:1060` to reserve `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) into a 64 KiB Bank `$27` Flash image (`build/rom/Fuzix_ROM.raw`, `"FZ81"` header + CRC16-CCITT). On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks Bank `$27` into Bank 0 SRAM, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
+- **Bank `$27` XIP Kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` splits `fuzix/build/fuzix.hex` into **1,914 bytes** of Bank `$00` copy segments (`$00:1060..$00:17BD` for `bank0_tramp`/`cdata`/`switch` and `$00:FFE4..$00:FFFF` for vectors, reserving `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) plus **49,820 bytes** of in-place Bank `$27` XIP `FlashCode` (`$27:1000..$27:D29B`, 11,620 B free, compiled with `--code-model=compact --data-model=small`) inside the 64 KiB `build/rom/Fuzix_ROM.raw` image (`"FZ81"` header + CRC16-CCITT). Freeing Bank `$00` from executable kernel code enables a 48-block (24 KiB) disk buffer cache (`NBUFS = 48` in `KernelLowRam`), expanded tables (`ITABSIZE = 48`, `OFTSIZE = 64`, `NMOUNTS = 4`), and the Bank `$27`-resident `/dev/tty5` console driver. On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks the 1,914-byte Bank `$00` payload, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
 
 Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned commit `901db6b06e658af1be0a655f388117db3bbbf5af` into `fuzix/upstream/fuzix-65816/` (`make clean` removes `fuzix/upstream/`) and patched reproducibly from `fuzix/patches/`:
 - `01-kernel-bank65c816.patch` — kernel bank allocation / DP isolation fixes (`Kernel/mm/bank65c816.c`)
@@ -19,6 +19,8 @@ Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned c
 - `08-dosread-fat16-hd.patch` — FAT16 partition / hard-disk support for `dosread` on dual-boot SD images
 - `09-kernel-exec16-multibank.patch` — hook `neo_exec_load_extra()` into `Kernel/syscall_exec16.c:_execve()` to load extra banks and apply 3-byte multi-bank relocations
 - `10-libc-sscanf-large-model.patch` — fix `(uchar*)(unsigned)-1` pointer truncation in `sscanf.c`/`vsscanf.c` under 24-bit large model and widen `fp_scan()` accumulators to `long` in `vfscanf.c`
+- `11-kernel-xip-syscall-dispatch.patch` — move `syscall_dispatch` out of Bank `$00` `cdata` into Bank `$00` `data` initialized from Bank `$27` `idata` to satisfy `.kbank` relocation checks under `--code-model=compact`
+- `12-kernel-bufpool-section.patch` — place `bufpool[NBUFS]` (`NBUFS = 48`, 24,960 B) into dedicated `zbufpool` BSS in Bank `$00` `KernelLowRam` (`$00:2000..$00:9FFF`)
 
 ## Verified Commands (73 Binaries + 3 Hard Links)
 
@@ -61,10 +63,10 @@ FUZIX on the AIM-65 NEO boots into a standard Unix multi-user login stack driven
 ### Login Procedure
 
 1. **Bootstrap:** `/init` opens `/dev/tty1`, remounts `/` read-write, syncs the kernel clock from `/dev/rtc` (DS3231M), initializes `/var/run/utmp`, and emits the invisible ECMA-48 APC beacon `ESC _ NEO-MUX 1 ESC \` (ignored by plain serial terminals; detected by `tools/neo_term.py` to activate 4-channel NEO-MUX v1).
-2. **TTY Supervision (`/etc/inittab`):** `/init` spawns `getty` on `/dev/tty1` (`-L` local) and `/dev/tty2`–`/dev/tty4` (carrier-gated so idle MUX channels block in `open()` with zero shells spawned until a browser pane opens).
+2. **On-Demand TTY Supervision (`/etc/inittab`):** `/init` always spawns `getty -L -h /dev/tty1` (`respawn`), while `/dev/tty2`–`/dev/tty4` (NEO-MUX) and `/dev/tty5` (standalone RP2040 80x24 LCD + CH9350 keyboard) use `ondemand` entries — spawning zero idle `getty` processes or 64 KiB banks at boot until `MUX_OPEN` or a CH9350 keypress triggers `SIGUSR1` + `NEO_TIOC_CARRIER`.
 3. **Authentication:** `getty` prints `/etc/issue` and prompts `login: `. If the account has a non-empty password hash in `/etc/passwd`, `login` disables terminal echo, prompts `Password: `, and verifies via `crypt()`.
 4. **Session Startup:** On success, `login` records the session in `/var/run/utmp`, sets `gid`/`uid` (`initgroups`, `setgid`, `setuid`), changes to the user's home directory (`chdir(pw_dir)`, falling back to `/`), displays `/etc/motd`, sets `PATH`, `TERM`, `HOME`, `USER`, `LOGNAME`, and `SHELL`, and `exec`s the login shell (`-sh`).
-5. **Logout & Respawn:** Press `Ctrl-D` on an empty prompt (or close a NEO-MUX browser pane, which sends `MUX_CLOSE` -> `SIGHUP`) to terminate the session; `/init` automatically respawns `getty` with a fresh `login: ` prompt.
+5. **Logout & Bank Reclamation:** Press `Ctrl-D` on an empty prompt (or close a NEO-MUX browser pane, which sends `MUX_CLOSE` -> `SIGHUP`) to terminate the session. `/init` automatically respawns `getty` on `/dev/tty1`, while `ondemand` terminals (`tty2`–`tty5`) are reaped without auto-respawning — returning their 64 KiB user banks immediately to the free pool until reopened or another CH9350 key is pressed.
 
 ### Default Accounts (`/etc/passwd` & `/etc/group`)
 
@@ -77,7 +79,7 @@ FUZIX on the AIM-65 NEO boots into a standard Unix multi-user login stack driven
 
 * **`passwd`:** Set or change the password for the current user (or `passwd neo` as `root`), writing the `crypt()` hash to `/etc/passwd`.
 * **`su [user]`:** Switch to `root` (or another user) within an existing terminal session.
-* **`id`, `whoami`, `who`:** Inspect active UID/GID (`uid=0(root)` / `uid=100(neo)`) and list all logged-in TTY sessions across `/dev/tty1`–`/dev/tty4`.
+* **`id`, `whoami`, `who`:** Inspect active UID/GID (`uid=0(root)` / `uid=100(neo)`) and list all logged-in TTY sessions across `/dev/tty1`–`/dev/tty5`.
 
 ### Permissions & Hardware Privilege Boundaries
 
@@ -88,11 +90,11 @@ FUZIX on the AIM-65 NEO boots into a standard Unix multi-user login stack driven
 
 ## Root Filesystem Layout (`build/fuzix_sd.img`)
 
-Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (~104 inodes used, ~30,206 free blocks):
+Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (120 inodes used, ~29,305 free blocks):
 
-- `/init` — multi-user PID 1 (`init_login.c`, hard-linked to `/bin/getty` and `/bin/login`): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, emits the `NEO-MUX 1` APC beacon, and supervises `/etc/inittab` across `/dev/tty1`–`/dev/tty4`.
+- `/init` — multi-user PID 1 (`init_login.c`, hard-linked to `/bin/getty` and `/bin/login`): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, emits the `NEO-MUX 1` APC beacon, and supervises `/etc/inittab` across `/dev/tty1` (`respawn`) and `/dev/tty2`–`/dev/tty5` (`ondemand`).
 - `/bin/` — all 73 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
-- `/dev/` — `tty` (2,0), `tty1`–`tty4` (2,1..4), `hda`/`hda1`–`hda4`, `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,5).
+- `/dev/` — `tty` (2,0), `tty1`–`tty5` (2,1..5), `hda`/`hda1`–`hda4`, `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,5).
 - `/etc/` — `inittab`, `issue`, `motd`, `passwd` (`root` UID 0 `/root`, `neo` UID 100 `/home/neo`), `group`, `profile` (`PATH=/bin:/usr/bin:.`, `CTTY=/dev/tty1`, `TERM=vt100`), `termcap`, `mtab` (`/dev/hda1 / fuzix rw 0 0`).
 - `/root/` & `/home/neo/` — home directories for `root` (`0:0`, `0755`) and `neo` (`100:100`, `0755`).
 - `/tmp/` — world-writable (`0777`) temporary directory.
@@ -121,7 +123,7 @@ python3 fuzix/tools/build_userland.py --batch
 python3 fuzix/tools/build_micropython.py
 python3 fuzix/tools/mk_sdcard.py
 
-# Run all 49 FUZIX tests across boot, userland, Flash cold-boot, hardening, Milestone 2, Milestone 3, and Math ROM:
+# Run all 50 FUZIX tests across boot, userland, Flash cold-boot, hardening, Milestone 2, Milestone 3, Math ROM, login, and NEO-MUX:
 make test-fuzix
 # or run pytest suites individually:
 pytest tests/test_fuzix_boot.py -s

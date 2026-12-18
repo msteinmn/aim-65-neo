@@ -55,7 +55,7 @@ def _run_userland_session(
     bus.register_device(uart)
     bus.register_device(via)
     bus.register_device(sd)
-    _load_intel_hex(hex_path, bus.ram)
+    _load_intel_hex(hex_path, bus)
 
     cpu = CPU65C816(bus)
     bus.set_cpu(cpu)

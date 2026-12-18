@@ -27,8 +27,12 @@
         .extern runticks
         .extern plt_monitor
         .extern _Dp
+        .extern neo_kbd_poll_fast
+        .extern neo_kbd_present
+        .extern __hard_di
+        .extern __hard_ei
 
-        .section code, text
+        .section compactcode, text
 
 ; Helper: copy_bank(A = count-1, X = src, Y = dst, mvn_dst/mvn_src preloaded)
 ; Uses RAM trampoline in zdata so KernelLow can live in ROM.
@@ -38,11 +42,33 @@ do_mvn:
         pha
         lda     #0x54                   ; MVN opcode
         sta     mvn_tramp
-        lda     #0x60                   ; RTS opcode
+        lda     #0x6B                   ; RTL opcode (returns to Bank $27 XIP)
         sta     mvn_tramp+3
+        lda     long:neo_kbd_present
+        bne     _mvn_chunked_setup
         pla
         rep     #0x20
-        jsr     mvn_tramp
+        jsl     long:mvn_tramp          ; unchunked MVN when no CH9350 present
+        plb                             ; restore DBR = 0
+        rts
+_mvn_chunked_setup:
+        pla
+        rep     #0x20
+_mvn_loop:
+        pha                             ; save remaining-1 (16-bit)
+        cmp     ##0x0018                ; <= 24 bytes remaining?
+        bcc     _mvn_final
+        lda     ##0x0017                ; 24 bytes (168 cyc < 347 cyc CH9350 byte)
+        jsl     long:mvn_tramp          ; advances X/Y, clobbers A=$FFFF & DBR
+        jsr     .kbank neo_kbd_poll_fast
+        pla
+        sec
+        sbc     ##0x0018
+        bra     _mvn_loop
+_mvn_final:
+        jsl     long:mvn_tramp
+        jsr     .kbank neo_kbd_poll_fast
+        pla
         plb                             ; restore DBR = 0
         rts
 
@@ -56,23 +82,23 @@ save_kcontext:
         ldx     ##0x1000                ; Shared Math Direct Page ($1000..$105E)
         ldy     ##0xF000
         lda     ##0x005E                ; 95 bytes (excl. global $105F mode)
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
         ldy     ##0xF100
         lda     ##0x00FF                ; 256 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0x0600                ; User DP ($0600) + User Stack ($0700..$0FFF)
         ldy     ##0xF200
         lda     ##0x09FF                ; 2560 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##udata
         ldy     ##0xFC00
         lda     ##0x01FF                ; 512 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0x0200
         ldy     ##0xFE00
         lda     ##0x01FF                ; 512 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         rts
 
 ; Restore udata + KernelStack from bank in A (low byte)
@@ -85,47 +111,47 @@ restore_kcontext:
         ldx     ##0xF000
         ldy     ##0x1000                ; Shared Math Direct Page ($1000..$105E)
         lda     ##0x005E                ; 95 bytes (excl. global $105F mode)
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0xF100
         ldy     ##0x0000                ; Kernel Direct Page ($0000..$00FF)
         lda     ##0x00FF                ; 256 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0xF200
         ldy     ##0x0600                ; User DP + User Stack ($0600..$0FFF)
         lda     ##0x09FF                ; 2560 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0xFC00
         ldy     ##udata
         lda     ##0x01FF                ; 512 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         ldx     ##0xFE00
         ldy     ##0x0200
         lda     ##0x01FF                ; 512 bytes
-        jsr     do_mvn
+        jsr     .kbank do_mvn
         rts
 
 ; plt_switchout(void) -> returns 0 when this process is later switched back in
 plt_switchout:
-        sei
+        jsr     .kbank __hard_di
         lda     ##0x0000                ; return value for when we resume
         pha
         tsc
         sta     udata+14                ; udata.u_sp
         lda     udata+2                 ; current u_page
-        jsr     save_kcontext
-        jsr     getproc                 ; returns next ptptr in A
-        jsr     switchin
-        jmp     plt_monitor             ; unreachable
+        jsr     .kbank save_kcontext
+        jsr     .kbank getproc          ; returns next ptptr in A
+        jsr     .kbank switchin
+        jmp     .kbank plt_monitor      ; unreachable
 
 ; switchin(ptptr p) -> A = p
 switchin:
-        sei
         sta     switch_proc_ptr
-        lda     ##sw_stack+31
+        jsr     .kbank __hard_di
+        lda     ##sw_stack+63
         tcs                             ; use scratch stack while overwriting KernelStack
         ldx     switch_proc_ptr
         lda     15,x                    ; p->p_page
-        jsr     restore_kcontext
+        jsr     .kbank restore_kcontext
         ldx     switch_proc_ptr
         sep     #0x20
         lda     #0x01                   ; P_RUNNING
@@ -138,7 +164,7 @@ switchin:
         lda     udata+16                ; udata.u_ininterrupt
         rep     #0x20
         bne     _sw_no_ei
-        cli
+        jsr     .kbank __hard_ei
 _sw_no_ei:
         pla                             ; pop saved return value (0 or child pid)
         rts
@@ -146,9 +172,9 @@ _sw_no_ei:
 ; dofork(ptptr child) -> A = child
 ; Parent is saved with child->p_pid on its stack; child continues immediately and returns 0.
 dofork:
-        sei
         sta     fork_proc_ptr
-        tax
+        jsr     .kbank __hard_di
+        ldx     fork_proc_ptr
         lda     3,x                     ; child->p_pid
         pha                             ; parent will pop this in switchin
         tsc
@@ -156,8 +182,10 @@ dofork:
 
         ; Save parent kernel context into parent bank
         lda     udata+2                 ; parent u_page
-        jsr     save_kcontext
+        jsr     .kbank save_kcontext
 
+        ; Keep VIA T1 masked (neo_kern_masked=1, CPU I=0) across 64 KiB copy +
+        ; neo_fork_reloc so ssig() cannot flip P_READY parent back to P_RUNNING.
         ; Copy parent user bank (0x0000..0xFBFF) -> child user bank
         ldx     fork_proc_ptr
         sep     #0x20
@@ -169,7 +197,7 @@ dofork:
         ldx     ##0x0000
         ldy     ##0x0000
         lda     ##0xFBFF                ; 0xFC00 bytes (PROGTOP)
-        jsr     do_mvn
+        jsr     .kbank do_mvn
 
         ; Relocate 24-bit pointers in child bank & Bank 0 stack/DP
         ldx     fork_proc_ptr
@@ -178,15 +206,15 @@ dofork:
         xba
         lda     udata+2                 ; parent u_page (low byte)
         rep     #0x20
-        jsr     neo_fork_reloc
+        jsr     .kbank neo_fork_reloc
 
-        ; Now in child context: discard parent pid from live stack
+        ; Now in child context (still under __hard_di): discard parent pid
         pla
         lda     fork_proc_ptr
-        jsr     neo_makeproc
+        jsr     .kbank neo_makeproc
         stz     runticks
+        jsr     .kbank __hard_ei
         lda     ##0x0000                ; fork() returns 0 in child
-        cli
         rts
 
 ; void neo_mvn_xfer(uint16_t banks, uint16_t src, uint16_t dst, uint16_t cnt_m1)
@@ -200,7 +228,7 @@ neo_mvn_xfer:
         ldx     dp:.tiny _Dp            ; src
         ldy     dp:.tiny (_Dp+2)        ; dst
         lda     3,s                     ; count - 1 (pushed above 2-byte JSR ret)
-        jmp     do_mvn
+        jmp     .kbank do_mvn
 
 ; uint8_t neo_fpeek(uint16_t off, uint16_t bank) -> A
 neo_fpeek:
@@ -265,4 +293,4 @@ switch_proc_ptr:
 fork_proc_ptr:
         .space  2
 sw_stack:
-        .space  32
+        .space  64

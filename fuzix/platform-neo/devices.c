@@ -18,7 +18,7 @@ struct devsw dev_tab[] =
   /* 1: /dev/hd (block) */
   {  blkdev_open,  no_close,    blkdev_read, blkdev_write, blkdev_ioctl },
   /* 2: /dev/tty (char) */
-  {  tty_open,     tty_close,   tty_read,  tty_write, tty_ioctl },
+  {  tty_open,     neo_tty_close, tty_read, tty_write, neo_tty_ioctl },
   /* 3: /dev/lpr (char) */
   {  no_open,      no_close,    no_rdwr,   no_rdwr,   no_ioctl },
   /* 4: /dev/mem etc */
@@ -34,11 +34,18 @@ bool validdev(uint16_t dev)
 
 void device_init(void)
 {
-    /* Configure 65C22 VIA ($A800) Timer 1 free-running @ 100 Hz (4 MHz / 40000) */
+    /* Clear any stale VIA interrupts, then configure T1 @ 100 Hz (4 MHz / 40000) */
+    *(volatile uint8_t *)0xA80E = 0x7F; /* IER: Disable all VIA IRQs */
+    *(volatile uint8_t *)0xA80D = 0x7F; /* IFR: Clear all pending flags */
     *(volatile uint8_t *)0xA80B = 0x40; /* ACR: T1 continuous interrupts */
     *(volatile uint8_t *)0xA804 = 0x3E; /* T1C-L (39998 = 0x9C3E) */
     *(volatile uint8_t *)0xA805 = 0x9C; /* T1C-H (starts timer) */
     *(volatile uint8_t *)0xA80E = 0xC0; /* IER: Enable T1 IRQ */
+
+    /* Drain CH9350 IRQ4B & probe RP2040 LCD ($42) before ei() */
+    neo_console_init();
+    if (neo_disp_present)
+        kputs("Console: /dev/tty5 (RP2040 80x24 LCD + CH9350 kbd)\n");
 
     neo_rtc_sync_tod();
     if (neo_fpeek(0x0000U, 0x25U) == 0x4CU && neo_fpeek(0x0058U, 0x25U) == 0x4CU) {

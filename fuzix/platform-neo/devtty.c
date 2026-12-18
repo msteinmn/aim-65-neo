@@ -22,18 +22,15 @@
 #define MCR_RTS       0x02U
 #define MCR_TCR_TLR   0x40U
 
-/* Bank 0 reclaimed SRAM ($A100-$A7FF = 1,792 B; inactive while FUZIX runs):
-   $A100..$A4FF : four 256-byte RX rings (tbuf1..tbuf4)
-   $A500..$A7FF : NEO-MUX v1 TX/RX state & COBS scratch buffers (~616 B) */
+/* TTY RX rings and NEO-MUX v1 state live in Bank $00 KernelHighRam (zdata),
+   leaving $A400..$A4FF (MONRAM / DISP_EN) and $A500..$A61B (CH9350 ring+state)
+   shared cleanly across Monitor, SD-DOS, and FUZIX. */
 #define TTY_SIZ       256U
 #define TTY_RX_HI     (TTY_SIZ - 16U)
 #define TTY_RX_LO     (TTY_SIZ - 64U)
 
-#define TBUF1_PTR     ((unsigned char *)0xA100U)
-#define TBUF2_PTR     ((unsigned char *)0xA200U)
-#define TBUF3_PTR     ((unsigned char *)0xA300U)
-#define TBUF4_PTR     ((unsigned char *)0xA400U)
-#define MUX_SRAM_ADDR 0xA500U
+/* Channels 1..4 are UART A / NEO-MUX v1; channel 5 is local RP2040 LCD + CH9350 */
+#define NEO_MUX_CHANS 4U
 
 /* NEO-MUX v1 protocol constants (Zero-CRC COBS + 0x00 delimiter) */
 #define MUX_VER_MASK  0xC0U
@@ -56,45 +53,54 @@
 #define MUX_MAX_COBS       (MUX_MAX_FRAME + 2U)
 #define MUX_CREDIT_THRESH  32U
 
-struct neo_mux_sram {
-    uint8_t  chan_open[NUM_DEV_TTY + 1];
-    uint16_t rx_unacked[NUM_DEV_TTY + 1];
-    uint8_t  tx_len[NUM_DEV_TTY + 1];
+struct neo_mux_state {
+    uint8_t  chan_open[NEO_MUX_CHANS + 1];
+    uint16_t rx_unacked[NEO_MUX_CHANS + 1];
+    uint8_t  tx_len[NEO_MUX_CHANS + 1];
     uint8_t  tx_rr;
     uint8_t  rx_len;
     uint8_t  rx_in_frame;
-    uint8_t  tx_buf[NUM_DEV_TTY + 1][MUX_MTU];
+    uint8_t  tx_buf[NEO_MUX_CHANS + 1][MUX_MTU];
     uint8_t  rx_cobs[MUX_MAX_COBS];
     uint8_t  rx_dec[MUX_MAX_FRAME];
     uint8_t  tx_raw[MUX_MAX_FRAME];
     uint8_t  tx_cobs[MUX_MAX_COBS];
 };
 
-#define M ((struct neo_mux_sram *)MUX_SRAM_ADDR)
+static unsigned char tbuf1[TTY_SIZ];
+static unsigned char tbuf2[TTY_SIZ];
+static unsigned char tbuf3[TTY_SIZ];
+static unsigned char tbuf4[TTY_SIZ];
+static unsigned char tbuf5[TTY_SIZ];
+static struct neo_mux_state mux_st;
+
+#define M (&mux_st)
 
 static volatile uint8_t __far * const uart_a = (volatile uint8_t __far *)UART_A_BASE;
 
-/* Only these 2 flags live in crt0-zeroed zdata so early kputchar() is safe */
 static uint8_t uart_a_hw_ready;
 static uint8_t mux_active;
 
 struct s_queue ttyinq[NUM_DEV_TTY + 1] = {
-    { NULL,      NULL,      NULL,      0,       0, 0 },
-    { TBUF1_PTR, TBUF1_PTR, TBUF1_PTR, TTY_SIZ, 0, TTY_SIZ / 2 },
-    { TBUF2_PTR, TBUF2_PTR, TBUF2_PTR, TTY_SIZ, 0, TTY_SIZ / 2 },
-    { TBUF3_PTR, TBUF3_PTR, TBUF3_PTR, TTY_SIZ, 0, TTY_SIZ / 2 },
-    { TBUF4_PTR, TBUF4_PTR, TBUF4_PTR, TTY_SIZ, 0, TTY_SIZ / 2 }
+    { NULL,  NULL,  NULL,  0,       0, 0 },
+    { tbuf1, tbuf1, tbuf1, TTY_SIZ, 0, TTY_SIZ / 2 },
+    { tbuf2, tbuf2, tbuf2, TTY_SIZ, 0, TTY_SIZ / 2 },
+    { tbuf3, tbuf3, tbuf3, TTY_SIZ, 0, TTY_SIZ / 2 },
+    { tbuf4, tbuf4, tbuf4, TTY_SIZ, 0, TTY_SIZ / 2 },
+    { tbuf5, tbuf5, tbuf5, TTY_SIZ, 0, TTY_SIZ / 2 }
 };
 
 tcflag_t termios_mask[NUM_DEV_TTY + 1] = {
-    0, _CSYS, _CSYS, _CSYS, _CSYS
+    0, _CSYS, _CSYS, _CSYS, _CSYS, _CSYS
 };
 
 static void uart_tx_raw(uint8_t c)
 {
     while ((uart_a[REG_LSR] & 0x20U) == 0U) {
+        neo_kbd_poll_fast();
     }
     uart_a[REG_RHR_THR] = c;
+    neo_kbd_poll_fast();
 }
 
 static void uart_a_enable_hw_flow(void)
@@ -103,7 +109,7 @@ static void uart_a_enable_hw_flow(void)
     if (uart_a_hw_ready)
         return;
     uart_a_hw_ready = 1U;
-    memset(M, 0, sizeof(struct neo_mux_sram));
+    memset(M, 0, sizeof(struct neo_mux_state));
     M->chan_open[1] = 1U;
     saved_lcr = uart_a[REG_LCR];
     uart_a[REG_FCR_ISR] = 0x01U;
@@ -163,7 +169,7 @@ static uint8_t cobs_decode(const uint8_t *src, uint8_t len, uint8_t *dst)
 
 static void mux_send_frame(uint8_t type, uint8_t chan, const uint8_t *pl, uint8_t plen)
 {
-    struct neo_mux_sram *m = M;
+    struct neo_mux_state *m = M;
     uint8_t i, elen;
     if (plen > MUX_MTU)
         plen = MUX_MTU;
@@ -179,7 +185,7 @@ static void mux_send_frame(uint8_t type, uint8_t chan, const uint8_t *pl, uint8_
 
 static void mux_flush_chan(uint8_t chan)
 {
-    struct neo_mux_sram *m = M;
+    struct neo_mux_state *m = M;
     uint8_t len = m->tx_len[chan];
     if (!len)
         return;
@@ -189,10 +195,10 @@ static void mux_flush_chan(uint8_t chan)
 
 static void mux_send_credit(uint8_t chan)
 {
-    struct neo_mux_sram *m = M;
+    struct neo_mux_state *m = M;
     uint16_t n;
     uint8_t p[2];
-    if (!mux_active || chan < 1U || chan > NUM_DEV_TTY)
+    if (!mux_active || chan < 1U || chan > NEO_MUX_CHANS)
         return;
     n = m->rx_unacked[chan];
     if (!n || (n < MUX_CREDIT_THRESH && ttyinq[chan].q_count != 0))
@@ -205,7 +211,7 @@ static void mux_send_credit(uint8_t chan)
 
 static void mux_handle_frame(uint8_t dlen)
 {
-    struct neo_mux_sram *m = M;
+    struct neo_mux_state *m = M;
     uint8_t vt, type, chan, plen, i;
     const uint8_t *pl;
 
@@ -216,13 +222,13 @@ static void mux_handle_frame(uint8_t dlen)
         return;
     type = (uint8_t)(vt & MUX_TYPE_MASK);
     chan = m->rx_dec[1];
-    if (chan > NUM_DEV_TTY)
+    if (chan > NEO_MUX_CHANS)
         return;
     pl = &m->rx_dec[2];
     plen = (uint8_t)(dlen - 2U);
 
     if (type == MUX_HELLO) {
-        static const uint8_t ack[6] = { 'N', 'M', 1U, NUM_DEV_TTY, MUX_MTU, 0U };
+        static const uint8_t ack[6] = { 'N', 'M', 1U, NEO_MUX_CHANS, MUX_MTU, 0U };
         if (chan != 0U || plen < 3U || pl[0] != 'N' || pl[1] != 'M' || pl[2] != 1U)
             return;
         mux_active = 1U;
@@ -253,6 +259,8 @@ static void mux_handle_frame(uint8_t dlen)
         tty_carrier_raise(chan);
         if (ttydata[chan].pgrp)
             sgrpsig(ttydata[chan].pgrp, SIGWINCH);
+        if (chan >= 2U && init_process)
+            ssig(init_process, SIGUSR1);
     } else if (type == MUX_CLOSE && chan >= 1U) {
         m->chan_open[chan] = 0U;
         m->tx_len[chan] = 0U;
@@ -269,13 +277,13 @@ static void mux_handle_frame(uint8_t dlen)
     } else if (type == MUX_PING && chan == 0U && plen >= 2U) {
         mux_send_frame(MUX_PONG, 0U, pl, 2U);
     } else if (type == MUX_BYE && chan == 0U) {
-        for (i = 0U; i <= NUM_DEV_TTY; i++)
+        for (i = 0U; i <= NEO_MUX_CHANS; i++)
             mux_flush_chan(i);
         mux_active = 0U;
         m->rx_in_frame = 0U;
         m->rx_len = 0U;
         m->chan_open[1] = 1U;
-        for (i = 2U; i <= NUM_DEV_TTY; i++) {
+        for (i = 2U; i <= NEO_MUX_CHANS; i++) {
             if (m->chan_open[i]) {
                 m->chan_open[i] = 0U;
                 tty_carrier_drop(i);
@@ -289,7 +297,7 @@ void tty_mux_bye(void)
     uint8_t c;
     if (!mux_active)
         return;
-    for (c = 0U; c <= NUM_DEV_TTY; c++)
+    for (c = 0U; c <= NEO_MUX_CHANS; c++)
         mux_flush_chan(c);
     mux_send_frame(MUX_BYE, 0U, NULL, 0U);
     while ((uart_a[REG_LSR] & 0x40U) == 0U) {
@@ -299,7 +307,7 @@ void tty_mux_bye(void)
 
 static void mux_queue_tx(uint8_t chan, uint8_t c, bool flush_on_cr)
 {
-    struct neo_mux_sram *m = M;
+    struct neo_mux_state *m = M;
     uint8_t len = m->tx_len[chan];
     if (len >= MUX_MTU) {
         mux_flush_chan(chan);
@@ -313,6 +321,12 @@ static void mux_queue_tx(uint8_t chan, uint8_t c, bool flush_on_cr)
 
 void kputchar(uint8_t c)
 {
+    /* Boot-time tee to RP2040 SPI LCD until an interactive tty5 session takes over */
+    if (neo_disp_present && !neo_tty5_active) {
+        if (c == '\n')
+            neo_lcd_putc('\r');
+        neo_lcd_putc(c);
+    }
     if (!mux_active) {
         if (c == '\n')
             uart_tx_raw('\r');
@@ -326,12 +340,14 @@ void kputchar(uint8_t c)
 
 ttyready_t tty_writeready(uint8_t minor)
 {
+    if (minor == 5U)
+        return TTY_READY_NOW;
     if (!mux_active) {
         if (minor != 1U || (uart_a[REG_LSR] & 0x20U))
             return TTY_READY_NOW;
         return TTY_READY_SOON;
     }
-    if (minor <= NUM_DEV_TTY && M->tx_len[minor] >= MUX_MTU)
+    if (minor <= NEO_MUX_CHANS && M->tx_len[minor] >= MUX_MTU)
         mux_flush_chan(minor);
     return TTY_READY_NOW;
 }
@@ -340,9 +356,17 @@ void tty_putc(uint8_t minor, unsigned char c)
 {
     if (minor < 1U || minor > NUM_DEV_TTY)
         return;
+    if (minor == 5U) {
+        neo_lcd_putc(c);
+        return;
+    }
     if (!mux_active) {
-        if (minor == 1U)
+        if (minor == 1U) {
+            if (neo_disp_present && !neo_tty5_active &&
+                (!init_process || !init_process->p_pgrp))
+                neo_lcd_putc(c);
             uart_tx_raw(c);
+        }
         return;
     }
     mux_queue_tx(minor, c, true);
@@ -352,7 +376,14 @@ void tty_setup(uint8_t minor, uint8_t flags)
 {
     (void)flags;
     uart_a_enable_hw_flow();
-    if (minor >= 2U && minor <= NUM_DEV_TTY && ttydata[minor].users == 0U) {
+    if (minor == 5U && ttydata[5].users == 0U) {
+        ttydata[5].termios.c_cflag =
+            (ttydata[5].termios.c_cflag & (tcflag_t)~CLOCAL) | HUPCL;
+        ttydata[5].winsize.ws_col = 80U;
+        ttydata[5].winsize.ws_row = 24U;
+        return;
+    }
+    if (minor >= 2U && minor <= NEO_MUX_CHANS && ttydata[minor].users == 0U) {
         ttydata[minor].termios.c_cflag =
             (ttydata[minor].termios.c_cflag & (tcflag_t)~CLOCAL) | HUPCL;
     }
@@ -368,14 +399,44 @@ int tty_carrier(uint8_t minor)
     uart_a_enable_hw_flow();
     if (minor == 1U)
         return mux_active ? (int)M->chan_open[1] : 1;
-    if (minor >= 2U && minor <= NUM_DEV_TTY)
+    if (minor >= 2U && minor <= NEO_MUX_CHANS)
         return (int)M->chan_open[minor];
+    if (minor == 5U)
+        return (int)neo_tty5_active;
     return 0;
+}
+
+int neo_tty_close(uint_fast8_t minor)
+{
+    int r = tty_close(minor);
+    if (minor == 5U && ttydata[5].users == 0U) {
+        neo_lcd_flush();
+        neo_tty5_active = 0U;
+        tty_carrier_drop(5U);
+    }
+    return r;
+}
+
+int neo_tty_ioctl(uint_fast8_t minor, uarg_t request, char *data)
+{
+    if (request == NEO_TIOC_CARRIER) {
+        int mask = 0;
+        uint8_t c = NUM_DEV_TTY;
+        do {
+            mask <<= 1;
+            if (tty_carrier(c))
+                mask |= 2;
+        } while (--c);
+        return mask;
+    }
+    return tty_ioctl(minor, request, data);
 }
 
 void tty_data_consumed(uint8_t minor)
 {
     if (minor < 1U || minor > NUM_DEV_TTY)
+        return;
+    if (minor == 5U)
         return;
     if (mux_active) {
         mux_send_credit(minor);
@@ -389,17 +450,22 @@ void tty_data_consumed(uint8_t minor)
 
 void tty_poll(void)
 {
-    struct neo_mux_sram *m;
+    irqflags_t irq = di();
+    struct neo_mux_state *m;
+    uint8_t c;
+    uint8_t rx_budget = 8U;
+
     uart_a_enable_hw_flow();
     m = M;
 
-    while (uart_a[REG_LSR] & 0x01U) {
+    while (rx_budget-- && (uart_a[REG_LSR] & 0x01U)) {
         uint8_t ch;
         if (!mux_active && ttyinq[1U].q_count >= TTY_RX_HI) {
             uart_a[REG_MCR] = (uint8_t)(uart_a[REG_MCR] & (uint8_t)~MCR_RTS);
             break;
         }
         ch = uart_a[REG_RHR_THR];
+        neo_kbd_poll_fast();
 
         if (!mux_active) {
             if (ch == 0x00U) {
@@ -445,17 +511,17 @@ void tty_poll(void)
     }
 
     if (mux_active) {
-        uint8_t c;
-        for (c = 0U; c <= NUM_DEV_TTY; c++) {
-            uint8_t ch = m->tx_rr;
-            if (++m->tx_rr > NUM_DEV_TTY)
-                m->tx_rr = 0U;
-            if (m->tx_len[ch] > 0U) {
+        for (c = 0U; c <= NEO_MUX_CHANS; c++) {
+            uint8_t ch = (uint8_t)((m->tx_rr + c) % (NEO_MUX_CHANS + 1U));
+            if (m->tx_len[ch])
                 mux_flush_chan(ch);
-                break;
-            }
         }
-        for (c = 1U; c <= NUM_DEV_TTY; c++)
+        m->tx_rr = (uint8_t)((m->tx_rr + 1U) % (NEO_MUX_CHANS + 1U));
+        for (c = 1U; c <= NEO_MUX_CHANS; c++)
             mux_send_credit(c);
     }
+
+    /* Poll CH9350 USB keyboard & flush any buffered RP2040 LCD output */
+    neo_kbd_poll();
+    irqrestore(irq);
 }

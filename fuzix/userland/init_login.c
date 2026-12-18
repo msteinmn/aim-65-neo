@@ -24,6 +24,7 @@
 #endif
 
 #define MAX_TAB_ENTRIES 12
+#define NEO_TIOC_CARRIER 0x004EU
 #define MAX_CMD_ARGS    12
 #define LINE_BUF_MAX    160
 
@@ -32,7 +33,8 @@ enum action_type {
     ACT_SYSINIT,
     ACT_BOOTWAIT,
     ACT_ONCE,
-    ACT_RESPAWN
+    ACT_RESPAWN,
+    ACT_ONDEMAND
 };
 
 struct tab_entry {
@@ -40,24 +42,40 @@ struct tab_entry {
     enum action_type action;
     char cmd[LINE_BUF_MAX];
     pid_t pid;
+    uint8_t tty_minor;
     bool ran_once;
 };
 
 static struct tab_entry tab[MAX_TAB_ENTRIES];
 static int tab_count = 0;
-static volatile sig_atomic_t got_chld = 0;
 static volatile sig_atomic_t got_hup = 0;
-
-static void on_chld(int sig)
-{
-    (void)sig;
-    got_chld = 1;
-}
+static volatile sig_atomic_t got_usr1 = 0;
 
 static void on_hup(int sig)
 {
     (void)sig;
     got_hup = 1;
+    signal(SIGHUP, on_hup);
+}
+
+static void on_usr1(int sig)
+{
+    (void)sig;
+    got_usr1 = 1;
+    signal(SIGUSR1, on_usr1);
+}
+
+static int query_tty_carrier(void)
+{
+    int fd = open("/dev/tty1", O_RDONLY | O_NDELAY | O_NOCTTY, 0);
+    int mask = 0;
+    if (fd >= 0) {
+        mask = ioctl(fd, NEO_TIOC_CARRIER, 0);
+        close(fd);
+        if (mask < 0)
+            mask = 0;
+    }
+    return mask;
 }
 
 static void out_str(const char *s)
@@ -161,6 +179,7 @@ static char *read_pass_line(const char *prompt, bool echo_on)
     int fd = open("/dev/tty", O_RDWR);
     struct termios orig, raw_pw;
     bool have_tio = false;
+    bool eof_hit = false;
     size_t idx = 0;
 
     if (fd < 0)
@@ -180,6 +199,7 @@ static char *read_pass_line(const char *prompt, bool echo_on)
             if (r < 0 && errno == EINTR)
                 continue;
             pwbuf[0] = '\0';
+            eof_hit = true;
             break;
         }
         if (ch == '\r' || ch == '\n')
@@ -201,7 +221,7 @@ static char *read_pass_line(const char *prompt, bool echo_on)
         out_str("\r\n");
     if (fd > 2)
         close(fd);
-    return pwbuf;
+    return eof_hit ? NULL : pwbuf;
 }
 
 static int run_login_session(const char *autologin_user, const char *tty_path,
@@ -232,14 +252,19 @@ static int run_login_session(const char *autologin_user, const char *tty_path,
     } else {
         for (;;) {
             char *u = read_pass_line("login: ", true);
-            if (!u || !*u)
+            if (!u)
+                return 0;
+            if (!*u)
                 continue;
             strncpy(name_buf, u, sizeof(name_buf) - 1);
             name_buf[sizeof(name_buf) - 1] = '\0';
             pwd = getpwnam(name_buf);
             pw_plain = "";
-            if (!pwd || (pwd->pw_passwd && pwd->pw_passwd[0]))
+            if (!pwd || (pwd->pw_passwd && pwd->pw_passwd[0])) {
                 pw_plain = read_pass_line("Password: ", false);
+                if (!pw_plain)
+                    return 0;
+            }
 
             if (pwd) {
                 if (!pwd->pw_passwd || !pwd->pw_passwd[0]) {
@@ -398,12 +423,19 @@ static void load_inittab(void)
             tab[tab_count].action = ACT_ONCE;
         else if (strcmp(f3, "respawn") == 0)
             tab[tab_count].action = ACT_RESPAWN;
+        else if (strcmp(f3, "ondemand") == 0)
+            tab[tab_count].action = ACT_ONDEMAND;
         else if (strcmp(f3, "off") == 0)
             tab[tab_count].action = ACT_OFF;
         else
             continue;
 
         strncpy(tab[tab_count].cmd, f4, sizeof(tab[tab_count].cmd) - 1);
+        {
+            const char *tp = strstr(tab[tab_count].cmd, "/dev/tty");
+            if (tp && tp[8] >= '1' && tp[8] <= '9')
+                tab[tab_count].tty_minor = (uint8_t)atoi(tp + 8);
+        }
         tab_count++;
     }
     fclose(fp);
@@ -428,6 +460,7 @@ static pid_t spawn_entry(struct tab_entry *ent, bool wait_exit)
     if (pid == 0) {
         signal(SIGHUP, SIG_DFL);
         signal(SIGCHLD, SIG_DFL);
+        signal(SIGUSR1, SIG_DFL);
         if (strcmp(cargv[0], "getty") == 0) {
             _exit(run_getty_child(cargc, cargv, ent->id));
         }
@@ -534,6 +567,7 @@ int main(int argc, char **argv)
     close(2);
 
     signal(SIGHUP, on_hup);
+    signal(SIGUSR1, on_usr1);
 
     load_inittab();
 
@@ -551,13 +585,25 @@ int main(int argc, char **argv)
 
     for (;;) {
         int st = 0;
+        int carrier_mask = -1;
         pid_t dead;
 
+        got_usr1 = 0;
         for (int i = 0; i < tab_count; i++) {
-            if (tab[i].action == ACT_RESPAWN && tab[i].pid <= 0)
+            if (tab[i].pid > 0)
+                continue;
+            if (tab[i].action == ACT_RESPAWN) {
                 spawn_entry(&tab[i], false);
+            } else if (tab[i].action == ACT_ONDEMAND && tab[i].tty_minor >= 1U) {
+                if (carrier_mask < 0)
+                    carrier_mask = query_tty_carrier();
+                if (carrier_mask & (1 << tab[i].tty_minor))
+                    spawn_entry(&tab[i], false);
+            }
         }
 
+        if (got_usr1)
+            continue;
         dead = waitpid(-1, &st, 0);
         if (dead > 0) {
             for (int i = 0; i < tab_count; i++) {

@@ -1,0 +1,17 @@
+diff --git a/Kernel/kdata.c b/Kernel/kdata.c
+--- a/Kernel/kdata.c
++++ b/Kernel/kdata.c
+@@ -25,7 +25,13 @@
+ };
+ 
+ #ifndef CONFIG_DYNAMIC_BUFPOOL
++#ifdef __CALYPSI_TARGET_65816__
++#pragma clang section bss="zbufpool"
++#endif
+ struct blkbuf bufpool[NBUFS];
++#ifdef __CALYPSI_TARGET_65816__
++#pragma clang section bss=""
++#endif
+ #endif
+ 
+ struct p_tab ptab[PTABSIZE];
