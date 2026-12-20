@@ -1,0 +1,16 @@
+SETDATE(8)
+## NAME
+setdate - set the FUZIX system date and time
+
+## SYNOPSIS
+*setdate* [*-auw0*] [YYYY-MM-DD HH:MM:SS]
+
+## DESCRIPTION
+*setdate* sets or synchronizes the FUZIX kernel clock and DS3231M hardware
+RTC. Root privileges are required.
+
+## OPTIONS
+- *-a* / *-u* / *-w* / *-0* - Hardware clock sync / UTC / write options
+
+## SEE ALSO
+date(1), ntpdate(1)

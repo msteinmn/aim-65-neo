@@ -1,0 +1,12 @@
+INITTAB(5)
+## NAME
+inittab - init daemon terminal and runlevel configuration
+
+## DESCRIPTION
+*/etc/inittab* configures terminals managed by */init*. On AIM-65 NEO,
+*/dev/tty1* spawns *getty*/*login* at boot, while */dev/tty2*-*/dev/tty4*
+(NEO-MUX v1) and */dev/tty5* (RP2040 LCD + CH9350 keyboard) are spawned
+on demand via *SIGUSR1* to conserve 64 KiB user RAM banks.
+
+## SEE ALSO
+neotty(4), who(1), fuzix-neo(7)

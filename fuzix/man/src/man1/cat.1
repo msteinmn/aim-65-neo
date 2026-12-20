@@ -1,0 +1,22 @@
+CAT(1)
+## NAME
+cat - concatenate and print files
+
+## SYNOPSIS
+*cat* [*-5befnstv*] [file...]
+
+## DESCRIPTION
+*cat* reads each *file* in sequence and writes it to standard output. If no
+files are given, or if *file* is *-*, *cat* reads from standard input.
+
+## OPTIONS
+- *-b* - Number non-blank output lines
+- *-e* - Display *$* at end of each line
+- *-n* - Number all output lines
+- *-s* - Squeeze multiple adjacent blank lines
+- *-t* - Display TAB characters as *^I*
+- *-v* - Display non-printing control characters
+- *-5* / *-f* - Line-break / fanfold formatting options
+
+## SEE ALSO
+head(1), tail(1), more(1), less(1)

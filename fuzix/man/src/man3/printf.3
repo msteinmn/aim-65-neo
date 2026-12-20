@@ -1,0 +1,22 @@
+PRINTF(3)
+## NAME
+printf - formatted output conversion
+
+## SYNOPSIS
+*#include <stdio.h>*
+*int printf(const char *format, ...);*
+*int fprintf(FILE *stream, const char *format, ...);*
+*int sprintf(char *str, const char *format, ...);*
+*int snprintf(char *str, size_t size, const char *format, ...);*
+
+## DESCRIPTION
+The *printf* family writes formatted output to *stdout*, *stream*, or
+buffer *str*. Standard integer and string conversions (*%d*, *%u*, *%x*,
+*%o*, *%c*, *%s*, *%p*) are always available in *libc.a*.
+
+Floating-point conversions (*%f*, *%e*, *%E*, *%g*, *%G*) are enabled when
+linking with *libm.a* (*build_userland.py --lm*), backed by Flash Bank
+*$25* *Math_ROM.raw*.
+
+## SEE ALSO
+fopen(3), math(3), neo_math(3)

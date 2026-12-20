@@ -1,0 +1,20 @@
+NEO_MATH(3)
+## NAME
+neo_math - AIM-65 NEO Math ROM and Teensy 4.1 HW FPU control
+
+## SYNOPSIS
+*#include <neo_math.h>*
+*uint8_t neo_fpu_available(void);*
+*uint8_t neo_fpu_get_mode(void);*
+*uint8_t neo_fpu_enable(void);*
+*void neo_fpu_disable(void);*
+*void neo_fpu_set_mode(uint8_t mode);*
+
+## DESCRIPTION
+*<neo_math.h>* exposes runtime control over *$00:105F* (*MATH_FPU_MODE*),
+switching between *NEO_FPU_SW* (0, 65C816 software) and *NEO_FPU_HW* (1,
+optional Teensy 4.1 hardware FPU). If no Teensy is present,
+*neo_fpu_enable* falls back cleanly to *NEO_FPU_SW*.
+
+## SEE ALSO
+math(3), fpu(1), neofpu(4)

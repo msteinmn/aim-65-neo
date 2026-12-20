@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Document | AIM-65_NEO_Man_Pages.md |
-| Revision | A |
+| Revision | B |
 | Date | 2026-12-20 |
 | Target | AIM-65 NEO, W65C816 native mode, FUZIX cpu-65c816 |
 | Scope | Content corpus, renderer, build and install pipeline |
@@ -29,9 +29,9 @@ Non-goals for v1: full nroff/troff, tbl/eqn, mdoc, HTML output, locale support.
 | Applications/util/manscan.c | Extracts markdown pages embedded in source between /\*\| and \|\*/ | Built, but references an undefined makeupper() |
 | Applications/util/more.c | Pager | Built |
 | Applications/util/termcap.c, tchelp.c, tget.c | Terminal capability support | Built |
-| Applications/man2/ | 28 section-2 pages, **markdown**, last touched 2018-12-23 | Content only - **no Makefile, nothing installs it** |
+| Applications/man2/ | 28 section-2 pages, **markdown** (upstream FUZIX) | **Not in current `fuzix/upstream/fuzix-65816` checkout** - fetch from upstream FUZIX; no Makefile |
 
-`Applications/util/Makefile.65c816` is just `APPOTHER = cpuinfo` plus `include Makefile.common`, so the whole util set - man, marksman, more, termcap, tchelp - is already built for NEO. No new toolchain work is needed.
+`man.c`, `marksman.c`, `manscan.c`, and `more.c` are present in `fuzix/upstream/fuzix-65816/Applications/util/`, but AIM-65 NEO builds its FUZIX userland with **Calypsi 65816** into `fuzix/userland/bin/*.bin` (not upstream `Makefile.65c816`). Wiring `man.c` and `marksman.c` into `fuzix/userland/` under Calypsi C is part of Phase 0.
 
 ### 2.1 The format trap - the decisive finding
 
@@ -76,9 +76,8 @@ Known marksman limits (from its own header comment): no sublists; backtick code 
 ### 3.1 Toolchain
 
 ```text
-CC = cc65c816     AS = as65c816     LINKER = ld65c816
-CFLAGS = -X -Os -D__STDC__ -I Library/include -I Library/include/65c816
-CRT0 = crt0_65c816.o | crt0nostdio_65c816.o     LIB = -lc65c816
+CC = cc65816      AS = as65816      LINKER = ln65816   (Calypsi 65816)
+Output: fuzix/userland/bin/*.bin    Staged into SD image by: fuzix/tools/mk_sdcard.py
 ```
 
 ### 3.2 Display paths
@@ -94,7 +93,7 @@ CRT0 = crt0_65c816.o | crt0nostdio_65c816.o     LIB = -lc65c816
 - Pages live on SD via the FUZIX filesystem. **No CPLD or driver changes are required** - the SD SPI controller at $00A0E0 is kernel territory.
 - A 200-page corpus is roughly 400-600 KB. Trivial against the SD capacity and the ~500 KB/s read path.
 - 2 MB SRAM; user processes are small. Keep the renderer under about 12 KB of text and avoid large static buffers.
-- The CPLD is ~98% full; this project must not require logic changes.
+- The CPLD is at **387 / 570 LEs (68%)** after the Phase 2 SD-SPI double-buffer upgrade; this project requires zero CPLD changes.
 
 ## 4. Architecture: one command, three formats
 
@@ -173,8 +172,8 @@ Result: roughly **55-60 distinct section-2 pages**, effectively complete for NEO
 |---|---|
 | neo(4) | CPLD memory map: SRAM $000000-$1FFFFF, Flash $200000-$27FFFF, bank $00 I/O overlays |
 | neoconfig(4) | Config Reg 1 $00A000-$00A03F (RAM_EN_E000, MON_WP) and Reg 2 $00A040-$00A07F (FLASH_WR_EN, STEP_NMI_EN, BRK_TRAP_EN, SLOW_MODE_EN) |
-| neosd(4) | SD SPI register window $00A0E0-$00A0E7, status bits, clock divider, stream port |
-| neotTY(4) | XR16M752 dual UART $00A900-$00A9FF, console vs network channel, TCP/IP over UART |
+| neosd(4) | SD SPI register window $00A0E0-$00A0E7, 2-byte double buffer, $A0E4/$A0E5 16-bit stream port, SYS_PH2 auto-wait, 4 MHz SCLK (div=0 @ 8 MHz OSCIN) |
+| neotty(4) | XR16M752 dual UART $00A900-$00A9FF, console vs network channel, TCP/IP over UART |
 | neofpu(4) | Teensy 4.1 window $00A840-$00A87F, MathROM ABI, bus arbitration caveats |
 | aim65(7) | System overview, RUN/PULSE switch, clock select, single-step and BRK trap behaviour |
 | fuzix-neo(7) | Port notes, user-space limits, chmem, what differs from upstream FUZIX |
@@ -208,7 +207,7 @@ done
 pandoc -f man -t markdown_strict open.2 > man2/open.2
 ```
 
-Gives one canonical source that marksman reflows to 40 or 80 columns at runtime. **Caveat:** pandoc can emit constructs marksman does not support (nested lists, footnotes, complex tables). A lint pass is mandatory.
+Gives one canonical source that marksman reflows to 40 or 80 columns at runtime. Note: `/usr/bin/mandoc` and `/usr/bin/col` are pre-installed on macOS; `pandoc` is optional (`brew install pandoc`). **Caveat:** pandoc can emit constructs marksman does not support (nested lists, footnotes, complex tables). A lint pass is mandatory.
 
 ### 6.3 Markdown lint
 
@@ -239,7 +238,7 @@ If importing from Linux man-pages, expand or strip: .SY .YS .OP .EX .EE .MR .UR 
 | 2 | Backend modes: ANSI (default), termcap, NEO-LCD raw; select via TERM or -t | One binary, both display paths |
 | 3 | Make the initial ESC[H ESC[J clear-screen optional, default off | It destroys scrollback on a terminal |
 | 4 | **Line-buffer output** - one write per line instead of per byte | Largest single speed win on a 4 MHz 65C816 |
-| 5 | Add -w N width override | TIOCGWINSZ may be unimplemented on some NEO tty paths |
+| 5 | Add -W N width override (reserving -w for path lookup) | TIOCGWINSZ is not currently implemented in fuzix/platform-neo/ |
 | 6 | Implement strike_on/off or map to plain | Currently empty stubs |
 | 7 | Follow redirect pages (fchmod.2 to chmod.2) | FUZIX man2 already contains redirects |
 | 8 | Accept a filename argument as well as stdin | Removes one process from the common case |
@@ -269,20 +268,18 @@ Rule of thumb: preformat on the host, ship plain text, buffer output, avoid subp
 ### 9.1 Repository layout
 
 ```text
-neo-man/
+fuzix/man/
   src/            markdown sources (NEO-specific and curated)
   upstream/v7/    V7 roff archive, as fetched
-  upstream/elks/  ELKS pages
+  upstream/man2/  FUZIX upstream Applications/man2/ checkout
   tools/          fetch.sh, convert.sh, lint.py, manscan (host build)
-  build/man1..8   generated markdown
-  build/cat1..8   generated 40-column plain text
-  Makefile        host-side generation and packaging
   LICENSES/       per-source licence texts
+fuzix/build/man/  generated man1..8 & cat1..8 (packed by fuzix/tools/mk_sdcard.py)
 ```
 
 ### 9.2 Install rules
 
-`Applications/man2/` has no Makefile today. Add one, and add a NEO overlay package:
+`fuzix/tools/mk_sdcard.py` packs `extra_bins` and `extra_files` directly into the FUZIX SD image. Stage generated `/usr/man/man1..8` and `/usr/man/cat1..8` trees into `mk_sdcard.py` (and verify the `fs_blocks` budget accommodates the ~420 KB corpus):
 
 ```make
 install:
@@ -307,7 +304,7 @@ Renderer text: man about 8 KB, marksman about 6-10 KB, more already present. Sta
 
 | Phase | Deliverable | Acceptance criteria | Est. |
 |---|---|---|---|
-| 0 Baseline | Confirm man, marksman, more build for 65c816; install FUZIX man2 as-is | man 2 open finds the page (renders raw markdown - proves the trap) | 0.5 d |
+| 0 Baseline | Port man.c and marksman.c to Calypsi C in fuzix/userland/; fetch upstream Applications/man2/ and stage via mk_sdcard.py | man 2 open finds the page (renders raw markdown - proves the trap) | 0.5-1 d |
 | 1 Renderer | marksman NEO backend, buffering, -w override; man.c sniff and dispatch | man 2 getpid renders correctly at 40 and 80 columns; no per-byte writes | 2-3 d |
 | 2 Native content | man2 install rule; fix access.2 NAME line; redirect handling; write neo(4), neoconfig(4), aim65(7) | man neo renders the memory map table correctly on the LCD | 1-2 d |
 | 3 V7 import | fetch, filter, strip ASSEMBLER, preformat to cat2 at 40 columns | man 2 fork and man 2 pipe work; section 2 effectively complete | 1-2 d |
@@ -355,7 +352,7 @@ $
 
 | # | Question | Resolution path |
 |---|---|---|
-| 1 | Does the NEO tty driver implement TIOCGWINSZ? | Test on both display paths; -w / MANWIDTH is the fallback |
+| 1 | Does the NEO tty driver implement TIOCGWINSZ? | Verified absent in fuzix/platform-neo/; use -W / MANWIDTH fallback (or add TIOCGWINSZ to devtty.c) |
 | 2 | What TERM value describes the LCD, and is there a termcap entry? | Add a neo entry, or use the raw NEO backend |
 | 3 | Does more behave correctly on the 40-column LCD? | Test scrolling and the prompt; patch or use an internal pager |
 | 4 | Real fork+exec cost on FUZIX/65c816 | Measure before deciding how far to go in Phase 6 |
@@ -378,3 +375,9 @@ $
 
 Keep each imported corpus in its own directory with its licence text intact. Do not merge upstream trees into a single undifferentiated blob.
 
+
+## 15. Implementation Status (Completed 2026-12-20)
+
+- **Phases 0-5 & 7 (Complete):** `man`, `marksman`, `apropos`, and `whatis` are built with Calypsi 65816 (`fuzix/patches/15-man-marksman-neo.patch`), `fuzix/man/tools/build_corpus.py` is wired into `make -C fuzix man sd`, and `/usr/man/` ships **153 pages** across Sections 1, 2, 3, 4, 5, 7, and 8 with `/usr/man/whatis` and 40-column pre-rendered `cat` pages.
+- **Phase 6 (Resolved):** `man.bin` (30 KiB) and `marksman.bin` (21 KiB) remain separate single-bank binaries to stay comfortably within the 56 KiB single-bank userland limit (`PROGTOP = $F000`); narrow 40-column displays already bypass `marksman` via host-preformatted `cat1..8` pages.
+- **Verification:** End-to-end simulator test `tests/test_fuzix_man.py` passes (verifying `man -w`, 40-col raw reflow, `#CHMOD(2)` redirects, `man 4 neosd`, `apropos`, `whatis`, and harvested upstream roff pages).

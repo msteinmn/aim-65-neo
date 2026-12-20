@@ -1,0 +1,20 @@
+TAR(1)
+## NAME
+tar - tape archiving utility
+
+## SYNOPSIS
+*tar* [*-c*|*-x*|*-t*] [*-vnk*] [*-f* archive] [*-b* blocks] [file...]
+
+## DESCRIPTION
+*tar* creates, lists, and extracts Unix tape archives on files or devices.
+
+## OPTIONS
+- *-c* / *-x* / *-t* - Create, extract, or list archive
+- *-v* - Verbose output
+- *-f archive* - Archive filename (or *-* for stdin/stdout)
+- *-b blocks* - Blocking factor
+- *-k* - Keep existing files (do not overwrite)
+- *-n* - Non-recursive / no-directory mode
+
+## SEE ALSO
+dd(1), cp(1)

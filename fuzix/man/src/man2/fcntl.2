@@ -1,0 +1,19 @@
+FCNTL(2)
+## NAME
+fcntl - manipulate open file descriptor properties
+
+## SYNOPSIS
+*#include <fcntl.h>*
+*int fcntl(int fd, int cmd, ...);*
+
+## DESCRIPTION
+*fcntl* performs control operations on *fd*, including duplicating
+descriptors (*F_DUPFD*), reading/setting descriptor flags (*F_GETFD*,
+*F_SETFD*, *O_CLOEXEC*), and status flags (*F_GETFL*, *F_SETFL*,
+*O_NDELAY*).
+
+## RETURN VALUE
+Returns a command-dependent non-negative value on success, or *-1* on error.
+
+## SEE ALSO
+open(2), dup(2), ioctl(2)

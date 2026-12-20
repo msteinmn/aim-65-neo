@@ -1,0 +1,16 @@
+TERMIOS(3)
+## NAME
+termios - get and set terminal attributes
+
+## SYNOPSIS
+*#include <termios.h>*
+*int tcgetattr(int fd, struct termios *termios_p);*
+*int tcsetattr(int fd, int optional_actions, const struct termios *termios_p);*
+
+## DESCRIPTION
+*tcgetattr* and *tcsetattr* query and modify POSIX terminal line settings
+(canonical mode *ICANON*, echo *ECHO*, signal generation *ISIG*, *VMIN*,
+*VTIME*) on */dev/tty1*-*/dev/tty5* via *ioctl*(2).
+
+## SEE ALSO
+ioctl(2), stty(1), neotty(4)

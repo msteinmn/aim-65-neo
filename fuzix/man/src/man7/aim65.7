@@ -1,0 +1,22 @@
+AIM65(7)
+## NAME
+aim65 - Rockwell AIM-65 heritage and AIM-65 NEO compatibility notes
+
+## DESCRIPTION
+The Rockwell AIM-65 (1978) introduced an integrated 20-column thermal
+printer, 20-character alphanumeric display, full keyboard, and 6522 VIA
+expansion on a 6502 single-board computer.
+
+The AIM-65 NEO preserves the interactive spirit and memory-mapped VIA I/O
+conventions of the classic AIM-65 while upgrading the processor to a 16-bit
+W65C816S with 24-bit addressing, bank-switched SRAM/Flash, XR68M752 FIFO
+UARTs, and CPLD-accelerated SD storage capable of running multi-process
+FUZIX UNIX alongside the resident NEO monitor.
+
+## CONSOLE CONVENTIONS
+Classic narrow-column workflows remain first-class on AIM-65 NEO: *man*(1)
+and *marksman*(1) support 40-column compact formatting (*MANWIDTH=40*) and
+plain raw output (*TERM=dumb*) in addition to 80-column ANSI serial consoles.
+
+## SEE ALSO
+neo(4), neotty(4), fuzix-neo(7)

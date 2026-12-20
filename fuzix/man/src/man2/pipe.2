@@ -1,0 +1,18 @@
+PIPE(2)
+## NAME
+pipe - create an interprocess communication pipe
+
+## SYNOPSIS
+*#include <unistd.h>*
+*int pipe(int fd[2]);*
+
+## DESCRIPTION
+*pipe* creates a unidirectional data channel and returns two file
+descriptors: *fd[0]* for reading and *fd[1]* for writing. Data written to
+*fd[1]* is buffered by the kernel until read from *fd[0]*.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+read(2), write(2), dup(2), fork(2), close(2)

@@ -1,0 +1,29 @@
+NEO(4)
+## NAME
+neo - AIM-65 NEO 65C816 system architecture and memory map
+
+## SYNOPSIS
+AIM-65 NEO W65C816S system board with CPLD bus controller
+
+## DESCRIPTION
+The AIM-65 NEO is a W65C816S-based single-board computer combining AIM-65
+heritage I/O with a 24-bit flat address space, banked SRAM/Flash, and CPLD
+peripheral decode.
+
+Under FUZIX 0.5, the CPU runs in 65C816 native 16-bit mode using the Calypsi
+large code and large data model across 24-bit addresses.
+
+## MEMORY MAP
+- *$000000-$009FFF* - Bank 0 low SRAM (direct page, stack, kernel data)
+- *$00A000-$00AFFF* - Memory-mapped I/O window (VIA, CPLD SD-SPI, XR68M752 UART)
+- *$00B000-$00FFFF* - Kernel / ROM / vector window in Bank 0
+- *$010000-$07FFFF* - Extended SRAM banks for FUZIX user processes
+
+## I/O DEVICES
+- *$00A0E0-$00A0E7* - CPLD SD-SPI controller, see *neosd*(4)
+- *$00A0F0-$00A0FF* - CPLD system control registers, see *neoconfig*(4)
+- *$00A800-$00A80F* - W65C22 VIA system tick and peripheral lines
+- *$00A900-$00A91F* - XR68M752 dual-channel UART, see *neotty*(4)
+
+## SEE ALSO
+neoconfig(4), neosd(4), neotty(4), neofpu(4), aim65(7), fuzix-neo(7)

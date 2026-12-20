@@ -1,0 +1,19 @@
+SBRK(2)
+## NAME
+sbrk - adjust the program data segment break
+
+## SYNOPSIS
+*#include <unistd.h>*
+*void *sbrk(intptr_t increment);*
+
+## DESCRIPTION
+*sbrk* increments the process data space in logical bank 0 (up to
+*PROGTOP = $F000*) by *increment* bytes. On AIM-65 NEO, the *libc*
+wrapper ORs the process bank (*DBR*) into the kernel's 16-bit break so
+*malloc*(3) receives full 24-bit far pointers.
+
+## RETURN VALUE
+Returns the previous program break, or *(void *)-1* on error (*ENOMEM*).
+
+## SEE ALSO
+brk(2), neo(4)

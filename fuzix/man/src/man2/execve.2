@@ -1,0 +1,22 @@
+EXECVE(2)
+## NAME
+execve - execute a program
+
+## SYNOPSIS
+*#include <unistd.h>*
+*int execve(const char *path, char *const argv[], char *const envp[]);*
+
+## DESCRIPTION
+*execve* replaces the current process image with the FUZIX *0x80A8*
+executable at *path* (single-bank up to 56 KiB or multi-bank up to 16
+logical banks on AIM-65 NEO). The kernel loads and relocates all bank
+bytes before entering *_start* at *$1010*.
+
+In Calypsi 24-bit large model, always terminate variadic *execl*/*execlp*
+calls with *(char *)NULL*, never bare *0*.
+
+## RETURN VALUE
+Does not return on success. Returns *-1* on error with *errno* set.
+
+## SEE ALSO
+fork(2), waitpid(2), _exit(2)

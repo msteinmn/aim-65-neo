@@ -1,0 +1,18 @@
+KILL(2)
+## NAME
+kill - send a signal to a process or process group
+
+## SYNOPSIS
+*#include <signal.h>*
+*int kill(pid_t pid, int sig);*
+
+## DESCRIPTION
+*kill* sends signal *sig* to process *pid* (or to the caller's process
+group if *pid* is *0*). Passing *sig* = *0* performs permission and
+existence checks without sending a signal.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+signal(2), waitpid(2), kill(1)

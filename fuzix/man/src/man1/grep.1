@@ -1,0 +1,22 @@
+GREP(1)
+## NAME
+grep - print lines matching a regular expression
+
+## SYNOPSIS
+*grep* [*-cilnsv*] [*-e*] expression [file...]
+
+## DESCRIPTION
+*grep* searches each *file* (or standard input) for lines matching
+*expression* and prints matching lines.
+
+## OPTIONS
+- *-c* - Print only a count of matching lines per file
+- *-e expression* - Specify pattern explicitly
+- *-i* - Ignore case distinctions
+- *-l* - Print only names of files with matching lines
+- *-n* - Prefix each output line with its 1-based line number
+- *-s* - Suppress error messages
+- *-v* - Invert match (select non-matching lines)
+
+## SEE ALSO
+fgrep(1), sed(1)

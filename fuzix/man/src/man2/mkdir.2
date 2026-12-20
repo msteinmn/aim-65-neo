@@ -1,0 +1,17 @@
+MKDIR(2)
+## NAME
+mkdir - create a directory
+
+## SYNOPSIS
+*#include <sys/stat.h>*
+*int mkdir(const char *path, mode_t mode);*
+
+## DESCRIPTION
+*mkdir* creates a new empty directory at *path* with permissions *mode*
+modified by the process *umask*(2).
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+rmdir(2), mknod(2), umask(2), mkdir(1)

@@ -1,0 +1,20 @@
+DU(1)
+## NAME
+du - estimate file space usage
+
+## SYNOPSIS
+*du* [*-asxk*] [*-l* levels] [startdir]
+
+## DESCRIPTION
+*du* summarizes disk usage of *startdir* (default *.*), recursively for
+subdirectories.
+
+## OPTIONS
+- *-a* - Display counts for all files, not just directories
+- *-s* - Display only a total summary
+- *-x* - Do not cross filesystem boundaries
+- *-k* - Report sizes in 1 KiB blocks
+- *-l levels* - Limit reporting depth to *levels*
+
+## SEE ALSO
+df(1), ls(1)

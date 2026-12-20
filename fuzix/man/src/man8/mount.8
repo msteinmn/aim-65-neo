@@ -1,0 +1,18 @@
+MOUNT(8)
+## NAME
+mount - mount a FUZIX filesystem
+
+## SYNOPSIS
+*mount* [*-a*] [*-t* type] [device directory]
+
+## DESCRIPTION
+With no arguments, *mount* lists currently mounted filesystems. With
+*device* and *directory*, it attaches the filesystem on *device* (such as
+*/dev/hda1* or */dev/hda2*) at *directory*.
+
+## OPTIONS
+- *-a* - Mount all filesystems listed in */etc/fstab*
+- *-t type* - Specify filesystem type
+
+## SEE ALSO
+umount(8), mkfs(8), fsck(8), df(1)

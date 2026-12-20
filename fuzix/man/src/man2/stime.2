@@ -1,0 +1,17 @@
+STIME(2)
+## NAME
+stime - set the system clock
+
+## SYNOPSIS
+*#include <time.h>*
+*int stime(const time_t *t);*
+
+## DESCRIPTION
+*stime* sets the FUZIX kernel system time to the value pointed to by *t*.
+Only the superuser (*root*) may call *stime*.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error (*EPERM*).
+
+## SEE ALSO
+time(2), setdate(8), ntpdate(1)

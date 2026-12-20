@@ -1,0 +1,21 @@
+CUT(1)
+## NAME
+cut - remove sections from each line of files
+
+## SYNOPSIS
+*cut* [*-b* list | *-c* list | *-f* list] [*-d* x] [*-isn*] [file...]
+
+## DESCRIPTION
+*cut* extracts selected byte (*-b*), character (*-c*), or delimited field
+(*-f*) ranges from each line of input.
+
+## OPTIONS
+- *-b list* / *-c list* - Select byte or character positions
+- *-f list* - Select fields
+- *-d x* - Field delimiter (default TAB)
+- *-i* - Treat consecutive delimiters as one
+- *-s* - Suppress lines without the delimiter
+- *-n* - Do not split multi-byte characters
+
+## SEE ALSO
+tr(1), sed(1)

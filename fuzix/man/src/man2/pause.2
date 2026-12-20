@@ -1,0 +1,17 @@
+PAUSE(2)
+## NAME
+pause - suspend process until a signal is received
+
+## SYNOPSIS
+*#include <unistd.h>*
+*int pause(void);*
+
+## DESCRIPTION
+*pause* sleeps until a signal is delivered that either terminates the
+process or invokes a signal-catching function.
+
+## RETURN VALUE
+Always returns *-1* with *errno* set to *EINTR* when a handler returns.
+
+## SEE ALSO
+alarm(2), signal(2), kill(2)

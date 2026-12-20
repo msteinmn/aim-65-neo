@@ -1,0 +1,20 @@
+FORK(2)
+## NAME
+fork - create a child process
+
+## SYNOPSIS
+*#include <unistd.h>*
+*pid_t fork(void);*
+
+## DESCRIPTION
+*fork* creates a new process by duplicating the calling process. On AIM-65
+NEO, the FUZIX kernel allocates fresh 64 KiB physical RAM bank(s) for the
+child, copies the parent image, and relocates embedded bank bytes and
+Bank 0 user stack/DP pointers via *neo_fork_reloc*.
+
+## RETURN VALUE
+Returns *0* in the child process, the child's PID in the parent, or *-1*
+on error with *errno* set (e.g. *ENOMEM* or *EAGAIN*).
+
+## SEE ALSO
+execve(2), waitpid(2), _exit(2), getpid(2)

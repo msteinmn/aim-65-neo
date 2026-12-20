@@ -1,0 +1,25 @@
+SORT(1)
+## NAME
+sort - sort lines of text files
+
+## SYNOPSIS
+*sort* [*-funbirdcm*] [*-t* x] [+beg_pos [-end_pos]] [*-o* outfile] [file...]
+
+## DESCRIPTION
+*sort* writes a sorted concatenation of all input files to standard output.
+
+## OPTIONS
+- *-f* - Fold lowercase letters to uppercase
+- *-u* - Output only unique lines
+- *-n* - Compare according to numeric value
+- *-b* - Ignore leading blanks
+- *-i* - Ignore non-printable characters
+- *-r* - Reverse sort order
+- *-d* - Dictionary order (blanks and alphanumerics only)
+- *-c* - Check whether input is already sorted
+- *-m* - Merge already-sorted input files
+- *-t x* - Use character *x* as field separator
+- *-o outfile* - Write result to *outfile*
+
+## SEE ALSO
+uniq(1), comm(1)

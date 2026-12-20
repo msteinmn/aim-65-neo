@@ -1,0 +1,16 @@
+RMDIR(2)
+## NAME
+rmdir - remove an empty directory
+
+## SYNOPSIS
+*#include <unistd.h>*
+*int rmdir(const char *path);*
+
+## DESCRIPTION
+*rmdir* removes the directory named by *path*, which must be empty.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+mkdir(2), unlink(2), rmdir(1)

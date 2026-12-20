@@ -1,0 +1,26 @@
+NEOSD(4)
+## NAME
+neosd - AIM-65 NEO CPLD SD-SPI block controller and /dev/hda driver
+
+## SYNOPSIS
+MMIO window *$00A0E0-$00A0E7*
+Block devices */dev/hda*, */dev/hda1*
+
+## DESCRIPTION
+*neosd* is the FUZIX block driver for the AIM-65 NEO CPLD SD-SPI host
+controller mapped at *$00A0E0-$00A0E7*. It exposes SD and SDHC cards through
+the standard FUZIX *devsd* layer as */dev/hda*, with the root FUZIX
+filesystem normally mounted from partition 1 (*/dev/hda1*, LBA 2048).
+
+## HARDWARE FEATURES
+- *4 MHz SCLK* - SPI Mode 0 shift engine clocked at divider 0 from 8 MHz OSCIN
+- *Double-buffered TX/RX* - 2-byte pipeline overlaps SPI shifting with CPU loops
+- *16-bit stream port* - *$00A0E4/$00A0E5* enables 16-bit *rep #$20* burst transfers
+- *SYS_PH2 auto-wait* - CPLD stretches bus cycles automatically if shift is busy
+
+## FILES
+- */dev/hda* - Raw SD card block device
+- */dev/hda1* - Primary FUZIX root filesystem partition
+
+## SEE ALSO
+neo(4), neoconfig(4), fuzix-neo(7)

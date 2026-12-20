@@ -1,0 +1,19 @@
+STRING(3)
+## NAME
+string - string and memory operations
+
+## SYNOPSIS
+*#include <string.h>*
+*size_t strlen(const char *s);*
+*char *strcpy(char *dst, const char *src);*
+*int strcmp(const char *s1, const char *s2);*
+*void *memcpy(void *dst, const void *src, size_t n);*
+*void *memset(void *s, int c, size_t n);*
+
+## DESCRIPTION
+Standard C string and byte-buffer functions provided by FUZIX *libc.a* in
+Calypsi 24-bit large model. Operates transparently across Bank 0 stack
+buffers and process bank globals/heap.
+
+## SEE ALSO
+malloc(3), printf(3)

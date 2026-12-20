@@ -1,0 +1,18 @@
+TIME(2)
+## NAME
+time - get system time in seconds since the Unix epoch
+
+## SYNOPSIS
+*#include <time.h>*
+*time_t time(time_t *tloc);*
+
+## DESCRIPTION
+*time* returns the current FUZIX system time in seconds since
+1970-01-01 00:00:00 UTC (synchronized from the DS3231M RTC at boot). If
+*tloc* is non-NULL, the value is also stored at **tloc*.
+
+## RETURN VALUE
+Returns the current *time_t* value, or *(time_t)-1* on error.
+
+## SEE ALSO
+stime(2), times(2), date(1), setdate(8)

@@ -1,0 +1,531 @@
+diff --git a/Applications/man2/access.2 b/Applications/man2/access.2
+index 7c4a4725..3b6dd0d8 100644
+--- a/Applications/man2/access.2
++++ b/Applications/man2/access.2
+@@ -1,6 +1,6 @@
+ ACCESS(2)
+ ## NAME
+-open - open an existing file or create a new one
++access - check user permissions for a file
+ ## SYNOPSIS
+ *#include <unistd.h>*
+ 
+diff --git a/Applications/util/man.c b/Applications/util/man.c
+index 3827a48f..17e82290 100644
+--- a/Applications/util/man.c
++++ b/Applications/util/man.c
+@@ -73,6 +73,9 @@ char man_file[256] = "";
+ int flg_w = 0;
+ int verbose = 1;
+ int local = 0;
++int neo_force_fmt = -1;
++int neo_opt_width = 0;
++char neo_opened_file[256] = "";
+ 
+ 
+ /* Prototypes */
+@@ -98,7 +101,9 @@ int find_page(char *name, char *sect)
+ 	static char defpath[] = "/usr/local/man:/usr/man";
+ 	static char defsect[] = "1:2:3:4:5:6:7:8:9";
+ 	static char defsuff[] = ":.gz:.Z";
+-	static char manorcat[] = "man:cat";
++	char manorcat[8];
++	int eff_w = neo_opt_width > 0 ? neo_opt_width : (getenv("MANWIDTH") ? atoi(getenv("MANWIDTH")) : 80);
++	strcpy(manorcat, (eff_w > 0 && eff_w < 80) ? "cat:man" : "man:cat");
+ 
+ 	static char fbuf[256];
+ 	char *manpath;
+@@ -211,6 +216,8 @@ int open_page(char *name)
+ 
+ 	if (access(name, 0) < 0)
+ 		return -1;
++	strncpy(neo_opened_file, name, sizeof(neo_opened_file) - 1);
++	neo_opened_file[sizeof(neo_opened_file) - 1] = '\0';
+ 
+ 	p = strrchr(name, '.');
+ 	if (p) {
+@@ -1056,17 +1063,142 @@ void print_footer(void)
+ /****************************************************************************
+  * Main routine, hunt down the manpage.
+  */
++enum {
++	NEO_FMT_CAT  = 0,
++	NEO_FMT_MD   = 1,
++	NEO_FMT_ROFF = 2,
++	NEO_FMT_MDOC = 3
++};
++
++static int neo_parse_fmt_name(const char *s)
++{
++	if (!s || !*s)
++		return -1;
++	if (strcmp(s, "md") == 0 || strcmp(s, "markdown") == 0)
++		return NEO_FMT_MD;
++	if (strcmp(s, "roff") == 0 || strcmp(s, "man") == 0)
++		return NEO_FMT_ROFF;
++	if (strcmp(s, "cat") == 0 || strcmp(s, "plain") == 0)
++		return NEO_FMT_CAT;
++	return -1;
++}
++
++static int neo_sniff_format(FILE *fp)
++{
++	char buf[512];
++	size_t n, i;
++	int bol = 1;
++	int fmt = NEO_FMT_CAT;
++
++	if (ifd_class != 1)
++		return NEO_FMT_ROFF;
++
++	n = fread(buf, 1, sizeof(buf) - 1, fp);
++	buf[n] = '\0';
++	fseek(fp, 0L, SEEK_SET);
++
++	for (i = 0; i < n; i++) {
++		if (bol) {
++			if (buf[i] == '.' && ((buf[i + 1] >= 'A' && buf[i + 1] <= 'Z') ||
++			                      (buf[i + 1] >= 'a' && buf[i + 1] <= 'z'))) {
++				if ((strncmp(buf + i, ".Dd ", 4) == 0) || (strncmp(buf + i, ".Dt ", 4) == 0))
++					return NEO_FMT_MDOC;
++				return NEO_FMT_ROFF;
++			}
++			if (buf[i] == '#') {
++				fmt = NEO_FMT_MD;
++				break;
++			}
++		}
++		bol = (buf[i] == '\n');
++	}
++	return fmt;
++}
++
++static void neo_stream_copy(FILE *in, FILE *out)
++{
++	char buf[512];
++	size_t n;
++	while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
++		fwrite(buf, 1, n, out);
++}
++
++
++static int neo_strcasestr_match(const char *hay, const char *needle)
++{
++	size_t nlen = strlen(needle);
++	const char *p;
++	if (nlen == 0)
++		return 1;
++	for (p = hay; *p; p++) {
++		size_t i = 0;
++		while (i < nlen && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i]))
++			i++;
++		if (i == nlen)
++			return 1;
++	}
++	return 0;
++}
++
++static int neo_search_whatis(int argc, char **argv, int start_idx, int exact_name)
++{
++	FILE *wf = fopen("/usr/man/whatis", "r");
++	char line[256];
++	int i, found = 0;
++	if (!wf) {
++		fprintf(stderr, "man: /usr/man/whatis not found\n");
++		return 1;
++	}
++	while (fgets(line, sizeof(line), wf) != NULL) {
++		char *nl = strchr(line, '\n');
++		if (nl) *nl = '\0';
++		for (i = start_idx; i < argc; i++) {
++			if (argv[i][0] == '-') continue;
++			if (exact_name) {
++				size_t klen = strlen(argv[i]);
++				if (strncmp(line, argv[i], klen) == 0 && (line[klen] == ' ' || line[klen] == '(')) {
++					printf("%s\n", line);
++					found = 1;
++					break;
++				}
++			} else if (neo_strcasestr_match(line, argv[i])) {
++				printf("%s\n", line);
++				found = 1;
++				break;
++			}
++		}
++	}
++	fclose(wf);
++	if (!found) {
++		fprintf(stderr, "nothing appropriate\n");
++		return 1;
++	}
++	return 0;
++}
++
+ int main(int argc, char **argv)
+ {
+ 	int do_pclose_ofd = 0;
++	int flg_k = 0, flg_f = 0;
+ 	int ar;
++	int fmt;
++	int eff_width;
++	const char *env_fmt;
+ 	char *mansect = 0;
+ 	char *manname = 0;
+ 	ofd = stdout;
+ 	ifd = stdin;
+ 
++	env_fmt = getenv("MANFMT");
++	if (env_fmt)
++		neo_force_fmt = neo_parse_fmt_name(env_fmt);
++	if (getenv("MANWIDTH"))
++		neo_opt_width = atoi(getenv("MANWIDTH"));
++
+ 	for (ar = 1; ar < argc; ar++)
+-		if (argv[ar][0] == '-') {
++		if (strcmp(argv[ar], "-W") == 0 && ar + 1 < argc) {
++			neo_opt_width = atoi(argv[++ar]);
++		} else if (argv[ar][0] == '-') {
+ 			char *p;
+ 			for (p = argv[ar] + 1; *p; p++)
+ 				switch (*p) {
+@@ -1082,6 +1214,21 @@ int main(int argc, char **argv)
+ 				case 'l':
+ 					local = 1;
+ 					break;
++				case 'k':
++					flg_k = 1;
++					break;
++				case 'f':
++					flg_f = 1;
++					break;
++				case 'm':
++					neo_force_fmt = NEO_FMT_MD;
++					break;
++				case 'r':
++					neo_force_fmt = NEO_FMT_ROFF;
++					break;
++				case 'c':
++					neo_force_fmt = NEO_FMT_CAT;
++					break;
+ 				}
+ 		} else if (isdigit(argv[ar][0]))
+ 			mansect = argv[ar];
+@@ -1096,6 +1243,9 @@ int main(int argc, char **argv)
+ 			break;
+ 		}
+ 
++	if (flg_k || flg_f)
++		exit(neo_search_whatis(argc, argv, 1, flg_f));
++
+ 	if (manname == 0) {
+ 		fprintf(stderr, "Which manpage ?\n");
+ 		exit(1);
+@@ -1140,7 +1290,40 @@ int main(int argc, char **argv)
+ 		}
+ 	}
+ 
+-	do_file();
++	eff_width = neo_opt_width > 0 ? neo_opt_width : 0;
++	if (eff_width > 0 && eff_width < 80)
++		right_margin = eff_width > 2 ? eff_width - 2 : eff_width;
++
++	fmt = (neo_force_fmt >= 0) ? neo_force_fmt : neo_sniff_format(ifd);
++	if (fmt == NEO_FMT_MDOC) {
++		if (do_pclose_ofd)
++			pclose(ofd);
++		close_page();
++		fprintf(stderr, "man: BSD mdoc format is not supported (%s)\n", neo_opened_file);
++		exit(1);
++	} else if (fmt == NEO_FMT_MD && neo_opened_file[0] != '\0' && ifd_class == 1) {
++		char cmd[320];
++		FILE *mfd;
++		close_page();
++		if (eff_width > 0)
++			sprintf(cmd, "marksman -W %d %s", eff_width, neo_opened_file);
++		else
++			sprintf(cmd, "marksman %s", neo_opened_file);
++		mfd = popen(cmd, "r");
++		if (!mfd) {
++			if (do_pclose_ofd)
++				pclose(ofd);
++			fprintf(stderr, "man: cannot execute marksman\n");
++			exit(1);
++		}
++		neo_stream_copy(mfd, ofd);
++		pclose(mfd);
++	} else if (fmt == NEO_FMT_CAT) {
++		neo_stream_copy(ifd, ofd);
++	} else {
++		catmode = 0;
++		do_file();
++	}
+ 
+ 	/* Close files */
+ 	if (do_pclose_ofd)
+diff --git a/Applications/util/marksman.c b/Applications/util/marksman.c
+index 3fc30701..c9647404 100644
+--- a/Applications/util/marksman.c
++++ b/Applications/util/marksman.c
+@@ -100,51 +100,80 @@ static void wordflush(void);
+  */
+ 
+ /* Move to a given column - if possible */
++enum {
++    NEO_OUT_ANSI = 0,
++    NEO_OUT_RAW  = 1
++};
++
++static uint8_t neo_out_mode = NEO_OUT_ANSI;
++static uint8_t neo_clear_screen = 0;
++static char neo_line_buf[512];
++static size_t neo_line_len = 0;
++
++static void neo_flush(void)
++{
++    if (neo_line_len) {
++        write(1, neo_line_buf, neo_line_len);
++        neo_line_len = 0;
++    }
++}
++
++static void neo_write(const char *p, size_t len)
++{
++    while (len > 0) {
++        size_t space = sizeof(neo_line_buf) - neo_line_len;
++        size_t chunk = len < space ? len : space;
++        memcpy(neo_line_buf + neo_line_len, p, chunk);
++        neo_line_len += chunk;
++        p += chunk;
++        len -= chunk;
++        if (neo_line_len == sizeof(neo_line_buf) || (chunk > 0 && p[-1] == '\n'))
++            neo_flush();
++    }
++}
++
+ static void move_column(uint8_t x)
+ {
+-    while(xpos < x) {
+-        write(1, " ", 1);
++    while (xpos < x) {
++        neo_write(" ", 1);
+         xpos++;
+     }
+-}        
++}
+ 
+-/* Output data to the tty */
+ static void output_bytes(char *p, int len)
+ {
+     if (xpos == 0)
+         move_column(indent);
+     else if (xpos)
+-        write(1, " ", 1);
+-    write(1, p, len);
++        neo_write(" ", 1);
++    neo_write(p, (size_t)len);
+     xpos += len + 1;
+ }
+ 
+-/* Copy data to the tty without change */
+ static void copy_literal(char *p)
+ {
++    size_t len = strlen(p);
+     if (xpos == 0)
+         move_column(indent);
+-    write(1, p, strlen(p));
+-    xpos += strlen(p);
++    neo_write(p, len);
++    xpos += len;
+ }
+ 
+-/* Write one byte to the tty */
+ static void output_byte(char c)
+ {
+     if (xpos == 0)
+         move_column(indent);
+-    write(1, &c, 1);
++    neo_write(&c, 1);
+     xpos++;
+ }
+ 
+-/* Always newline */
+ static void force_newline(void)
+ {
+     xpos = 0;
+-    write(1, "\n", 1);
++    neo_write("\n", 1);
++    neo_flush();
+ }
+ 
+-/* Newline unless we just did one */
+ static void newline(void)
+ {
+     wordflush();
+@@ -153,16 +182,16 @@ static void newline(void)
+     suppressnl = 0;
+ }
+ 
+-/* FIXME: Replace these with termcap handlers */
+ static void bold_on(void)
+ {
+-    write(1, "\033[1m", 4);
++    if (neo_out_mode == NEO_OUT_ANSI)
++        neo_write("\033[1m", 4);
+ }
+ 
+ static void bold_off(void)
+ {
+-    if (!bold_forced)
+-        write(1, "\033[0m", 4);
++    if (!bold_forced && neo_out_mode == NEO_OUT_ANSI)
++        neo_write("\033[0m", 4);
+ }
+ 
+ /* Bold is special - it can also be forced on. Handle this */
+@@ -185,12 +214,14 @@ static void strike_off(void)
+ 
+ static void under_on(void)
+ {
+-    write(1, "\033[4m", 4);
++    if (neo_out_mode == NEO_OUT_ANSI)
++        neo_write("\033[4m", 4);
+ }
+ 
+ static void under_off(void)
+ {
+-    write(1, "\033[0m", 4);
++    if (neo_out_mode == NEO_OUT_ANSI)
++        neo_write("\033[0m", 4);
+ }
+ 
+ static int width(char *p)
+@@ -809,27 +840,118 @@ static void parse_line(char *p)
+ /*
+  *	Test main for formatting up a page from stdin
+  */
++/* Resolve #TARGET(SECT) redirect line (e.g. #CHMOD(2) -> same_dir/../man2/chmod.2 or same_dir/chmod.2) */
++static int neo_follow_redirect(char *first_line, const char *cur_path, size_t buf_sz)
++{
++    char target_name[64];
++    char target_sect[16];
++    char next_path[256];
++    char *lp, *rp, *endp;
++    const char *slash;
++    size_t nlen, slen, i;
++
++    if (first_line[0] != '#' || first_line[1] == '#' || first_line[1] == ' ')
++        return 0;
++    lp = strchr(first_line + 1, '(');
++    rp = lp ? strchr(lp + 1, ')') : NULL;
++    if (!lp || !rp || lp == first_line + 1 || rp == lp + 1)
++        return 0;
++    endp = rp + 1;
++    while (*endp == ' ' || *endp == '\t' || *endp == '\r' || *endp == '\n')
++        endp++;
++    if (*endp != '\0')
++        return 0;
++
++    nlen = (size_t)(lp - (first_line + 1));
++    slen = (size_t)(rp - (lp + 1));
++    if (nlen >= sizeof(target_name) || slen >= sizeof(target_sect))
++        return 0;
++    for (i = 0; i < nlen; i++)
++        target_name[i] = (char)tolower((unsigned char)first_line[1 + i]);
++    target_name[nlen] = '\0';
++    for (i = 0; i < slen; i++)
++        target_sect[i] = (char)tolower((unsigned char)lp[1 + i]);
++    target_sect[slen] = '\0';
++
++    if (cur_path && (slash = strrchr(cur_path, '/')) != NULL) {
++        size_t dlen = (size_t)(slash - cur_path);
++        if (dlen + 1 + nlen + 1 + slen + 1 < sizeof(next_path)) {
++            memcpy(next_path, cur_path, dlen + 1);
++            sprintf(next_path + dlen + 1, "%s.%s", target_name, target_sect);
++            if (freopen(next_path, "r", stdin) != NULL &&
++                fgets(first_line, (int)buf_sz, stdin) != NULL)
++                return 1;
++        }
++    }
++    sprintf(next_path, "/usr/man/man%s/%s.%s", target_sect, target_name, target_sect);
++    if (freopen(next_path, "r", stdin) != NULL &&
++        fgets(first_line, (int)buf_sz, stdin) != NULL)
++        return 1;
++    return 0;
++}
++
+ int main(int argc, char *argv[])
+ {
+     char buf[512];
+     struct winsize ws;
+     char *p;
++    const char *env;
++    const char *in_path = NULL;
++    int opt_width = 0;
++    int argi = 1;
++    int hops = 0;
+     size_t l;
+-    
+-    if (ioctl(1, TIOCGWINSZ, &ws) == 0)
++
++    env = getenv("TERM");
++    if (env && strcmp(env, "dumb") == 0)
++        neo_out_mode = NEO_OUT_RAW;
++
++    while (argi < argc && argv[argi][0] == '-' && argv[argi][1] != '\0') {
++        if (strcmp(argv[argi], "-W") == 0 && argi + 1 < argc) {
++            opt_width = atoi(argv[++argi]);
++        } else if (strcmp(argv[argi], "-t") == 0 && argi + 1 < argc) {
++            if (strcmp(argv[++argi], "raw") == 0)
++                neo_out_mode = NEO_OUT_RAW;
++            else
++                neo_out_mode = NEO_OUT_ANSI;
++        } else if (strcmp(argv[argi], "-C") == 0) {
++            neo_clear_screen = 1;
++        } else {
++            break;
++        }
++        argi++;
++    }
++
++    if (argi < argc) {
++        in_path = argv[argi];
++        if (freopen(in_path, "r", stdin) == NULL) {
++            perror(in_path);
++            return 1;
++        }
++    }
++
++    if (opt_width > 0) {
++        xright = opt_width;
++    } else if ((env = getenv("MANWIDTH")) != NULL && atoi(env) > 0) {
++        xright = atoi(env);
++    } else if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
+         xright = ws.ws_col;
+-    else
++    } else {
+         xright = 80;
++    }
+ 
+     if (xright < 40)
+         mode = COMPACT;
+     else if (xright < 80)
+         mode = NARROW;
+ 
+-    write(1, "\033[H\033[J", 6); 
++    if (neo_clear_screen && neo_out_mode == NEO_OUT_ANSI)
++        neo_write("\033[H\033[J", 6);
+ 
+     if (fgets(buf, sizeof(buf), stdin) == NULL)
+         exit(0);
++    while (hops++ < 4 && neo_follow_redirect(buf, in_path, sizeof(buf)))
++        ;
+     p = strchr(buf, '\n');
+     if (p)
+             *p = 0;
+@@ -854,5 +976,6 @@ int main(int argc, char *argv[])
+         parse_line(buf);
+     }
+     parse_line("");
++    neo_flush();
+     return 0;
+ }

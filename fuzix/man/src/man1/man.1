@@ -1,0 +1,32 @@
+MAN(1)
+## NAME
+man - format and display on-line manual pages
+
+## SYNOPSIS
+*man* [*-w*] [*-m*|*-r*|*-c*] [*-W* cols] [section] name
+*man* *-k* keyword...
+*man* *-f* name...
+
+## DESCRIPTION
+*man* searches */usr/man* (or *MANPATH*) for manual pages in sections 1-8,
+automatically detecting Markdown, roff, and preformatted cat pages.
+
+Markdown pages are rendered through *marksman*(1). When *MANWIDTH* or *-W*
+is less than 80, *man* prefers preformatted 40-column pages under
+*/usr/man/cat1*..*cat8*.
+
+## OPTIONS
+- *-w* - Print the path of the matching manual page without displaying it
+- *-k* - Search */usr/man/whatis* for keywords (same as *apropos*(1))
+- *-f* - Display one-line summary from */usr/man/whatis* (same as *whatis*(1))
+- *-W cols* - Set output column width (e.g. *-W 40* for narrow displays)
+- *-m*, *-r*, *-c* - Force Markdown, roff, or plain cat rendering
+
+## ENVIRONMENT
+- *MANPATH* - Colon-separated search path (default */usr/local/man:/usr/man*)
+- *MANWIDTH* - Target display width in columns
+- *TERM* - Set *TERM=dumb* to disable ANSI bold/underline escapes
+- *PAGER* - Pager command when stdout is a TTY (default *more*)
+
+## SEE ALSO
+marksman(1), apropos(1), whatis(1), fuzix-neo(7)

@@ -1,0 +1,19 @@
+SIGNAL(2)
+## NAME
+signal - install a signal handler
+
+## SYNOPSIS
+*#include <signal.h>*
+*sighandler_t signal(int signum, sighandler_t handler);*
+
+## DESCRIPTION
+*signal* sets the disposition of signal *signum* to *SIG_IGN*, *SIG_DFL*,
+or a user handler function. On AIM-65 NEO, the *libc* wrapper stores full
+24-bit handler addresses and dispatches through a base-bank trampoline so
+handlers in multi-bank executables work cleanly.
+
+## RETURN VALUE
+Returns the previous signal handler, or *SIG_ERR* on error.
+
+## SEE ALSO
+kill(2), pause(2), alarm(2)

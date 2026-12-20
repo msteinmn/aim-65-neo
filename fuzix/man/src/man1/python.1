@@ -1,0 +1,15 @@
+PYTHON(1)
+## NAME
+python - MicroPython v1.29.0 multi-bank interpreter on FUZIX
+
+## SYNOPSIS
+*python* [*-c* code | script.py] [args...]
+
+## DESCRIPTION
+*/bin/python* is a 10-bank FUZIX port of MicroPython v1.29.0 with a
+256 KiB GC heap, POSIX file I/O (*open*, *os*, *time*), BSD *socket*
+support over NEO-MUX Channel 5, Bank *$25* IEEE-754 *math*, and the
+*neo* and *machine* hardware modules.
+
+## SEE ALSO
+fpu(1), neofpu(4), fuzix-neo(7)

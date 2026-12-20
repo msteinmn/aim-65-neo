@@ -1,0 +1,19 @@
+SED(1)
+## NAME
+sed - stream editor for filtering and transforming text
+
+## SYNOPSIS
+*sed* [*-n*] [*-e* script] [*-f* scriptfile] [file...]
+
+## DESCRIPTION
+*sed* reads input lines sequentially, applies editing commands such as
+*s/old/new/g*, *d* (delete), and *p* (print), and writes the result to
+standard output.
+
+## OPTIONS
+- *-n* - Suppress automatic printing of pattern space
+- *-e script* - Add editing commands from *script*
+- *-f scriptfile* - Read editing commands from *scriptfile*
+
+## SEE ALSO
+grep(1), tr(1), ed(1)

@@ -1,0 +1,13 @@
+HTTPGET(1)
+## NAME
+httpget - fetch HTTP or HTTPS resources over NEO-MUX Channel 5
+
+## SYNOPSIS
+*httpget* [*-o* outfile] url
+
+## DESCRIPTION
+*httpget* retrieves HTTP and TLS-terminated HTTPS URLs through
+*/dev/sock0*-*/dev/sock3* when connected via *tools/neo_term.py*.
+
+## SEE ALSO
+nc(1), ntpdate(1), fuzix-neo(7)

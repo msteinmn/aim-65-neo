@@ -1,0 +1,16 @@
+CHMOD(1)
+## NAME
+chmod - change file mode bits
+
+## SYNOPSIS
+*chmod* [*-R*] mode file...
+
+## DESCRIPTION
+*chmod* changes the access permissions of each named *file*. *mode* may be
+an octal number (such as *755* or *644*) or a symbolic mode (*[ugoa][+-=][rwx]*).
+
+## OPTIONS
+- *-R* - Recursively change modes of directories and their contents
+
+## SEE ALSO
+ls(1), chmod(2), umask(2)

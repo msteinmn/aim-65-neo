@@ -1,0 +1,19 @@
+FIND(1)
+## NAME
+find - search for files in a directory hierarchy
+
+## SYNOPSIS
+*find* path... [expression]
+
+## DESCRIPTION
+*find* walks each directory tree rooted at *path* and evaluates
+*expression* on every entry.
+
+## COMMON PRIMARIES
+- *-name pattern* - Match basename against shell wildcard *pattern*
+- *-type c* - Match file type (*f* regular, *d* directory, *c* char, *b* block)
+- *-print* - Print full pathname (default action)
+- *-exec cmd {} ;* - Execute *cmd* on each matching path
+
+## SEE ALSO
+ls(1), xargs(1), grep(1)

@@ -1,0 +1,23 @@
+NEOFPU(4)
+## NAME
+neofpu - AIM-65 NEO floating-point math interface and headers
+
+## SYNOPSIS
+*#include <math.h>*
+*#include <neo_math.h>*
+
+## DESCRIPTION
+AIM-65 NEO provides accelerated floating-point routines and system math
+entry points accessible to Calypsi C programs under FUZIX via */usr/include/math.h*,
+*/usr/include/neo_math.h*, and */usr/include/math_syms.inc*.
+
+The userland *fpu* utility exercises and benchmarks transcendental and
+arithmetic operations from the FUZIX shell.
+
+## FILES
+- */usr/include/math.h* - Standard C math declarations
+- */usr/include/neo_math.h* - AIM-65 NEO math entry definitions
+- */bin/fpu* - Floating-point diagnostic and benchmark command
+
+## SEE ALSO
+neo(4), fuzix-neo(7)

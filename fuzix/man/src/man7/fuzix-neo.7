@@ -1,0 +1,21 @@
+FUZIX-NEO(7)
+## NAME
+fuzix-neo - FUZIX 0.5 UNIX environment on the AIM-65 NEO
+
+## DESCRIPTION
+FUZIX 0.5 on the AIM-65 NEO is a preemptive, multitasking UNIX-like kernel
+and V7/POSIX userland targeting the W65C816S in native mode.
+
+## KEY CHARACTERISTICS
+- *Toolchain* - Built with Calypsi 65816 (*cc65816*, *as65816*, *ln65816*) using 24-bit large code and data models
+- *Process model* - *fork*(2), *execve*(2), *wait*(2), pipes, signals, and preemptive VIA timer ticks across extended SRAM banks
+- *Root filesystem* - FUZIX 512-byte block filesystem on */dev/hda1* (SD partition at LBA 2048)
+- *Shells and tools* - V7 *sh*, interactive *fsh* with history/tab-completion, *ed*, *fleamacs*, *man*, *marksman*, *more*, and MicroPython
+
+## MANUAL PAGES
+Manual pages live under */usr/man/man1* through */usr/man/man8* (and optional
+preformatted 40-column pages under */usr/man/cat1*..*cat8*). *man*(1)
+automatically detects markdown, roff, and plain preformatted pages.
+
+## SEE ALSO
+neo(4), neosd(4), neotty(4), neofpu(4), aim65(7)

@@ -1,0 +1,16 @@
+MKFS(8)
+## NAME
+mkfs - build a FUZIX filesystem
+
+## SYNOPSIS
+*mkfs* [*-f*] device isize fsize
+
+## DESCRIPTION
+*mkfs* formats *device* with a new FUZIX 512-byte-block filesystem having
+*isize* inode blocks and *fsize* total blocks (up to 65,535 blocks / 32 MiB).
+
+## OPTIONS
+- *-f* - Force filesystem creation without confirmation
+
+## SEE ALSO
+fsck(8), mount(8), neosd(4)

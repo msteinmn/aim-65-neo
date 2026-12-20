@@ -1,0 +1,22 @@
+NEOCONFIG(4)
+## NAME
+neoconfig - AIM-65 NEO CPLD configuration and bus decode registers
+
+## SYNOPSIS
+MMIO base *$00A0F0-$00A0FF*
+
+## DESCRIPTION
+The AIM-65 NEO programmable logic controller (Altera MAX II EPM570) manages
+chip-select decoding, memory map overlays, wait-state insertion on *SYS_PH2*,
+and integrated peripheral windows such as the SD-SPI engine.
+
+User processes under FUZIX do not access *$00A0F0* directly; all bus bank
+switching, Flash/RAM overlay management, and peripheral setup are controlled
+by the FUZIX kernel in *platform-neo*.
+
+## NOTES
+The CPLD build with the Phase 2 double-buffered SD-SPI engine utilizes
+387 of 570 logic elements (68%).
+
+## SEE ALSO
+neo(4), neosd(4), fuzix-neo(7)

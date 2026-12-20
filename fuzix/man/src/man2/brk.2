@@ -1,0 +1,18 @@
+BRK(2)
+## NAME
+brk - set the program data segment break address
+
+## SYNOPSIS
+*#include <unistd.h>*
+*int brk(void *addr);*
+
+## DESCRIPTION
+*brk* sets the end of the process data segment in logical bank 0 to *addr*
+(clamped below *PROGTOP = $F000*). Most programs use *sbrk*(2) or
+*malloc*(3) instead.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+sbrk(2)

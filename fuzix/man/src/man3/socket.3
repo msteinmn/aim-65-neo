@@ -1,0 +1,23 @@
+SOCKET(3)
+## NAME
+socket - BSD-style TCP, UDP, DNS, and TLS client/server API
+
+## SYNOPSIS
+*#include <sys/socket.h>*
+*#include <netinet/in.h>*
+*#include <netdb.h>*
+*int socket(int domain, int type, int protocol);*
+*int connect(int fd, const struct sockaddr *addr, socklen_t len);*
+*int neo_tls_connect(int fd, const char *host);*
+
+## DESCRIPTION
+Provided by *libsocket.a*, the AIM-65 NEO socket API multiplexes up to 4
+concurrent sockets (*/dev/sock0*-*/dev/sock3*) over NEO-MUX Channel 5 to
+the host *NetProxy* in *tools/neo_term.py*.
+
+Supports *AF_INET* with *SOCK_STREAM* (TCP) and *SOCK_DGRAM* (UDP),
+*gethostbyname*, *bind*, *listen*, *accept*, *send*, *recv*, *sendto*,
+*recvfrom*, and host-terminated TLS via *neo_tls_connect*.
+
+## SEE ALSO
+httpget(1), nc(1), ntpdate(1), python(1)

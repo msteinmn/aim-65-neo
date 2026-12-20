@@ -1,0 +1,28 @@
+NEOTTY(4)
+## NAME
+neotty - AIM-65 NEO XR68M752 console and serial terminal devices
+
+## SYNOPSIS
+MMIO base *$00A900*
+Character devices */dev/tty1*, */dev/tty2*
+
+## DESCRIPTION
+The *neotty* driver services the XR68M752 dual-channel UART with 64-byte
+TX/RX FIFOs at *$00A900* as well as local console terminal paths on the
+AIM-65 NEO.
+
+*/dev/tty1* is the primary system console used at boot and login.
+
+## DISPLAY WIDTH AND FORMATTING
+Because the kernel tty layer does not currently implement *TIOCGWINSZ*,
+programs that reflow text default to 80 columns over RS-232 serial ANSI
+terminals. For 40-column local displays or non-ANSI terminals, set
+*MANWIDTH=40* and *TERM=dumb* in the environment or pass *-W 40* to *man*(1).
+
+## FILES
+- */dev/tty1* - Primary console
+- */dev/tty2* - Secondary serial channel
+- */etc/termcap* - Terminal capability database
+
+## SEE ALSO
+neo(4), fuzix-neo(7)

@@ -1,0 +1,19 @@
+FSCK(8)
+## NAME
+fsck - filesystem consistency check and interactive repair
+
+## SYNOPSIS
+*fsck* [*-a*] device
+
+## DESCRIPTION
+*fsck* checks and repairs a FUZIX filesystem superblock, inode table,
+directory structure, and free-block list on *device*.
+
+## OPTIONS
+- *-a* - Automatically repair safe inconsistencies without prompting
+
+## EXAMPLE
+*echo n | fsck -a /dev/hda1*
+
+## SEE ALSO
+fsck-fuzix(8), mkfs(8), mount(8)

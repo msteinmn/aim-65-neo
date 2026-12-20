@@ -1,0 +1,18 @@
+MOUNT(2)
+## NAME
+mount - mount a filesystem
+
+## SYNOPSIS
+*#include <sys/mount.h>*
+*int mount(const char *dev, const char *path, int flags);*
+
+## DESCRIPTION
+*mount* attaches the FUZIX filesystem on block device *dev* onto the
+existing directory *path*. Passing *MS_RDONLY* in *flags* mounts the
+volume read-only. Root privileges are required.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+umount(2), mount(8), umount(8)

@@ -1,0 +1,21 @@
+ED(1)
+## NAME
+ed - line-oriented text editor
+
+## SYNOPSIS
+*ed* [*-s*] [file]
+
+## DESCRIPTION
+*ed* is the classic Unix line editor. Commands operate on a line or range
+of lines (defaulting to the current line *.*).
+
+## COMMON COMMANDS
+- *a* / *i* - Append after or insert before current line (end with *.* alone)
+- *1,$p* - Print all lines in the buffer
+- *d* - Delete addressed lines
+- *s/old/new/g* - Substitute *old* with *new* on addressed lines
+- *w* [file] - Write buffer to *file*
+- *q* / *Q* - Quit (*Q* discards unsaved changes)
+
+## SEE ALSO
+vile(1), fleamacs(1), sed(1)

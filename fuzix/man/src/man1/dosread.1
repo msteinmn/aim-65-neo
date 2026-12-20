@@ -1,0 +1,16 @@
+DOSREAD(1)
+## NAME
+dosread - read files from a FAT16 SD-DOS partition
+
+## SYNOPSIS
+*dosread* device path
+
+## DESCRIPTION
+*dosread* copies a file from a FAT16 volume (such as */dev/hda1* on a
+dual-boot AIM-65 NEO SD card) to standard output.
+
+## EXAMPLE
+*dosread /dev/hda1 HELLO.BIN > /tmp/hello && chmod 755 /tmp/hello*
+
+## SEE ALSO
+neosd(4), fuzix-neo(7)

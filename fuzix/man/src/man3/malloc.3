@@ -1,0 +1,24 @@
+MALLOC(3)
+## NAME
+malloc - allocate and free dynamic memory
+
+## SYNOPSIS
+*#include <stdlib.h>*
+*void *malloc(size_t size);*
+*void *calloc(size_t nmemb, size_t size);*
+*void *realloc(void *ptr, size_t size);*
+*void free(void *ptr);*
+
+## DESCRIPTION
+*malloc* allocates *size* bytes from the process heap in logical bank 0
+(backed by *sbrk*(2), up to *PROGTOP = $F000*). In Calypsi 24-bit large
+model, returned pointers carry the process bank byte (*DBR*).
+
+Because the Bank 0 hardware stack is 2,304 bytes, place buffers larger
+than ~256 bytes in *static* storage or allocate them with *malloc*.
+
+## RETURN VALUE
+Returns a pointer to the allocated memory, or *NULL* on failure.
+
+## SEE ALSO
+sbrk(2), brk(2), free(1)

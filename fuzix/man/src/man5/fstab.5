@@ -1,0 +1,12 @@
+FSTAB(5)
+## NAME
+fstab - static filesystem mount table
+
+## DESCRIPTION
+*/etc/fstab* lists filesystems mounted automatically by *mount -a*.
+Each line specifies *device*, *mountpoint*, *fstype*, and *options*.
+On AIM-65 NEO, the root filesystem is */dev/hda1* (single-OS SD image) or
+*/dev/hda2* (dual-boot FAT16 + FUZIX SD image).
+
+## SEE ALSO
+mount(8), umount(8), fsck(8), neosd(4)

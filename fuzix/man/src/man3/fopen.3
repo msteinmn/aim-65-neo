@@ -1,0 +1,19 @@
+FOPEN(3)
+## NAME
+fopen - stream open, read, write, and close functions
+
+## SYNOPSIS
+*#include <stdio.h>*
+*FILE *fopen(const char *path, const char *mode);*
+*size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream);*
+*size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream);*
+*int fclose(FILE *stream);*
+
+## DESCRIPTION
+*fopen* opens *path* and associates a buffered *FILE* stream with it.
+Supported modes include *"r"*, *"w"*, *"a"*, *"r+"*, *"w+"*, and *"a+"*.
+On AIM-65 NEO, *crt0_libc.s* initializes *stdout* as line-buffered on a
+TTY and block-buffered on pipes/files.
+
+## SEE ALSO
+open(2), read(2), write(2), close(2), printf(3)

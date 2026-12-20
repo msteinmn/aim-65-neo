@@ -1,0 +1,19 @@
+IOCTL(2)
+## NAME
+ioctl - control device parameters
+
+## SYNOPSIS
+*#include <sys/ioctl.h>*
+*int ioctl(int fd, int request, ...);*
+
+## DESCRIPTION
+*ioctl* manipulates device-specific parameters on the open file descriptor
+*fd*, such as POSIX *termios* terminal settings on */dev/tty1*-*/dev/tty5*
+or RTC queries on */dev/rtc*.
+
+## RETURN VALUE
+Returns *0* (or a request-specific non-negative value) on success, or *-1*
+on error with *errno* set.
+
+## SEE ALSO
+fcntl(2), open(2), stty(1), neotty(4)

@@ -143,8 +143,10 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
 
     objs = [str(crt0_o)]
     for src in c_sources:
+        src = Path(src)
         obj = APP_BUILD / f"{name}_{src.stem}.o"
-        subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
+        cflags = [f for f in CC_FLAGS if f != "-O1"] + [f for f in (extra_cflags or []) if f != "-O0"] if (extra_cflags and "-O0" in extra_cflags) else CC_FLAGS + (extra_cflags or [])
+        subprocess.run(cflags + ["-o", str(obj), str(src)], check=True)
         objs.append(str(obj))
 
     libtc_a = LIBC_DIR / "libtermcap.a"
@@ -543,6 +545,10 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     # Additional utilities
     ("ed",        ["Applications/util/ed.c"]),
     ("more",      ["Applications/util/more.c"]),
+    ("man",       ["Applications/util/man.c"]),
+    ("marksman",  ["Applications/util/marksman.c"], ["-O0"]),
+    ("apropos",   ["LOCAL:apropos.c"]),
+    ("whatis",    ["LOCAL:whatis.c"]),
     ("dd",        ["Applications/util/dd.c"]),
     ("tar",       ["Applications/util/tar.c"]),
     ("which",     ["Applications/util/which.c"]),

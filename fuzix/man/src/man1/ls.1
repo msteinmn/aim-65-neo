@@ -1,0 +1,24 @@
+LS(1)
+## NAME
+ls - list directory contents
+
+## SYNOPSIS
+*ls* [*-aAcCdfFilLnqrRst1*] [file...]
+
+## DESCRIPTION
+*ls* lists files and directory entries. With no arguments, it lists the
+current working directory sorted alphabetically.
+
+## OPTIONS
+- *-a* - Include entries starting with *.*
+- *-l* - Long format (mode, links, owner, group, size, mtime, name)
+- *-F* - Append type indicator (*/* for dirs, *** for executables)
+- *-R* - Recursively list subdirectories
+- *-t* - Sort by modification time, newest first
+- *-r* - Reverse sort order
+- *-i* - Print inode number of each file
+- *-d* - List directory entries themselves, not their contents
+- *-1* - Force one entry per line
+
+## SEE ALSO
+chmod(1), find(1), tree(1)

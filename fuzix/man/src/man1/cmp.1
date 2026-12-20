@@ -1,0 +1,17 @@
+CMP(1)
+## NAME
+cmp - compare two files byte by byte
+
+## SYNOPSIS
+*cmp* [*-ls*] file1 file2
+
+## DESCRIPTION
+*cmp* compares two files and reports the byte and line number of the first
+difference. Exit status is 0 if identical, 1 if different, 2 on error.
+
+## OPTIONS
+- *-l* - Print byte number and differing octal bytes for all differences
+- *-s* - Silent; return exit status only
+
+## SEE ALSO
+diff(1), cksum(1), sum(1)

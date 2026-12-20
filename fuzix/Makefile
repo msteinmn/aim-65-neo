@@ -48,10 +48,13 @@ LIBREADLINE_A  := $(BLD_DIR)/libc/libreadline.a
 LIBSOCKET_A    := $(BLD_DIR)/libc/libsocket.a
 USERLAND_STAMP := $(BLD_DIR)/.userland_built
 MICROPYTHON_BIN := userland/bin/python.bin
+MAN_SRCS       := $(wildcard man/src/man*/* man/tools/build_corpus.py)
+HOST_MARKSMAN  := $(BLD_DIR)/host_marksman
+MAN_STAMP      := $(BLD_DIR)/.man_built
 SD_IMG         := ../build/fuzix_sd.img
 FUZIX_ROM      := ../build/rom/Fuzix_ROM.raw
 
-.PHONY: all deps kernel rom libc userland micropython sd clean dirs
+.PHONY: all deps kernel rom libc userland micropython man sd clean dirs
 
 all: kernel rom libc userland micropython sd
 
@@ -99,6 +102,7 @@ $(CHECKOUT_STAMP):
 		  /Library/tools \
 		  /Applications/V7/cmd \
 		  /Applications/util \
+		  /Applications/man2 \
 		  /Target; \
 	fi
 	git -C $(UPSTREAM_REPO) cat-file -e $(UPSTREAM_COMMIT)^{commit} 2>/dev/null || git -C $(UPSTREAM_REPO) fetch --depth=1 origin $(UPSTREAM_COMMIT)
@@ -163,7 +167,17 @@ $(USERLAND_STAMP): $(LIBC_A) $(LIBREADLINE_A) $(LIBSOCKET_A) $(PATCH_STAMP) tool
 $(MICROPYTHON_BIN): $(LIBC_A) tools/build_micropython.py $(wildcard ../Python/port-fuzix/*.c ../Python/port-fuzix/*.h)
 	$(PYTHON) tools/build_micropython.py
 
-$(SD_IMG): $(USERLAND_STAMP) $(MICROPYTHON_BIN) tools/mk_sdcard.py userland/init.c userland/init_login.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm
+
+man: $(MAN_STAMP)
+
+$(HOST_MARKSMAN): deps upstream/fuzix-65816/Applications/util/marksman.c | dirs
+	cc -O2 -o $@ upstream/fuzix-65816/Applications/util/marksman.c
+
+$(MAN_STAMP): $(HOST_MARKSMAN) $(MAN_SRCS) $(USERLAND_STAMP)
+	python3 man/tools/build_corpus.py --repo-root .. --marksman-bin $(HOST_MARKSMAN)
+	touch $@
+
+$(SD_IMG): $(USERLAND_STAMP) $(MICROPYTHON_BIN) tools/mk_sdcard.py userland/init.c userland/init_login.c userland/crt0.s userland/syscalls.s userland/fuzix_sys.h userland/user.scm $(MAN_STAMP)
 	$(PYTHON) tools/mk_sdcard.py
 
 $(FUZIX_ROM): $(BLD_DIR)/fuzix.hex tools/pack_flash_kernel.py

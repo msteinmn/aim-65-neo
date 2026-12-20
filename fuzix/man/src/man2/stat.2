@@ -1,0 +1,18 @@
+STAT(2)
+## NAME
+stat - get file status by pathname
+
+## SYNOPSIS
+*#include <sys/stat.h>*
+*int stat(const char *path, struct stat *buf);*
+
+## DESCRIPTION
+*stat* retrieves metadata for the file named by *path* and fills *buf*
+with device, inode number, mode/permissions, link count, UID, GID, size,
+and timestamps.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+fstat(2), chmod(2), chown(2), open(2)

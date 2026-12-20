@@ -1,0 +1,18 @@
+ALARM(2)
+## NAME
+alarm - schedule a SIGALRM delivery
+
+## SYNOPSIS
+*#include <unistd.h>*
+*unsigned int alarm(unsigned int seconds);*
+
+## DESCRIPTION
+*alarm* arranges for *SIGALRM* to be delivered to the calling process in
+*seconds* seconds. Calling *alarm(0)* cancels any pending alarm.
+
+## RETURN VALUE
+Returns the number of seconds remaining on any previously scheduled alarm,
+or *0* if none was pending.
+
+## SEE ALSO
+pause(2), signal(2), sleep(1)

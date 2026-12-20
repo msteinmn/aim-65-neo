@@ -1,0 +1,14 @@
+UMOUNT(8)
+## NAME
+umount - unmount a mounted filesystem
+
+## SYNOPSIS
+*umount* device | directory
+
+## DESCRIPTION
+*umount* flushes buffered blocks and detaches a mounted filesystem. A
+filesystem cannot be unmounted while files or working directories inside
+it remain open.
+
+## SEE ALSO
+mount(8), sync(2), df(1)

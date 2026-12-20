@@ -1,0 +1,23 @@
+MATH(3)
+## NAME
+math - IEEE-754 single-precision mathematical functions
+
+## SYNOPSIS
+*#include <math.h>*
+*float sqrtf(float x);*
+*float sinf(float x);*
+*float cosf(float x);*
+*float expf(float x);*
+*float logf(float x);*
+*float powf(float x, float y);*
+
+## DESCRIPTION
+Linking with *libm.a* (*build_userland.py --lm*) provides C99 *float*
+math functions and overrides Calypsi's *_Float32Add*/*Sub*/*Mul*/*Div*
+operators to execute directly in Flash Bank *$25* *Math_ROM.raw*.
+
+The FUZIX kernel context-switches the 95-byte Math Direct Page
+(*$00:1000..$00:105E*) across 100 Hz preemption.
+
+## SEE ALSO
+neo_math(3), fpu(1), neofpu(4)

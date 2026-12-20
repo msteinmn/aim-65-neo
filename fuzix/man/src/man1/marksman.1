@@ -1,0 +1,20 @@
+MARKSMAN(1)
+## NAME
+marksman - markdown manual page formatter for FUZIX
+
+## SYNOPSIS
+*marksman* [*-W* cols] [*-t* ansi|raw] [*-C*] [file]
+
+## DESCRIPTION
+*marksman* formats FUZIX Markdown manual pages for 80-column ANSI terminals
+or 40-column narrow displays, and automatically follows single-line
+*#TARGET(N)* redirect pages.
+
+## OPTIONS
+- *-W cols* - Set output width in columns (overrides *MANWIDTH* / default 80)
+- *-t raw* - Emit plain text without ANSI escape sequences (also via *TERM=dumb*)
+- *-t ansi* - Emit ANSI SGR bold/underline escapes (default)
+- *-C* - Clear screen before rendering
+
+## SEE ALSO
+man(1), neotty(4)

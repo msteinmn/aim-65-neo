@@ -1,0 +1,22 @@
+OD(1)
+## NAME
+od - dump files in octal, hex, and other formats
+
+## SYNOPSIS
+*od* [*-bcdhovxq*] [*-A* radix] [*-t* type] [*-j* skip] [*-N* count] [*-w* width] [file...]
+
+## DESCRIPTION
+*od* writes an unambiguous representation of *file* (or standard input)
+to standard output.
+
+## OPTIONS
+- *-b* / *-c* - Octal bytes / ASCII characters
+- *-d* / *-o* / *-x* / *-h* - Decimal, octal, or hexadecimal words
+- *-A radix* - Address base (*d*, *o*, *x*, *n*)
+- *-t type* - Output format specification
+- *-j skip* / *-N count* - Skip *skip* bytes / dump at most *count* bytes
+- *-w width* - Bytes per output line
+- *-v* - Do not suppress duplicate lines
+
+## SEE ALSO
+cat(1), cmp(1)

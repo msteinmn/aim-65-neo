@@ -125,7 +125,7 @@ S_IFBLK = 0x6000
 
 def build_sd_image(
     out_path: Path,
-    fs_blocks: int = 2048,
+    fs_blocks: int = 4096,
     extra_bins: dict[str, bytes] | None = None,
     extra_files: dict[str, bytes] | None = None,
 ) -> None:
@@ -439,13 +439,67 @@ def build_sd_image(
     ])
     write_inode(usr_lib_ino, S_IFDIR | 0o755, 3, usr_lib_sz, usr_lib_blks)
 
+    # /usr/man/{man1..8,cat1..8} + optional whatis index
+    usr_man_ino = alloc_ino()
+    usr_man_entries = [
+        (usr_man_ino, "."),
+        (usr_ino, ".."),
+    ]
+    man_tree: dict[str, dict[str, bytes]] = {}
+    upstream_man2 = REPO_ROOT / "fuzix" / "upstream" / "fuzix-65816" / "Applications" / "man2"
+    if upstream_man2.is_dir():
+        sec_map = man_tree.setdefault("man2", {})
+        for mf in sorted(upstream_man2.iterdir()):
+            if mf.is_file() and not mf.name.startswith("."):
+                sec_map[mf.name] = mf.read_bytes()
+
+    for root_dir in [
+        REPO_ROOT / "fuzix" / "build" / "man",
+        REPO_ROOT / "fuzix" / "man" / "src",
+    ]:
+        if root_dir.is_dir():
+            for sub in sorted(root_dir.iterdir()):
+                if sub.is_dir() and (sub.name.startswith("man") or sub.name.startswith("cat")):
+                    sec_map = man_tree.setdefault(sub.name, {})
+                    for mf in sorted(sub.iterdir()):
+                        if mf.is_file() and not mf.name.startswith("."):
+                            sec_map[mf.name] = mf.read_bytes()
+
+    man_subdir_count = 0
+    for sec_name in sorted(man_tree.keys()):
+        files_map = man_tree[sec_name]
+        if not files_map:
+            continue
+        sec_ino = alloc_ino()
+        sec_entries = [(sec_ino, "."), (usr_man_ino, "..")]
+        for fname in sorted(files_map.keys()):
+            f_ino = make_reg_file(files_map[fname], S_IFREG | 0o644)
+            sec_entries.append((f_ino, fname))
+        sec_sz, sec_blks = pack_dir_entries(sec_entries)
+        write_inode(sec_ino, S_IFDIR | 0o755, 2, sec_sz, sec_blks)
+        usr_man_entries.append((sec_ino, sec_name))
+        man_subdir_count += 1
+
+    for whatis_candidate in [
+        REPO_ROOT / "fuzix" / "build" / "man" / "whatis",
+        REPO_ROOT / "fuzix" / "man" / "src" / "whatis",
+    ]:
+        if whatis_candidate.is_file():
+            w_ino = make_reg_file(whatis_candidate.read_bytes(), S_IFREG | 0o644)
+            usr_man_entries.append((w_ino, "whatis"))
+            break
+
+    usr_man_sz, usr_man_blks = pack_dir_entries(usr_man_entries)
+    write_inode(usr_man_ino, S_IFDIR | 0o755, 2 + man_subdir_count, usr_man_sz, usr_man_blks)
+
     usr_sz, usr_blks = pack_dir_entries([
         (usr_ino, "."),
         (root_ino, ".."),
         (usr_inc_ino, "include"),
         (usr_lib_ino, "lib"),
+        (usr_man_ino, "man"),
     ])
-    write_inode(usr_ino, S_IFDIR | 0o755, 4, usr_sz, usr_blks)
+    write_inode(usr_ino, S_IFDIR | 0o755, 5, usr_sz, usr_blks)
 
     # Optional pre-staged files (e.g. '/mptests/basics/bool1.py' -> bytes)
     root_dir_ino = alloc_ino()

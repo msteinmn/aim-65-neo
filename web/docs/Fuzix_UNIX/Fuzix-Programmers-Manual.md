@@ -592,6 +592,23 @@ return 0;
 
 ---
 
+---
+
+### 1.9 Writing and Packaging Manual Pages (`/usr/man`)
+
+AIM-65 NEO FUZIX ships `/bin/man`, `/bin/marksman`, `/bin/apropos`, and `/bin/whatis` with `/usr/man/{man1,man2,man4,man7,man8}`, pre-rendered 40-column `/usr/man/cat*` pages, and a `/usr/man/whatis` search index.
+
+* **Format:** Author new pages in FUZIX Markdown (`TITLE(N)` on line 1, `## NAME`, `## SYNOPSIS`, `## DESCRIPTION`, `## SEE ALSO`) under `fuzix/man/src/man<N>/`. Single-line `#TARGET(N)` redirect pages (such as `fchmod.2` -> `#CHMOD(2)`) are resolved automatically. `man(1)` also supports classic roff pages natively.
+* **Narrow displays:** Set `MANWIDTH=40 TERM=dumb` (or pass `-W 40`) to use pre-rendered 40-column raw `cat` pages with zero ANSI escapes.
+* **Rebuilding the corpus and SD image:**
+
+```bash
+.venv/bin/python3 fuzix/man/tools/build_corpus.py --repo-root . --marksman-bin /tmp/neo_marksman
+make -C fuzix sd
+```
+
+`mk_sdcard.py` automatically stages `fuzix/build/man/` and `fuzix/man/src/` into `/usr/man/` on `build/fuzix_sd.img`.
+
 ## Chapter 3: MicroPython v1.29.0 on FUZIX
 
 FUZIX 0.5 on the AIM-65 NEO ships with **MicroPython v1.29.0** installed at `/bin/python` as a native, multi-bank FUZIX `0x80A8` userland executable. Unlike the bare-metal `PYTHON.PGZ` build under SD-DOS, `/bin/python` runs as a preemptively multitasked Unix process with full POSIX file I/O, shell piping, `termios`-managed REPL editing, `SIGINT` (`Ctrl-C`) interruption, shared Flash Bank `$25` IEEE-754 floating point, and root-gated hardware access.

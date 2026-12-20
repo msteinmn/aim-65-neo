@@ -1,0 +1,17 @@
+XARGS(1)
+## NAME
+xargs - build and execute command lines from standard input
+
+## SYNOPSIS
+*xargs* [*-n* max-args] [*-t*] [command [initial-args...]]
+
+## DESCRIPTION
+*xargs* reads whitespace-delimited items from standard input and executes
+*command* (default */bin/echo*) with those items appended as arguments.
+
+## OPTIONS
+- *-n max-args* - Use at most *max-args* arguments per command invocation
+- *-t* - Print each command line to stderr before executing it
+
+## SEE ALSO
+find(1), sh(1)

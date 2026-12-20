@@ -1,0 +1,17 @@
+MKDIR(1)
+## NAME
+mkdir - make directories
+
+## SYNOPSIS
+*mkdir* [*-p*] [*-m* mode] directory...
+
+## DESCRIPTION
+*mkdir* creates the named directories with default permissions modified by
+the current *umask*(2).
+
+## OPTIONS
+- *-p* - Create parent directories as needed; do not fail if directory exists
+- *-m mode* - Set file permission mode (octal)
+
+## SEE ALSO
+rmdir(1), chmod(1), umask(2)

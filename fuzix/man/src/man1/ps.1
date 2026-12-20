@@ -1,0 +1,22 @@
+PS(1)
+## NAME
+ps - report a snapshot of current processes
+
+## SYNOPSIS
+*ps* [*-AeaNrlf*] [*-p* pid] [*-t* tty] [*-u* user] [*-U* ruser]
+
+## DESCRIPTION
+*ps* reads the FUZIX kernel process table and prints active processes.
+
+## OPTIONS
+- *-A* / *-e* - Select all processes
+- *-a* - Select processes with a controlling terminal
+- *-l* / *-f* - Long / full-format listing
+- *-p pid* - Select by process ID
+- *-t tty* - Select by terminal
+- *-u user* / *-U ruser* - Select by effective / real user
+- *-N* - Negate selection
+- *-r* - Restrict to running processes
+
+## SEE ALSO
+kill(1), free(1), uptime(1)

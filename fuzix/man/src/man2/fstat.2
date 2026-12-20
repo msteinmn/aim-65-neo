@@ -1,0 +1,17 @@
+FSTAT(2)
+## NAME
+fstat - get file status by open file descriptor
+
+## SYNOPSIS
+*#include <sys/stat.h>*
+*int fstat(int fd, struct stat *buf);*
+
+## DESCRIPTION
+*fstat* is identical to *stat*(2), except that the file to be inspected is
+specified by the open file descriptor *fd*.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+stat(2), open(2), fchmod(2)

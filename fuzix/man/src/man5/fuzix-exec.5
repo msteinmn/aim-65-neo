@@ -1,0 +1,16 @@
+FUZIX-EXEC(5)
+## NAME
+fuzix-exec - FUZIX 0x80A8 single- and multi-bank executable format
+
+## DESCRIPTION
+AIM-65 NEO FUZIX binaries begin with a 16-byte *0x80A8* header loaded at
+*PROGLOAD = $1000* with entry at *$1010*.
+
+- *Single-bank (<= 56 KiB)* - Appends a *0x5242* (*"BR"*) relocation
+  trailer of 16-bit offsets patched to *u_page* at *execve*(2) and *fork*(2).
+- *Multi-bank (up to 16 logical banks)* - Sets bit 7 of *a_hints* and
+  appends a *0x424D* (*"MB"*) header, extra code bank payloads, and 3-byte
+  *(src_lb, dst_lb, offset)* relocations.
+
+## SEE ALSO
+execve(2), fork(2), chmem(8), fuzix-neo(7)

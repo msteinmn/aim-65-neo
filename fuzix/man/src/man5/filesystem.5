@@ -1,0 +1,15 @@
+FILESYSTEM(5)
+## NAME
+filesystem - FUZIX 0.5 512-byte-block filesystem layout
+
+## DESCRIPTION
+FUZIX uses a 32-bit-clean UZI-derived filesystem with 512-byte blocks,
+up to 65,535 blocks (32 MiB) per volume, 30-character filenames, hard
+links, and standard Unix owner/group/mode permissions (no symbolic links).
+
+On AIM-65 NEO, Bank *$27* kernel XIP frees Bank *$00* SRAM for 48 disk
+cache buffers (*NBUFS = 48*, 24 KiB), 48 in-core inodes (*ITABSIZE = 48*),
+64 open file slots (*OFTSIZE = 64*), and 4 mount slots (*NMOUNTS = 4*).
+
+## SEE ALSO
+mkfs(8), fsck(8), mount(8), df(1)

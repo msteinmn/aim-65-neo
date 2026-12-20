@@ -1,0 +1,20 @@
+WAITPID(2)
+## NAME
+waitpid - wait for a child process to change state
+
+## SYNOPSIS
+*#include <sys/wait.h>*
+*pid_t waitpid(pid_t pid, int *status, int options);*
+
+## DESCRIPTION
+*waitpid* suspends execution of the calling process until the child
+specified by *pid* (or any child if *pid* is *-1*) terminates. If *status*
+is non-NULL, the exit status or terminating signal is stored there.
+Passing *WNOHANG* in *options* returns *0* immediately if no child has
+exited.
+
+## RETURN VALUE
+Returns the PID of the exited child, *0* (with *WNOHANG*), or *-1* on error.
+
+## SEE ALSO
+fork(2), execve(2), _exit(2), kill(2)

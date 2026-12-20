@@ -92,7 +92,7 @@ FUZIX keeps that tiny kernel but moves the API forward: from **V7** toward **Sys
 **NEO relevance:** `peek`/`poke` are the shell-level equivalent of your monitor's memory commands; `nvtool` and `setdate` drive the RTC; `gpiotool` exercises CPLD/CPU pins; `cu` provides a serial console on whatever tty you can spare; `dosread`/`doswrite` read and write FAT volumes, which is the natural bridge to SD-DOS media; `flashrom` is the on-target path to rewriting a flash slot.
 
 ### Editors, pagers and documentation
-`ed` (V7 and MWC versions; pre-installed on NEO) · `levee` (vi clone) · `vile` / `vi` · `ue` (micro-Emacs style) · `fleamacs` · `less` `more` (pre-installed on NEO) `pg` `fview` · `man` with `marksman` markup
+`ed` (V7 and MWC versions; pre-installed on NEO) · `levee` (vi clone) · `vile` / `vi` · `ue` (micro-Emacs style) · `fleamacs` · `less` `more` (pre-installed on NEO) `pg` `fview` · `man`, `marksman`, `apropos`, and `whatis` (pre-installed with `/usr/man` Sections 1, 2, 4, 7, 8, `/usr/man/whatis`, and 40-column pre-rendered `cat` pages)
 
 A full-screen editor over the DUART is a different experience from the AIM-65 line editor: `termcap`/`tget` adapt to your LCD or terminal emulator, and `chmem` lets you give the editor a bigger buffer allocation than the default.
 
@@ -399,10 +399,13 @@ At the `login: ` prompt, sign in as `root` (UID 0, full hardware/system access) 
     httpget -o /tmp/index.html https://example.com  # HTTPS/TLS fetch to disk via host NetProxy
     python -c 'import socket; print(socket.getaddrinfo("example.com", 80))'
     echo n | fsck -a /dev/hda1       # non-destructive superblock check on live root
+    man 4 neosd                      # AIM-65 NEO hardware manual page (Markdown via marksman)
+    MANWIDTH=40 TERM=dumb man 2 fchmod  # 40-column raw reflow + #CHMOD(2) redirect
+    apropos sd                       # keyword search across /usr/man/whatis
+    whatis access                    # one-line summary lookup
 
 ### Once optional upstream packages (`cc`, `vi`/`levee`, `dosread`, `netd`) are added
 
-    man 1 ls
     vi hello.c
     cc -o hello hello.c
     ./hello &

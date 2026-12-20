@@ -1,0 +1,18 @@
+UMOUNT(2)
+## NAME
+umount - unmount a filesystem
+
+## SYNOPSIS
+*#include <sys/mount.h>*
+*int umount(const char *dev);*
+
+## DESCRIPTION
+*umount* flushes cached buffers and detaches the mounted filesystem on
+*dev*. Fails with *EBUSY* if any file or working directory on the volume
+is still in use. Root privileges are required.
+
+## RETURN VALUE
+Returns *0* on success, or *-1* on error with *errno* set.
+
+## SEE ALSO
+mount(2), umount(8), sync(2)

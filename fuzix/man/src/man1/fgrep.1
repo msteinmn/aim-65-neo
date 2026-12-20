@@ -1,0 +1,23 @@
+FGREP(1)
+## NAME
+fgrep - print lines matching a fixed string
+
+## SYNOPSIS
+*fgrep* [*-chlnsv*] [*-e* string] [*-f* file] [string] [file...]
+
+## DESCRIPTION
+*fgrep* searches input files for literal fixed strings without regular
+expression interpretation.
+
+## OPTIONS
+- *-c* - Print only matching line counts
+- *-e string* - Add fixed search *string*
+- *-f file* - Read search strings one per line from *file*
+- *-h* - Suppress filename prefixes
+- *-l* - Print only filenames containing matches
+- *-n* - Show line numbers
+- *-s* - Silent; return exit status only
+- *-v* - Invert match
+
+## SEE ALSO
+grep(1), sed(1)

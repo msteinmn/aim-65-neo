@@ -1,0 +1,15 @@
+NC(1)
+## NAME
+nc - arbitrary TCP connections and listeners via /dev/sock
+
+## SYNOPSIS
+*nc* host port
+*nc* *-l* port
+
+## DESCRIPTION
+*nc* opens outbound TCP connections to *host:port* or listens for an
+inbound connection on *port* (*-l*) through FUZIX *libsocket.a* and
+NEO-MUX Channel 5.
+
+## SEE ALSO
+httpget(1), ntpdate(1)

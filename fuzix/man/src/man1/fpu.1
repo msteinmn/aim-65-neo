@@ -1,0 +1,21 @@
+FPU(1)
+## NAME
+fpu - inspect and control AIM-65 NEO Math ROM and Teensy 4.1 HW FPU
+
+## SYNOPSIS
+*fpu* [status|check|on|off|run hw|sw cmd...]
+
+## DESCRIPTION
+*fpu* queries Flash Bank *$25* *Math_ROM.raw* and controls the global
+*$00:105F* (*MATH_FPU_MODE*) switch between 65C816 software floating point
+and the optional Teensy 4.1 hardware FPU.
+
+## COMMANDS
+- *status* - Print Math ROM, Teensy probe, and active mode (default)
+- *check* - Exit 0 if Teensy HW FPU is present, 1 otherwise
+- *on* / *hw* - Enable Teensy HW FPU (root; falls back to SW if absent)
+- *off* / *sw* - Return to 65C816 software mode (root)
+- *run hw cmd...* - Run one command in HW mode, then restore prior mode
+
+## SEE ALSO
+neofpu(4), python(1), fuzix-neo(7)
