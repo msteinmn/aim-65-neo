@@ -58,3 +58,7 @@ fuzix/build/
 # Generated FUZIX userland binaries
 fuzix/userland/*.bin
 fuzix/userland/bin/
+
+# neo_term runtime state & backups
+tools/.neo_term_sessions.json
+tools/*.bak

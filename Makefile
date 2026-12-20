@@ -276,6 +276,8 @@ setup-deps:
 	echo ""; \
 	echo "Optional - CPLD synthesis (Verilog via Docker Quartus):"; \
 	chk $(DOCKER)   "Docker Desktop (make cpld); image pulled automatically" opt; \
+	chk iverilog    "Icarus Verilog (CPLD RTL tests); macOS: brew install icarus-verilog" opt; \
+	chk vvp         "Icarus Verilog runtime (CPLD RTL tests)" opt; \
 	echo ""; \
 	echo "Python test dependencies:"; \
 	$(PYTHON) -c "import pytest"        >/dev/null 2>&1 && echo "  [OK]       pytest"        || echo "  [MISSING]  pytest"; \
@@ -598,7 +600,13 @@ distclean: clean
 # CPLD SYNTHESIS & VERIFICATION (Altera MAX II EPM570T100C5 via Docker Quartus)
 # ============================================================================
 
-cpld:
+cpld-test:
+	@command -v iverilog >/dev/null 2>&1 || { echo "[ERROR] iverilog not found. Install via: brew install icarus-verilog"; exit 1; }
+	@mkdir -p $(BLD_DIR)/cpld
+	iverilog -g2005 -o $(BLD_DIR)/cpld/tb_cpld.vvp hdl/cpld/AIM65_CPLD.v hdl/cpld/tb_cpld.v
+	vvp $(BLD_DIR)/cpld/tb_cpld.vvp
+
+cpld: cpld-test
 	./tools/build_cpld.sh
 
 cpld-clean:

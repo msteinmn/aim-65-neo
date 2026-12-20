@@ -51,6 +51,8 @@
     {
       "name": "Fuzix_UNIX",
       "md": [
+        "AIM-65_NEO_Man_Pages.md",
+        "AIM-65_NEO_UBasic.md",
         "Fuzix-65816-ABI-architecture.md",
         "Fuzix-AIM-65-NEO.md",
         "Fuzix-Math-ROM-Integration-Spec.md",

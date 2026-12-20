@@ -213,8 +213,10 @@ wire        sd_sel;
 wire        sd_read_strobe;
 wire        sd_write_strobe;
 wire        sd_irq_flag;
+wire        sd_need_wait;
 wire [7:0]  sd_data_out;
 wire        sd_data_oe;
+reg         sd_wait_hold;
 
 // Keyboard data bus output wires
 wire        kbd_data_oe;
@@ -829,10 +831,34 @@ wire handover_active = (handover_state != HO_IDLE);
 // ============================================================================
 
 wire sys_ph2_base = clk_sel_reg ? slow_clk_reg : sys_clk_raw;
+wire sys_ph2_int  = (final_in_reset || prog_active || brk_halt_reg || !step_ph2_allow || handover_active || sd_wait_hold)
+                    ? 1'b0
+                    : sys_ph2_base;
 
-assign SYS_PH2 = (final_in_reset || prog_active || brk_halt_reg || !step_ph2_allow || handover_active)
-                 ? 1'b0
-                 : sys_ph2_base;
+// Glitch-free SYS_PH2 auto-wait for $00A0E4/$00A0E5 stream accesses
+// Evaluated during PHI2 low (bank byte is on D_bus in Native mode)
+wire bank_00_next   = legacy_mode ? 1'b1 : (D_bus == 8'h00);
+wire sd_stream_next = bank_00_next & A15 & ~A14 & A13 & ~A12 &
+                      ~A11 & ~A10 & ~A9 & ~A8 &
+                      A7 & A6 & A5 & ~A4 & ~A3 &
+                      A2 & ~A1 & ~sync_int;
+
+always @(posedge OSCIN or posedge in_reset) begin
+    if (in_reset) begin
+        sd_wait_hold <= 1'b0;
+    end else if (!sd_wait_hold) begin
+        if (!sys_ph2_int && sd_stream_next && sd_need_wait) begin
+            sd_wait_hold <= 1'b1;
+        end
+    end else begin
+        // Release only while base clock is low to prevent runt SYS_PH2 pulses
+        if (!sd_need_wait && !sys_ph2_base) begin
+            sd_wait_hold <= 1'b0;
+        end
+    end
+end
+
+assign SYS_PH2 = sys_ph2_int;
 assign RESB    = ~final_in_reset;
 assign NMIB    = (prog_active || final_in_reset || brk_halt_reg) ? 1'b1 : ~nmi_pulse;
 
@@ -869,16 +895,16 @@ assign D = (sd_data_oe | kbd_data_oe) ?
 // 12. SD CARD CONTROLLER INSTANCE ($00A0E0-$00A0E7)
 // ============================================================================
 
-sd_spi_controller #(
-    .FIFO_BITS(3)
-) u_sd_card (
-    .sys_clk     (sys_clk),
+sd_spi_controller u_sd_card (
+    .oscin       (OSCIN),
+    .sys_ph2     (sys_ph2_int),
     .in_reset    (in_reset),
     .prog_active (prog_active),
 
     .sd_sel      (sd_sel),
     .sd_read     (sd_read_strobe),
     .sd_write    (sd_write_strobe),
+    .rwb         (RWB),
 
     .A2          (A2),
     .A1          (A1),
@@ -888,6 +914,7 @@ sd_spi_controller #(
     .D_out       (sd_data_out),
     .D_oe        (sd_data_oe),
 
+    .sd_need_wait(sd_need_wait),
     .sd_irq      (sd_irq_flag),
 
     .SD_CS_N     (SD_CS_N),
@@ -901,17 +928,18 @@ endmodule
 
 // ============================================================================
 // SD CARD SPI CONTROLLER MODULE ($00A0E0-$00A0E7)
+// Phase 2: 2-Byte Double Buffer + OSCIN 8 MHz SPI Engine + SYS_PH2 Auto-Wait
 // ============================================================================
-module sd_spi_controller #(
-    parameter FIFO_BITS = 3
-) (
-    input  wire        sys_clk,
+module sd_spi_controller (
+    input  wire        oscin,
+    input  wire        sys_ph2,
     input  wire        in_reset,
     input  wire        prog_active,
 
     input  wire        sd_sel,
     input  wire        sd_read,
     input  wire        sd_write,
+    input  wire        rwb,
 
     input  wire        A2,
     input  wire        A1,
@@ -921,6 +949,7 @@ module sd_spi_controller #(
     output wire [7:0]  D_out,
     output wire        D_oe,
 
+    output wire        sd_need_wait,
     output wire        sd_irq,
 
     output wire        SD_CS_N,
@@ -929,55 +958,39 @@ module sd_spi_controller #(
     input  wire        SD_MISO
 );
 
-    localparam FIFO_DEPTH = 1 << FIFO_BITS;
-
     localparam [1:0] SPI_IDLE      = 2'd0;
     localparam [1:0] SPI_WAIT_RISE = 2'd1;
     localparam [1:0] SPI_WAIT_FALL = 2'd2;
 
-    reg [7:0] tx_mem [0:FIFO_DEPTH-1];
-    reg [7:0] rx_mem [0:FIFO_DEPTH-1];
-
-    reg [FIFO_BITS:0] tx_wr_ptr;
-    reg [FIFO_BITS:0] tx_rd_ptr;
-    reg [FIFO_BITS:0] rx_wr_ptr;
-    reg [FIFO_BITS:0] rx_rd_ptr;
+    // 2-byte double buffer: tx_hold + tx_shift, rx_shift + rx_hold
+    reg [7:0]  tx_hold;
+    reg [7:0]  rx_hold;
+    reg        tx_hold_full;
+    reg        rx_hold_full;
 
     reg        enable_reg;
     reg        cs_reg;
     reg        sd_error;
-    reg [7:0]  clk_div_reg;
+    reg [4:0]  clk_div_reg;
 
     reg [1:0]  spi_state;
-    reg [7:0]  spi_cnt;
+    reg [4:0]  spi_cnt;
     reg        spi_clk_reg;
     reg        mosi_reg;
     reg [2:0]  bit_cnt;
     reg [7:0]  tx_shift;
     reg [7:0]  rx_shift;
 
-    wire [FIFO_BITS:0] tx_count = tx_wr_ptr - tx_rd_ptr;
-    wire [FIFO_BITS:0] rx_count = rx_wr_ptr - rx_rd_ptr;
-
-    wire tx_empty = (tx_count == 0);
-    wire tx_full  = (tx_count == FIFO_DEPTH);
-    wire rx_empty = (rx_count == 0);
-    wire rx_full  = (rx_count == FIFO_DEPTH);
-
-    wire [FIFO_BITS-1:0] tx_wr_idx = tx_wr_ptr[FIFO_BITS-1:0];
-    wire [FIFO_BITS-1:0] tx_rd_idx = tx_rd_ptr[FIFO_BITS-1:0];
-    wire [FIFO_BITS-1:0] rx_wr_idx = rx_wr_ptr[FIFO_BITS-1:0];
-    wire [FIFO_BITS-1:0] rx_rd_idx = rx_rd_ptr[FIFO_BITS-1:0];
-
-    wire [7:0] tx_head = tx_mem[tx_rd_idx];
-    wire [7:0] rx_head = rx_mem[rx_rd_idx];
+    // Synchronous edge detect on gated SYS_PH2 in OSCIN domain
+    reg        ph2_d;
+    wire       ph2_fall = ~ph2_d & sys_ph2; // Sample at end of 1st OSCIN tick of SYS_PH2 high (valid D_in)
 
     // Register decode inside $00A0E0-$00A0E7
     wire sel_data   = sd_sel & ~A2 & ~A1 & ~A0; // $A0E0
     wire sel_stat   = sd_sel & ~A2 & ~A1 &  A0; // $A0E1
     wire sel_clk    = sd_sel & ~A2 &  A1 & ~A0; // $A0E2
     wire sel_cnt    = sd_sel & ~A2 &  A1 &  A0; // $A0E3
-    wire sel_stream = sd_sel &  A2 & ~A1 & ~A0; // $A0E4 (Auto-clock read)
+    wire sel_stream = sd_sel &  A2 & ~A1;       // $A0E4 & $A0E5 (16-bit stream)
 
     wire rd_data   = sd_read  & sel_data;
     wire rd_stat   = sd_read  & sel_stat;
@@ -989,16 +1002,20 @@ module sd_spi_controller #(
     wire wr_stat   = sd_write & sel_stat;
     wire wr_clk    = sd_write & sel_clk;
 
-    wire flush_cmd = wr_stat & D_in[4];
+    wire flush_cmd = ph2_fall & wr_stat & D_in[4];
 
     wire sd_busy   = (spi_state != SPI_IDLE);
-    wire sd_active = enable_reg & cs_reg & ~prog_active;
+    wire sd_active = enable_reg & cs_reg;
 
-    assign sd_irq = (!rx_empty) | sd_error;
-    assign D_oe   = sd_read & sys_clk & ~prog_active;
+    wire tx_empty  = ~tx_hold_full;
+    wire tx_full   =  tx_hold_full;
+    wire rx_empty  = ~rx_hold_full;
 
-    wire [3:0] tx_disp = tx_count[FIFO_BITS-1:0];
-    wire [3:0] rx_disp = rx_count[FIFO_BITS-1:0];
+    // Auto-wait request: stall SYS_PH2 on $A0E4/$A0E5 until hold register is ready
+    assign sd_need_wait = sd_active & (rwb ? (~rx_hold_full & (sd_busy | tx_hold_full)) : tx_hold_full);
+
+    assign sd_irq = rx_hold_full | sd_error;
+    assign D_oe   = sd_read & sys_ph2 & ~prog_active;
 
     wire [7:0] sd_status = {
         sd_irq,       // bit 7
@@ -1011,12 +1028,12 @@ module sd_spi_controller #(
         tx_empty      // bit 0
     };
 
-    wire [7:0] sd_count = {rx_disp, tx_disp};
+    wire [7:0] sd_count = {3'b000, rx_hold_full, 3'b000, tx_hold_full};
 
     assign D_out =
-        (rd_data | rd_stream) ? (rx_empty ? 8'hFF : rx_head) :
+        (rd_data | rd_stream) ? (rx_empty ? 8'hFF : rx_hold) :
         rd_stat               ? sd_status :
-        rd_clk                ? clk_div_reg :
+        rd_clk                ? {3'b000, clk_div_reg} :
         rd_cnt                ? sd_count :
         8'hFF;
 
@@ -1024,93 +1041,89 @@ module sd_spi_controller #(
     assign SD_CLK  = sd_active ? spi_clk_reg : 1'b0;
     assign SD_MOSI = sd_active ? mosi_reg : 1'b1;
 
-    always @(negedge sys_clk or posedge in_reset) begin
+    always @(posedge oscin or posedge in_reset) begin
         if (in_reset) begin
-            tx_wr_ptr   <= 0;
-            tx_rd_ptr   <= 0;
-            rx_wr_ptr   <= 0;
-            rx_rd_ptr   <= 0;
+            ph2_d        <= 1'b0;
+            tx_hold      <= 8'hFF;
+            rx_hold      <= 8'hFF;
+            tx_hold_full <= 1'b0;
+            rx_hold_full <= 1'b0;
 
-            enable_reg  <= 1'b0;
-            cs_reg      <= 1'b0;
-            sd_error    <= 1'b0;
-            clk_div_reg <= 8'd9;
+            enable_reg   <= 1'b0;
+            cs_reg       <= 1'b0;
+            sd_error     <= 1'b0;
+            clk_div_reg  <= 5'd9;
 
-            spi_state   <= SPI_IDLE;
-            spi_cnt     <= 8'd0;
-            spi_clk_reg <= 1'b0;
-            mosi_reg    <= 1'b1;
-            bit_cnt     <= 3'd0;
-            tx_shift    <= 8'd0;
-            rx_shift    <= 8'd0;
+            spi_state    <= SPI_IDLE;
+            spi_cnt      <= 5'd0;
+            spi_clk_reg  <= 1'b0;
+            mosi_reg     <= 1'b1;
+            bit_cnt      <= 3'd0;
+            tx_shift     <= 8'd0;
+            rx_shift     <= 8'd0;
         end else begin
-            // Push to TX FIFO (explicit write, or auto-push $FF on $A0E4 stream read)
-            if (wr_data) begin
-                if (!tx_full) begin
-                    tx_mem[tx_wr_idx] <= D_in;
-                    tx_wr_ptr <= tx_wr_ptr + 1'b1;
-                end else begin
-                    sd_error <= 1'b1;
-                end
-            end else if (rd_stream && !rx_empty && !tx_full) begin
-                tx_mem[tx_wr_idx] <= 8'hFF;
-                tx_wr_ptr <= tx_wr_ptr + 1'b1;
-            end
+            ph2_d <= sys_ph2;
 
-            // Pop from RX FIFO ($A0E0 or $A0E4)
-            if ((rd_data || rd_stream) && !rx_empty) begin
-                rx_rd_ptr <= rx_rd_ptr + 1'b1;
-            end
-
-            // Control register write ($A0E1)
-            if (wr_stat) begin
-                enable_reg <= D_in[0];
-                cs_reg     <= D_in[1];
-
-                // Accept bit 2 or bit 3 for error clear (aligns CPLD & simulator)
-                if (D_in[2] || D_in[3]) begin
-                    sd_error <= 1'b0;
+            // --- CPU Bus Register Accesses (qualified on falling edge of gated SYS_PH2) ---
+            if (ph2_fall) begin
+                if (wr_data) begin
+                    if (!tx_hold_full) begin
+                        tx_hold      <= D_in;
+                        tx_hold_full <= 1'b1;
+                    end else begin
+                        sd_error <= 1'b1;
+                    end
+                end else if (rd_stream && rx_hold_full && !tx_hold_full) begin
+                    tx_hold      <= 8'hFF;
+                    tx_hold_full <= 1'b1;
                 end
 
-                if (flush_cmd) begin
-                    tx_wr_ptr   <= 0;
-                    tx_rd_ptr   <= 0;
-                    rx_wr_ptr   <= 0;
-                    rx_rd_ptr   <= 0;
-                    spi_state   <= SPI_IDLE;
-                    spi_clk_reg <= 1'b0;
-                    spi_cnt     <= 8'd0;
-                    sd_error    <= 1'b0;
+                if ((rd_data || rd_stream) && rx_hold_full) begin
+                    rx_hold_full <= 1'b0;
+                end
+
+                if (wr_stat) begin
+                    enable_reg <= D_in[0];
+                    cs_reg     <= D_in[1];
+
+                    if (D_in[2] || D_in[3]) begin
+                        sd_error <= 1'b0;
+                    end
+
+                    if (D_in[4]) begin
+                        tx_hold_full <= 1'b0;
+                        rx_hold_full <= 1'b0;
+                        sd_error     <= 1'b0;
+                    end
+                end
+
+                if (wr_clk) begin
+                    clk_div_reg <= D_in[4:0];
                 end
             end
 
-            // Clock divider write ($A0E2)
-            if (wr_clk) begin
-                clk_div_reg <= D_in;
-            end
-
-            // SPI Master Engine (Mode 0)
+            // --- SPI Master Engine (Mode 0, 8 MHz OSCIN domain) ---
             if (!sd_active || flush_cmd) begin
                 spi_state   <= SPI_IDLE;
                 spi_clk_reg <= 1'b0;
-                spi_cnt     <= 8'd0;
+                spi_cnt     <= 5'd0;
             end else begin
                 case (spi_state)
                 SPI_IDLE: begin
                     spi_clk_reg <= 1'b0;
-                    spi_cnt     <= 8'd0;
-                    if (!tx_empty) begin
-                        tx_shift  <= tx_head;
-                        tx_rd_ptr <= tx_rd_ptr + 1'b1;
-                        rx_shift  <= 8'd0;
-                        bit_cnt   <= 3'd0;
-                        mosi_reg  <= tx_head[7];
-                        spi_state <= SPI_WAIT_RISE;
+                    spi_cnt     <= 5'd0;
+                    if (tx_hold_full) begin
+                        tx_shift     <= tx_hold;
+                        tx_hold_full <= 1'b0;
+                        rx_shift     <= 8'd0;
+                        bit_cnt      <= 3'd0;
+                        mosi_reg     <= tx_hold[7];
+                        spi_state    <= SPI_WAIT_RISE;
                     end
                 end
                 SPI_WAIT_RISE: begin
                     if (spi_cnt == clk_div_reg) begin
-                        spi_cnt     <= 8'd0;
+                        spi_cnt     <= 5'd0;
                         spi_clk_reg <= 1'b1;
                         rx_shift    <= {rx_shift[6:0], SD_MISO};
                         spi_state   <= SPI_WAIT_FALL;
@@ -1120,16 +1133,27 @@ module sd_spi_controller #(
                 end
                 SPI_WAIT_FALL: begin
                     if (spi_cnt == clk_div_reg) begin
-                        spi_cnt     <= 8'd0;
+                        spi_cnt     <= 5'd0;
                         spi_clk_reg <= 1'b0;
                         if (bit_cnt == 3'd7) begin
-                            if (!rx_full) begin
-                                rx_mem[rx_wr_idx] <= rx_shift;
-                                rx_wr_ptr <= rx_wr_ptr + 1'b1;
+                            if (!rx_hold_full || (ph2_fall && (rd_data || rd_stream))) begin
+                                rx_hold      <= rx_shift;
+                                rx_hold_full <= 1'b1;
                             end else begin
                                 sd_error <= 1'b1;
                             end
-                            spi_state <= SPI_IDLE;
+
+                            // Back-to-back reload without IDLE gap
+                            if (tx_hold_full) begin
+                                tx_shift     <= tx_hold;
+                                tx_hold_full <= 1'b0;
+                                rx_shift     <= 8'd0;
+                                bit_cnt      <= 3'd0;
+                                mosi_reg     <= tx_hold[7];
+                                spi_state    <= SPI_WAIT_RISE;
+                            end else begin
+                                spi_state <= SPI_IDLE;
+                            end
                         end else begin
                             bit_cnt   <= bit_cnt + 1'b1;
                             mosi_reg  <= tx_shift[6];

@@ -5615,73 +5615,37 @@ SRSL_WT$:      JSR .kbank SD_WAIT_TOKEN
                BCC SRSL_GO$
                BRL SRSL_ERR$
 SRSL_GO$:
-
-               REP #0x10                ; 16-bit X, Y (keep 8-bit A)
-               ; Prime 8 dummy $FF bytes into 8-byte TX FIFO
+               REP #0x10                ; 16-bit X, Y (8-bit A)
+               ; Prime 2-byte double buffer (tx_shift + tx_hold)
                LDA #0xFF
                STA long:SD_DATA
                STA long:SD_DATA
-               STA long:SD_DATA
-               STA long:SD_DATA
-               STA long:SD_DATA
-               STA long:SD_DATA
-               STA long:SD_DATA
-               STA long:SD_DATA
                LDY ##0
-SRSL_DATA$:
-SRSL_RW0$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW0$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
+               REP #0x20                ; 16-bit A for $A0E4/$A0E5 stream reads
+SRSL_DATA$:    ; Unrolled x5 words (10 bytes/pass x 51 = 510 bytes exact)
+               LDA long:SD_STREAM
                STA (dp:DST_PTR),Y
                INY
-SRSL_RW1$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW1$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
+               INY
+               LDA long:SD_STREAM
                STA (dp:DST_PTR),Y
                INY
-SRSL_RW2$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW2$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
+               INY
+               LDA long:SD_STREAM
                STA (dp:DST_PTR),Y
                INY
-SRSL_RW3$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW3$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
+               INY
+               LDA long:SD_STREAM
                STA (dp:DST_PTR),Y
                INY
-SRSL_RW4$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW4$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
+               INY
+               LDA long:SD_STREAM
                STA (dp:DST_PTR),Y
                INY
-SRSL_RW5$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW5$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
-               STA (dp:DST_PTR),Y
                INY
-SRSL_RW6$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW6$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_RW7$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_RW7$
-               LDA long:SD_STREAM       ; Pop RX & auto-push next $FF
-               STA (dp:DST_PTR),Y
-               INY
-               CPY ##504
-               BEQ SRSL_DRAIN$
-               BRL SRSL_DATA$
-SRSL_DRAIN$:
-               ; Drain final 8 bytes from SD_DATA (no extra $FF push)
+               CPY ##510
+               BNE SRSL_DATA$
+               SEP #0x20                ; 8-bit A for final 2-byte drain
 SRSL_DR0$:     LDA long:SD_STAT_CTL
                AND #ST_RX_EMPTY
                BNE SRSL_DR0$
@@ -5691,42 +5655,6 @@ SRSL_DR0$:     LDA long:SD_STAT_CTL
 SRSL_DR1$:     LDA long:SD_STAT_CTL
                AND #ST_RX_EMPTY
                BNE SRSL_DR1$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR2$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR2$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR3$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR3$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR4$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR4$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR5$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR5$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR6$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR6$
-               LDA long:SD_DATA
-               STA (dp:DST_PTR),Y
-               INY
-SRSL_DR7$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SRSL_DR7$
                LDA long:SD_DATA
                STA (dp:DST_PTR),Y
                INY
@@ -5772,32 +5700,13 @@ SWSL_GO$:
 
                REP #0x10                ; 16-bit X, Y (keep 8-bit A)
                LDY ##0
-SWSL_DATA$:    ; Burst-push 8 bytes into empty 8-byte TX FIFO
+SWSL_DATA$:    ; 2-byte double-buffer burst push & drain
                LDA (dp:DST_PTR),Y
                STA long:SD_DATA
                INY
                LDA (dp:DST_PTR),Y
                STA long:SD_DATA
                INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               LDA (dp:DST_PTR),Y
-               STA long:SD_DATA
-               INY
-               ; Drain 8 dummy RX bytes
 SWSL_RW0$:     LDA long:SD_STAT_CTL
                AND #ST_RX_EMPTY
                BNE SWSL_RW0$
@@ -5806,33 +5715,8 @@ SWSL_RW1$:     LDA long:SD_STAT_CTL
                AND #ST_RX_EMPTY
                BNE SWSL_RW1$
                LDA long:SD_DATA
-SWSL_RW2$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW2$
-               LDA long:SD_DATA
-SWSL_RW3$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW3$
-               LDA long:SD_DATA
-SWSL_RW4$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW4$
-               LDA long:SD_DATA
-SWSL_RW5$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW5$
-               LDA long:SD_DATA
-SWSL_RW6$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW6$
-               LDA long:SD_DATA
-SWSL_RW7$:     LDA long:SD_STAT_CTL
-               AND #ST_RX_EMPTY
-               BNE SWSL_RW7$
-               LDA long:SD_DATA
                CPY ##512
-               BEQ SWSL_DONE$
-               BRL SWSL_DATA$
+               BNE SWSL_DATA$
 SWSL_DONE$:
                SEP #0x10                ; Restore 8-bit X, Y
 

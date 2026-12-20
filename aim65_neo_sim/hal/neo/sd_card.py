@@ -14,8 +14,9 @@ REG_SD_STATUS_CTL = 0x01  # $A0E1
 REG_SD_CLK_DIV    = 0x02  # $A0E2
 REG_SD_FIFO_COUNT = 0x03  # $A0E3
 REG_SD_STREAM     = 0x04  # $A0E4 (R: pop RX & auto-push $FF; W: push TX)
+REG_SD_STREAM_HI  = 0x05  # $A0E5 (16-bit LDA/STA $A0E4 high-byte alias)
 
-FIFO_DEPTH = 8  # FIFO_BITS = 3 in CPLD
+FIFO_DEPTH = 2  # Phase 2: 2-byte double buffer in CPLD
 
 
 class VirtualSDCard:
@@ -271,7 +272,7 @@ class SDControllerCPLD(HALDevice):
                 return self.rx_fifo.popleft()
             return 0xFF
 
-        elif reg == REG_SD_STREAM:
+        elif reg in (REG_SD_STREAM, REG_SD_STREAM_HI):
             had_data = False
             if self.injected_rx:
                 val = self.injected_rx.popleft() & 0xFF
@@ -339,7 +340,7 @@ class SDControllerCPLD(HALDevice):
         reg = addr - self.base
         value &= 0xFF
 
-        if reg in (REG_SD_DATA, REG_SD_STREAM):
+        if reg in (REG_SD_DATA, REG_SD_STREAM, REG_SD_STREAM_HI):
             self.tx_log.append({
                 "tx": value,
                 "cs": self.cs_reg,
@@ -373,7 +374,7 @@ class SDControllerCPLD(HALDevice):
             self._step_spi_engine()
 
         elif reg == REG_SD_CLK_DIV:
-            self.clk_div_reg = value
+            self.clk_div_reg = value & 0x1F
 
     def inject_rx(self, values) -> None:
         for v in values:
