@@ -156,7 +156,7 @@ def test_fuzix_core_micropython_suite(fuzix_python_repl: FuzixRawReplSession, re
         pytest.skip(f"Test not found in MicroPython checkout: {rel_path}")
 
     fuzix_python_repl.reset_globals()
-    runner = f"exec(open('/mptests/{rel_path}').read(), {{}})"
+    runner = f"with open('/mptests/{rel_path}') as _f: _s = _f.read()\nexec(_s, {{}})"
     stdout, stderr = fuzix_python_repl.exec_raw(runner)
 
     if stdout.strip() == "SKIP":

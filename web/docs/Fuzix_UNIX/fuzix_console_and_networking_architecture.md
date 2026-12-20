@@ -2,19 +2,19 @@
 
 ## 1. Executive Summary & Verified Bank `$27` XIP Memory Map
 
-Phase 0 (**On-Demand `tty2`–`tty5` Spawning**), Phase 1 (**Whole-Kernel Bank `$27` XIP + Bank `$00` Table Expansion**), and Phase 2 (**Standalone Local Console `/dev/tty5`**) are **completed and verified**. Prior to XIP, copying executable kernel code into Bank `$00` left only **380 bytes** of combined code/BSS headroom (`$1060..$9FFF` had 234 B free; `$DD00..$FFE3` had 146 B free). Compiling the kernel with Calypsi `--code-model=compact --data-model=small` (`clib-cc-sd.a`) executes 16-bit `JSR`/`RTS` kernel code (including `neo_console.c`) directly out of **Flash Bank `$27`** (`PBR = $27`, `DBR = $00`), shrinking the boot-time Bank `$00` unpack payload to **1,882 bytes** and reclaiming Bank `$00` SRAM for a 12x larger disk buffer cache (`NBUFS = 48`), expanded filesystem tables, and relocated TTY/MUX buffers (`tbuf1..tbuf5` + `mux_st` in `KernelHighRam`) while preserving Monitor's `$00:A400..$00:A61B` layout (measured from `fuzix/build/fuzix.lst` on upstream commit `901db6b0`):
+Phase 0 (**On-Demand `tty2`–`tty5` Spawning**), Phase 1 (**Whole-Kernel Bank `$27` XIP + Bank `$00` Table Expansion**), Phase 2 (**Standalone Local Console `/dev/tty5`**), and Phase 3 (**User-Space Networking via `/dev/sock0`–`/dev/sock3` over NEO-MUX Channel 5**) are **completed and verified**. Prior to XIP, copying executable kernel code into Bank `$00` left only **380 bytes** of combined code/BSS headroom (`$1060..$9FFF` had 234 B free; `$DD00..$FFE3` had 146 B free). Compiling the kernel with Calypsi `--code-model=compact --data-model=small` (`clib-cc-sd.a`) executes 16-bit `JSR`/`RTS` kernel code (including `neo_console.c` and `devsock.c`) directly out of **Flash Bank `$27`** (`PBR = $27`, `DBR = $00`), shrinking the boot-time Bank `$00` unpack payload to **1,900 bytes** and reclaiming Bank `$00` SRAM for a 12x larger disk buffer cache (`NBUFS = 48`), expanded filesystem tables, TTY/MUX buffers (`tbuf1..tbuf5` + `mux_st`), and 4 concurrent socket slots (`sock_tab[4]`) in `KernelHighRam` while preserving Monitor's `$00:A400..$00:A61B` layout (measured from `fuzix/build/fuzix.lst` on upstream commit `901db6b0`):
 
 | Memory Region | Address Range | Used | Capacity | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
 | **Bank 0 `DirectPage` (`ztiny`)** | `$00:0000..$00:00FF` | 20 B | 256 B | **236 B** |
 | **Bank 0 `KernelStack`** | `$00:0200..$00:03FF` | 512 B | 512 B | **0 B** (dedicated) |
-| **Bank 0 `KernelBank0Const` (Tramp/RO)** | `$00:1060..$00:1FFF` | 1,854 B | 4,000 B | **2,146 B** |
+| **Bank 0 `KernelBank0Const` (Tramp/RO)** | `$00:1060..$00:1FFF` | 1,872 B | 4,000 B | **2,128 B** |
 | **Bank 0 `KernelLowRam` (`zbufpool`)** | `$00:2000..$00:9FFF` | 24,960 B | 32,768 B | **7,808 B** |
 | **Bank 0 Shared Monitor/KBD SRAM** | `$00:A400..$00:A61B` | 540 B | 540 B | Shared (`MONRAM` + CH9350) |
-| **Bank 0 `KernelHighRam` (`data`/`zdata`)** | `$00:B000..$00:FFE3` | 12,402 B | 20,452 B | **8,050 B** |
+| **Bank 0 `KernelHighRam` (`data`/`zdata`)** | `$00:B000..$00:FFE3` | 13,558 B | 20,452 B | **6,894 B** |
 | **Bank 0 `Vectors` (Native + Emu)** | `$00:FFE4..$00:FFFF` | 28 B | 28 B | **0 B** (dedicated) |
-| **Flash Bank `$27` Boot Table + Copy** | `$27:0000..$27:0FFF` | 1,914 B | 4,096 B | **2,182 B** |
-| **Flash Bank `$27` `FlashCode` (XIP)** | `$27:1000..$27:FFFF` | 51,214 B | 61,440 B | **10,226 B** |
+| **Flash Bank `$27` Boot Table + Copy** | `$27:0000..$27:0FFF` | 1,932 B | 4,096 B | **2,164 B** |
+| **Flash Bank `$27` `FlashCode` (XIP)** | `$27:1000..$27:FFFF` | 54,497 B | 61,440 B | **6,943 B** |
 | **Userland RAM (`bank65c816`)** | 31 x 64 KiB banks | 64 KiB / proc | 1,984 KiB | **~1.6+ MiB** |
 
 Fixed Bank 0 reservations:
@@ -29,8 +29,8 @@ Fixed Bank 0 reservations:
 ### Core Architectural Principles
 
 1. **Execute 16-bit kernel code in place from Flash Bank `$27` (`PBR = $27`, `DBR = $00`) — Implemented.** Using Calypsi `--code-model=compact --data-model=small`, kernel functions remain pure 16-bit `JSR .kbank`/`RTS` with 2-byte function pointers, while Bank `$00` retains only `bank0_tramp`, `cdata`, `switch`, hardware vectors, and mutable RAM/buffers.
-2. **Use zero additional Flash — Implemented.** `Fuzix_ROM.raw` stays a single 64 KiB Bank `$27` image with a 1,914-byte packed Bank `$00` payload at `$27:0020..$27:0799` and uncompressed XIP `FlashCode` at `$27:1000..$27:D29B` (`VMA = LMA`, 11,620 B free), compatible with the unmodified Monitor/SD-DOS `"FZ81"` loader.
-3. **Scale Bank `$00` kernel buffers while keeping ~16.9 KiB of RAM free — Implemented.** Tightening `KernelBank0Const` to `$00:1060..$00:1FFF` provides a contiguous 32 KiB `KernelLowRam` (`$00:2000..$00:9FFF`) hosting `bufpool[48]` (24,960 B in `zbufpool`), alongside expanded `i_tab[48]`, `of_tab[64]`, `fs_tab[4]`, `tbuf1..tbuf5`, and `mux_st` in `KernelHighRam` (`$00:B000..$00:FFE3`), leaving 16,936 B free across `KernelLowRam` + `KernelHighRam` for future networking drivers.
+2. **Use zero additional Flash — Implemented.** `Fuzix_ROM.raw` stays a single 64 KiB Bank `$27` image with a 1,900-byte packed Bank `$00` payload at `$27:0020..$27:078B` and uncompressed XIP `FlashCode` at `$27:1000..$27:E4E0` (`VMA = LMA`, 54,497 B used, 6,943 B free), compatible with the unmodified Monitor/SD-DOS `"FZ81"` loader.
+3. **Scale Bank `$00` kernel buffers while keeping ~14.4 KiB of RAM free — Implemented.** Tightening `KernelBank0Const` to `$00:1060..$00:1FFF` provides a contiguous 32 KiB `KernelLowRam` (`$00:2000..$00:9FFF`) hosting `bufpool[48]` (24,960 B in `zbufpool`), alongside expanded `i_tab[48]`, `of_tab[64]`, `fs_tab[4]`, `tbuf1..tbuf5`, `mux_st`, and `sock_tab[4]` (`devsock.c`) in `KernelHighRam` (`$00:B000..$00:FFE3`), still leaving 14,702 B free across `KernelLowRam` + `KernelHighRam`.
 4. **Avoid wasting 64 KiB user banks on idle terminals — Implemented.** Secondary TTY sessions (`tty2`–`tty4` over NEO-MUX and `/dev/tty5` standalone local console) spawn lazily on demand via `SIGUSR1` + `NEO_TIOC_CARRIER` and reclaim their 64 KiB banks upon logout/close.
 
 ---
@@ -142,23 +142,20 @@ Under FUZIX `bank65c816`, every active process reserves at least one 64 KiB bank
 | **3** | Future Transport: Teensy Ethernet PCB behind the same `/dev/sock` boundary | ~0.5–1.0 KiB | Enables untethered standalone Ethernet once hardware PCB exists; reuses the exact same userland `libsocket.a` and apps. |
 | **4 (Rejected)** | Option C: Upstream `CONFIG_NET_NATIVE` + `netd-slip` (uIP on 65816) | ~1.5–2.5 KiB RAM + Flash | Even with XIP freeing Bank 0, SLIP requires awkward host NAT/TUN plumbing on macOS and cannot support modern TLS/HTTPS. |
 
-### Proposed Architecture for Option B (`/dev/sock` over NEO-MUX)
+### Implemented Architecture for Option B (`/dev/sock0`–`/dev/sock3` over NEO-MUX Channel 5)
 
-1. **Transport Layer (NEO-MUX Channel 5 over UART A):**
-   * Reuse the existing COBS-framed NEO-MUX v1 framing over UART A by allocating a dedicated binary network channel (e.g., Channel 5).
-   * Keep TTY traffic (`ch 1..4`) and network frames cleanly multiplexed with zero interference.
-   * Execute network frame parsing and command dispatch directly in **Bank `$27` Flash XIP**, keeping only socket descriptor tables and RX/TX ring buffers in Bank 0 RAM.
-2. **Kernel Interface (`/dev/sock`):**
-   * Minimal character device supporting `open()`, `close()`, `read()`, `write()`, and a small `ioctl()` command set (`SOCK_OPEN`, `SOCK_CONNECT`, `SOCK_BIND`, `SOCK_LISTEN`, `SOCK_ACCEPT`, `SOCK_RESOLVE`, `SOCK_SETOPT` including optional host-side TLS).
-   * Supports up to 4–8 concurrent open sockets mapped to host socket IDs.
-3. **Userland Library (`libsocket.a` in `fuzix/tools/build_libc.py`):**
-   * Wraps `/dev/sock` into standard BSD-style C functions (`socket`, `connect`, `send`, `recv`, `close`, `gethostbyname`, etc.) living entirely in userland 64 KiB banks.
-   * Enables MicroPython `socket` / `urequests` plus lightweight FUZIX utilities (`ntpdate` to sync system clock on boot, `httpget` / `wget` with HTTPS support, `nc`, `telnet`, and host file sync).
-4. **Host Proxy (`tools/neo_term.py`):**
-   * Handles Channel 5 RPC frames using Python's standard `socket` and `ssl` modules.
-   * Requires no administrator privileges, no kernel TUN/TAP drivers, and works identically against real hardware over USB or the `aim65_neo_sim` simulator.
-5. **Future Teensy Ethernet Compatibility:**
-   * Because userland apps and `libsocket.a` talk only to `/dev/sock` (using a compact socket RPC command set), adding a Teensy Ethernet PCB later only requires swapping or adding a Teensy backend driver beneath `/dev/sock` without rewriting any userland code.
+1. **Host-Offloaded Stack vs. Upstream `CONFIG_NET_NATIVE` (`netd-slip`):**
+   * Rather than running upstream FUZIX's uIP `netd-slip` stack (which requires host TUN/TAP + NAT setup and cannot terminate modern TLS/HTTPS on a 65C816), networking uses **Option B** across three clean layers:
+   * **Kernel (`fuzix/platform-neo/devsock.c` in Bank `$27` Flash XIP):** Exposes `/dev/sock0`–`/dev/sock3` (major 5, minors 0..3), tunneling binary socket RPCs and payload slices over **NEO-MUX Channel 5** alongside TTY Channels `1..4`. All four blocking `psleep_flags()` loops (`sock_rpc_wait`, `sock_read`, `sock_write`, `SOCK_IOC_ACCEPT`) and `Kernel/tty.c` (`patches/13-kernel-tty-sleep-race.patch`) guard condition-to-sleep transitions with `di()`/`irqrestore()` to prevent lost wakeups.
+   * **Host (`NetProxy` in `tools/neo_term.py`):** Terminates TCP, UDP, DNS, and TLS (`ssl`) using the host OS's native network stack with zero root/TUN/NAT configuration.
+   * **Userland (`fuzix/build/libc/libsocket.a`):** Exposes standard BSD headers (`<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>`, `<netdb.h>`) and functions (`socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `sendto`, `recvfrom`, `gethostbyname`, plus `neo_tls_connect`).
+2. **Shipped Network Utilities & MicroPython Integration:**
+   * **CLI Utilities (`/bin/nc`, `/bin/ntpdate`, `/bin/httpget`):** Built specifically against `libsocket.a` and `/dev/sock0..3` for bidirectional TCP/UDP piping, NTP RTC/system clock sync, and HTTP/HTTPS file downloads to SD card. Standard BSD headers also allow upstream FUZIX socket apps to link against `libsocket.a`.
+   * **MicroPython (`Python/port-fuzix/modsocket_fuzix.c`):** Built-in `import socket` module supporting TCP, UDP, DNS (`getaddrinfo`), and host-offloaded TLS in `/bin/python`.
+3. **Where Network Utilities Can Run:**
+   * **Any tab/pane in `tools/neo_term.py` (`tty1`–`tty4`):** Supported—Channel 5 is shared across the FUZIX kernel, allowing concurrent socket sessions from any shell or MicroPython pane.
+   * **Standalone `/dev/tty5` (RP2040 LCD + CH9350 keyboard):** Supported whenever `tools/neo_term.py` is connected on UART A in NEO-MUX mode to proxy Channel 5.
+   * **Plain serial terminals (`screen`, `minicom`, `picocom`):** Not supported—raw serial emulators do not speak NEO-MUX v1 Channel 5. Untethered networking without `neo_term.py` is addressed by Phase 4 (Teensy Ethernet backend behind the same `/dev/sock` interface).
 
 ---
 
@@ -178,10 +175,10 @@ Under FUZIX `bank65c816`, every active process reserves at least one 64 KiB bank
 * **Delivered:** Bank `$27` XIP CH9350 + RP2040 80x24 VT100 LCD driver (`51,214 B` XIP, `10,226 B` free; `1,882 B` Bank `$00` unpack); 1024-byte `KernelHighRam` CH9350 RX ring (`8,050 B` free) + shared `$00:A400..$00:A61B` Monitor/CH9350 state; two-level soft-masked `di()` (`neo_kern_masked` + VIA T1 mask with `I=0` 31-cycle fast-path ISR) and atomic UART B RTC/LCD arbitration; boot-time LCD tee + dual `bootdev:` input (`!init_process->p_pgrp`); `IRQ4B` probe/drain in `pagemap_init()`, `lowlevel.s`, and `_b0_hard_reset`; `/dev/tty5` `ondemand` `/etc/inittab` entry with bank reclamation on `neo_tty_close(5)`.
 * **Verified:** All 5 tests in `tests/test_fuzix_tty5.py` + full FUZIX regression suite pass (including cycle-accurate 1-byte CPLD latch timing and dual `bootdev:` CH9350 input).
 
-### Phase 3: User-Space Networking (`Option B` — `/dev/sock` over NEO-MUX)
-* **Files:** Bank `$27` XIP MUX-net handler + thin `/dev/sock` char driver (`fuzix/platform-neo/devsock.c`), `fuzix/tools/build_libc.py` (`libsocket.a`), `tools/neo_term.py` (Channel 5 host socket/TLS proxy), userland utilities (`ntpdate`, `httpget`, `nc`), MicroPython `socket` binding.
-* **Deliverables:** Working TCP/UDP/DNS/TLS networking from FUZIX shell and MicroPython over existing USB UART A; auto-time sync via NTP; HTTPS fetch to SD card.
-* **Verification:** Automated `pytest` suite using a local loopback mock HTTP/TCP/NTP server in `neo_term.py` / simulator verifies concurrent sockets, DNS, error handling, and zero regression on TTY MUX traffic.
+### Phase 3: User-Space Networking (`Option B` — `/dev/sock0`–`/dev/sock3` over NEO-MUX Channel 5) (**Completed & Verified**)
+* **Files:** Bank `$27` XIP MUX-net handler + thin `/dev/sock0`–`/dev/sock3` char driver (`fuzix/platform-neo/devsock.c`, `devtty.c`), `fuzix/patches/13-kernel-tty-sleep-race.patch`, `fuzix/tools/build_libc.py` (`libsocket.a` + `<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>`, `<netdb.h>`), `tools/neo_term.py` (`NetProxy` Channel 5 host socket/TLS proxy), userland utilities (`nc`, `ntpdate`, `httpget`), MicroPython `socket` binding (`Python/port-fuzix/modsocket_fuzix.c`), `fuzix/tools/mk_sdcard.py`, `tests/test_fuzix_net.py`.
+* **Delivered:** Working TCP/UDP/DNS/TLS networking from FUZIX shells (`tty1`–`tty4` and tethered `tty5`) and MicroPython over USB UART A (`54,497 B` XIP, `6,943 B` free in Bank `$27`; `1,900 B` Bank `$00` unpack); NTP clock sync (`ntpdate`), HTTP/HTTPS fetch (`httpget`), TCP/UDP netcat (`nc`), and `import socket` in `/bin/python`.
+* **Verified:** Automated `tests/test_fuzix_net.py` loopback mock TCP/UDP/HTTP/TLS/NTP suite + `tests/test_fuzix_mux.py` and `tests/test_fuzix_hardening.py` pass with zero regression on TTY MUX traffic.
 
 ### Phase 4: Optional Standalone Teensy Ethernet Transport (Future Hardware)
 * **Deliverables:** Teensy Ethernet PCB firmware implementing the same compact socket RPC protocol + alternate `/dev/sock` transport backend, giving untethered standalone networking with zero changes to FUZIX userland binaries or MicroPython scripts.

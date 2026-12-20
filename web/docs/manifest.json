@@ -24,7 +24,8 @@
       "name": "CPLD",
       "md": [
         "AIM_65_NEO_CPLD_Specification.md",
-        "RP2040_CPLD_Programmer_Spec.md"
+        "RP2040_CPLD_Programmer_Spec.md",
+        "SD_card_performance_spec.md"
       ],
       "pdf": []
     },
@@ -98,7 +99,7 @@
       "pdf": []
     },
     {
-      "name": "SD-Card Explorer",
+      "name": "SD-Card_Explorer",
       "md": [
         "SD-Card_explorer_manual.md"
       ],
@@ -116,7 +117,8 @@
     {
       "name": "Web-Terminal",
       "md": [
-        "AIM-65_NEO_Web_Terminal.md"
+        "AIM-65_NEO_Web_Terminal.md",
+        "AIM-65_NEO_Web_Terminal_User_Manual.md"
       ],
       "pdf": []
     }

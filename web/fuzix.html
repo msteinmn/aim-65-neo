@@ -3,1118 +3,1039 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 75+ utilities, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, C, Fortran, Go, BASIC, and Assembler.">
 <title>FUZIX · AIM-65 NEO</title>
-<meta name="description" content="FUZIX on the AIM-65 NEO — Linux-like preemptive multitasking Unix on a 65C816 with 59 utilities, Flash auto-boot, and Python, Fortran, C, Go, BASIC, and Assembler.">
+<link rel="canonical" href="https://aim65.caliviaconsult.com/fuzix.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FUZIX · AIM-65 NEO">
+<meta property="og:description" content="Multi-user, preemptive multitasking Unix on the AIM-65 NEO 65C816 — 31 process banks, TCP/IP over UART, 4-channel Web Terminal, and 75+ classic utilities.">
+<meta property="og:url" content="https://aim65.caliviaconsult.com/fuzix.html">
+<meta property="og:image" content="https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FUZIX on the AIM-65 NEO — Multi-User Preemptive Unix on a 65C816","name":"FUZIX · AIM-65 NEO","description":"FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 75+ utilities, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, C, Fortran, Go, BASIC, and Assembler.","url":"https://aim65.caliviaconsult.com/fuzix.html","image":"https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"AIM-65 NEO","url":"https://aim65.caliviaconsult.com/"},"about":{"@type":"SoftwareSourceCode","name":"FUZIX on AIM-65 NEO","codeRepository":"https://github.com/msteinmn/aim-65-neo","programmingLanguage":["65C816 Assembly","C","Python","Fortran","Go","BASIC"],"operatingSystem":"FUZIX 0.5","runtimePlatform":"WDC W65C816S (AIM-65 NEO)"},"audience":{"@type":"EducationalAudience","educationalRole":["student","teacher"]}}</script>
+<noscript><style>.rv{opacity:1!important;transform:none!important}</style></noscript>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo:ital,wght@0,100..900;1,100..900&amp;display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#080c12;
-  --bg2:#0d1219;
-  --panel:#111823;
-  --panel2:#16202e;
-  --border:#1e2d3f;
-  --border2:#2a3f55;
-  --txt:#d4dde8;
-  --txt-dim:#8fa2b5;
-  --txt-faint:#5a6f82;
-  --acc:#4ade80;
-  --acc-dim:#22c55e;
-  --acc-glow:rgba(74,222,128,.12);
-  --amber:#fbbf24;
-  --amber-dim:#f59e0b;
-  --red:#f87171;
-  --cyan:#67e8f9;
-  --term-bg:#0a0f16;
-  --term-border:#1a2736;
-  --mono:'SF Mono','Fira Code','JetBrains Mono','Cascadia Code',Consolas,monospace;
-  --serif:Georgia,'Times New Roman',serif;
-  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
-  --radius:10px;
-  --maxw:1140px;
+  --ink:#04070c; --ink2:#080d15; --surface:#0e1520; --surface2:#131c28;
+  --line:#1e2b3a; --line2:#2a3c50;
+  --text:#e9f1f8; --dim:#9db0c2; --faint:#7b8fa3;
+  --phos:#3ffb8c; --phos-soft:rgba(63,251,140,.16);
+  --blue:#4c9fff; --amber:#ffb454; --red:#ff5f56; --violet:#a97bff;
+  --nav-h:64px;
+  --exo:'Exo','Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:"SF Mono","Fira Code",Menlo,Consolas,monospace;
 }
 *{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{
-  background:var(--bg);color:var(--txt);
-  font-family:var(--serif);font-size:17px;line-height:1.7;
-  -webkit-font-smoothing:antialiased;
-}
-::selection{background:var(--acc);color:#000}
-.container{max-width:var(--maxw);margin:0 auto;padding:0 28px}
-section{padding:88px 0}
-section:nth-child(even){background:var(--bg2)}
-header{
-  position:fixed;top:0;left:0;right:0;z-index:100;
-  background:rgba(8,12,18,.88);backdrop-filter:blur(12px);
-  border-bottom:1px solid var(--border);
-  padding:0 28px;height:56px;display:flex;align-items:center;justify-content:space-between;
-}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none}
-.logo-badge{
-  font-family:var(--mono);font-size:11px;letter-spacing:.5px;
-  color:var(--acc);border:1px solid var(--acc);padding:3px 8px;border-radius:4px;
-}
-.logo-name{font-family:var(--sans);font-weight:700;font-size:15px;color:#fff;letter-spacing:.3px}
-.logo-name span{color:var(--acc);font-weight:400}
-nav{display:flex;align-items:center;gap:24px}
-nav a{
-  font-family:var(--sans);font-size:13px;color:var(--txt-dim);
-  text-decoration:none;transition:color .2s;letter-spacing:.3px;
-}
-nav a:hover{color:var(--acc)}
-nav a.active{color:var(--acc);font-weight:600}
-nav a.gh{
-  border:1px solid var(--border2);padding:5px 12px;border-radius:6px;
-  transition:border-color .2s,color .2s;
-}
-nav a.gh:hover{border-color:var(--acc);color:var(--acc)}
-.hero{
-  min-height:100vh;display:flex;align-items:center;
-  padding-top:80px;padding-bottom:60px;
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 0%,rgba(74,222,128,.06),transparent 60%),
-    var(--bg);
-  position:relative;overflow:hidden;
-}
-.hero::after{
-  content:'';position:absolute;bottom:0;left:0;right:0;height:200px;
-  background:linear-gradient(to top,var(--bg),transparent);pointer-events:none;
-}
-.hero-grid{
-  display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;
-  max-width:var(--maxw);margin:0 auto;padding:0 28px;width:100%;
-}
-.hero-text h1{
-  font-family:var(--mono);font-size:clamp(36px,5vw,58px);font-weight:700;
-  line-height:1.1;letter-spacing:-1px;color:#fff;margin-bottom:20px;
-}
-.hero-text h1 .prompt{color:var(--acc)}
-.hero-text h1 .cursor{
-  display:inline-block;width:3px;height:.85em;background:var(--acc);
-  margin-left:4px;vertical-align:text-bottom;
-  animation:blink 1s step-end infinite;
-}
+html{scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:var(--line2) var(--ink)}
+body{font-family:var(--exo);background:var(--ink);color:var(--text);line-height:1.65;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+body.lock{overflow:hidden}
+section{scroll-margin-top:calc(var(--nav-h) + 20px)}
+img{display:block;max-width:100%}
+a{color:inherit}
+code{font-family:var(--mono);font-size:.88em;color:var(--phos);background:rgba(63,251,140,.08);padding:1px 6px;border-radius:5px;border:1px solid rgba(63,251,140,.18)}
+::-webkit-scrollbar{width:11px;height:9px}
+::-webkit-scrollbar-track{background:var(--ink2)}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:9px;border:2px solid var(--ink2)}
+::-webkit-scrollbar-thumb:hover{background:var(--phos)}
+:focus-visible{outline:2px solid var(--phos);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 26px}
+
+/* atmosphere */
+.aurora{position:fixed;inset:-25%;z-index:0;pointer-events:none;filter:blur(95px);opacity:.48}
+.aurora i{position:absolute;display:block;border-radius:50%;mix-blend-mode:screen}
+.aurora i:nth-child(1){width:54vw;height:54vw;left:-9vw;top:-7vw;background:radial-gradient(circle,rgba(76,159,255,.42),transparent 66%);animation:d1 36s ease-in-out infinite}
+.aurora i:nth-child(2){width:46vw;height:46vw;right:-7vw;top:16vh;background:radial-gradient(circle,rgba(169,123,255,.32),transparent 66%);animation:d2 43s ease-in-out infinite}
+.aurora i:nth-child(3){width:42vw;height:42vw;left:28vw;bottom:-14vw;background:radial-gradient(circle,var(--phos-soft),transparent 68%);animation:d3 49s ease-in-out infinite}
+@keyframes d1{0%,100%{transform:translate(0,0)}50%{transform:translate(9vw,7vh)}}
+@keyframes d2{0%,100%{transform:translate(0,0)}50%{transform:translate(-8vw,10vh)}}
+@keyframes d3{0%,100%{transform:translate(0,0)}50%{transform:translate(6vw,-8vh)}}
+.grain{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* nav */
+.nav{position:fixed;top:0;left:0;right:0;height:var(--nav-h);z-index:70;background:rgba(4,7,12,.78);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav-in{max-width:1180px;margin:0 auto;padding:0 26px;height:100%;display:flex;align-items:center;gap:8px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:16px;letter-spacing:.02em;text-decoration:none;white-space:nowrap}
+.led{width:9px;height:9px;border-radius:50%;background:var(--phos);box-shadow:0 0 10px var(--phos);animation:pulse 2.4s ease-in-out infinite;flex-shrink:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.32}}
+.brand em{font-style:normal;color:var(--phos)}
+.nav-links{display:flex;align-items:center;gap:2px;margin-left:auto}
+.nav-links a{font-size:12.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);text-decoration:none;padding:8px 11px;border-radius:7px;transition:.16s}
+.nav-links a:hover{color:var(--text);background:var(--surface)}
+.nav-links a.on{color:var(--phos)}
+.nav-links a.cta{color:#04140b;background:var(--phos);font-weight:800;box-shadow:0 0 18px var(--phos-soft)}
+.nav-links a.cta:hover{background:#fff;color:var(--ink)}
+.nav-links a.ext{color:var(--faint)}
+@media(max-width:980px){.nav-links a:not(.cta):not(.keep){display:none}}
+
+/* hero */
+.hero{position:relative;z-index:1;min-height:92svh;display:flex;align-items:center;padding:calc(var(--nav-h) + 52px) 0 64px;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:46px;align-items:center;width:100%}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--phos);border:1px solid var(--line2);background:rgba(8,13,21,.74);padding:6px 14px;border-radius:999px;margin-bottom:20px}
+.hero h1{font-family:var(--mono);font-size:clamp(38px,5.4vw,66px);font-weight:800;line-height:1.05;letter-spacing:-.03em;color:#fff;margin-bottom:18px;text-shadow:0 0 50px rgba(63,251,140,.14)}
+.hero h1 .prompt{color:var(--phos)}
+.hero h1 .cursor{display:inline-block;width:4px;height:.82em;background:var(--phos);margin-left:6px;vertical-align:text-bottom;animation:blink 1s step-end infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
-.hero-sub{
-  font-size:19px;color:var(--txt-dim);line-height:1.65;margin-bottom:32px;
-  max-width:520px;
-}
-.hero-sub em{color:var(--amber);font-style:normal;font-weight:600}
-.hero-links{display:flex;gap:14px;flex-wrap:wrap}
-.hero-links a{
-  font-family:var(--sans);font-size:14px;font-weight:600;text-decoration:none;
-  padding:11px 22px;border-radius:8px;transition:all .2s;
-}
-.hero-links .primary{background:var(--acc);color:#000}
-.hero-links .primary:hover{background:#6ee7a0;transform:translateY(-1px)}
-.hero-links .secondary{border:1px solid var(--border2);color:var(--txt)}
-.hero-links .secondary:hover{border-color:var(--acc);color:var(--acc)}
-.hero-specs{display:flex;gap:28px;margin-top:36px;flex-wrap:wrap}
-.hero-spec{font-family:var(--mono);font-size:12px;color:var(--txt-faint);letter-spacing:.5px}
-.hero-spec strong{color:var(--acc);font-size:16px;display:block;letter-spacing:0}
-.terminal{
-  background:var(--term-bg);border:1px solid var(--term-border);
-  border-radius:var(--radius);overflow:hidden;
-  box-shadow:0 24px 64px rgba(0,0,0,.5),0 0 80px rgba(74,222,128,.04);
-  font-family:var(--mono);font-size:13px;line-height:1.65;
-}
-.term-bar{
-  background:#141c26;padding:10px 16px;display:flex;align-items:center;gap:8px;
-  border-bottom:1px solid var(--term-border);
-}
-.term-dot{width:12px;height:12px;border-radius:50%}
+.lede{font-size:clamp(15px,1.55vw,17.5px);color:#c9d8e6;max-width:54ch;line-height:1.68}
+.lede strong{color:#fff}
+.lede em{color:var(--amber);font-style:normal;font-weight:700}
+.hero-cta{display:flex;gap:13px;flex-wrap:wrap;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.03em;text-decoration:none;padding:13px 24px;border-radius:10px;transition:.18s;border:1px solid transparent;cursor:pointer;font-family:var(--exo)}
+.btn-p{background:var(--phos);color:#04140b;box-shadow:0 8px 30px rgba(63,251,140,.24)}
+.btn-p:hover{transform:translateY(-2px);box-shadow:0 14px 40px rgba(63,251,140,.34)}
+.btn-s{border-color:var(--line2);color:var(--text);background:rgba(14,21,32,.74)}
+.btn-s:hover{border-color:var(--phos);color:var(--phos);transform:translateY(-2px)}
+.hero-specs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+.hero-spec{font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase}
+.hero-spec strong{display:block;color:var(--phos);font-size:16px;letter-spacing:0;text-transform:none;margin-bottom:2px}
+
+/* hero terminal */
+.terminal{background:#05090f;border:1px solid var(--line2);border-radius:16px;overflow:hidden;box-shadow:0 0 80px rgba(63,251,140,.08),0 30px 76px rgba(0,0,0,.72);font-family:var(--mono);font-size:12.5px;line-height:1.62}
+.term-bar{background:var(--ink2);padding:11px 16px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.term-dot{width:11px;height:11px;border-radius:50%}
 .term-dot.r{background:#ff5f57}.term-dot.y{background:#febc2e}.term-dot.g{background:#28c840}
-.term-title{
-  flex:1;text-align:center;font-size:11px;color:var(--txt-faint);letter-spacing:.5px;
-}
-.term-body{
-  padding:18px 20px;min-height:340px;color:#c8d6e5;
-  white-space:pre-wrap;word-break:break-word;
-}
-.term-body .p{color:var(--acc)}
+.term-title{flex:1;text-align:center;font-size:10.5px;color:var(--faint);letter-spacing:.12em;text-transform:uppercase}
+.term-body{padding:18px 20px;min-height:360px;color:#c8d6e5;white-space:pre-wrap;word-break:break-word}
+.term-body .p{color:var(--phos)}
 .term-body .c{color:#fff}
-.term-body .out{color:var(--txt-dim)}
+.term-body .out{color:var(--dim)}
 .term-body .hl{color:var(--amber)}
-.term-body .dim{color:var(--txt-faint)}
-.sec-label{
-  font-family:var(--mono);font-size:12px;letter-spacing:2px;text-transform:uppercase;
-  color:var(--acc);margin-bottom:12px;display:flex;align-items:center;gap:10px;
-}
-.sec-label::before{content:'';width:24px;height:1px;background:var(--acc)}
-h2{
-  font-family:var(--sans);font-size:clamp(26px,3.5vw,38px);font-weight:700;
-  color:#fff;line-height:1.2;margin-bottom:16px;letter-spacing:-.3px;
-}
-.sec-intro{
-  font-size:18px;color:var(--txt-dim);max-width:640px;line-height:1.7;margin-bottom:48px;
-}
-.sec-intro strong{color:var(--txt)}
-.card-grid{display:grid;gap:24px}
+.term-body .cy{color:var(--blue)}
+.term-body .dim{color:var(--faint)}
+
+/* ticker */
+.ticker{position:relative;z-index:1;border-block:1px solid var(--line);background:var(--ink2);overflow:hidden;padding:13px 0}
+.ticker-row{display:flex;width:max-content;animation:roll 46s linear infinite;font-family:var(--mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
+.ticker:hover .ticker-row{animation-play-state:paused}
+.ticker-row span{padding:0 26px;white-space:nowrap}
+.ticker-row span b{color:var(--phos);font-weight:600}
+@keyframes roll{to{transform:translateX(-50%)}}
+
+/* sections */
+.sec{position:relative;z-index:1;padding:92px 0}
+.sec-alt{background:linear-gradient(180deg,var(--ink),#070c14 50%,var(--ink))}
+.kicker{font-family:var(--mono);font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--phos);margin-bottom:14px}
+.head{margin-bottom:40px;max-width:74ch}
+.head h2{font-size:clamp(28px,4.2vw,44px);font-weight:800;letter-spacing:-.025em;line-height:1.1}
+.head p{margin-top:14px;color:var(--dim);font-size:15.5px}
+.head p strong{color:var(--text)}
+
+/* showcase stage (Web Terminal — matches index.html la-stage / sd-stage) */
+.wt-stage{position:relative;border:1px solid var(--line2);border-radius:18px;overflow:hidden;background:#03060a;box-shadow:0 0 80px rgba(63,251,140,.09),0 34px 80px rgba(0,0,0,.74);transition:.25s}
+.wt-stage:hover{border-color:rgba(63,251,140,.45);box-shadow:0 0 96px rgba(63,251,140,.14),0 38px 90px rgba(0,0,0,.8)}
+.wt-bar{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--ink2);flex-wrap:wrap}
+.wt-bar .led{width:8px;height:8px}
+.wt-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.wt-title strong{font-size:13.5px;font-weight:700;letter-spacing:.01em;color:var(--text)}
+.wt-title span{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.wt-pills{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;letter-spacing:.1em}
+.wt-pill{padding:3px 9px;border-radius:6px;border:1px solid var(--line2);background:var(--surface);color:var(--dim);white-space:nowrap}
+.wt-pill.live{border-color:rgba(63,251,140,.45);background:var(--phos);color:#04140b;font-weight:800}
+.wt-pill.ok{border-color:rgba(63,251,140,.35);color:var(--phos);background:rgba(63,251,140,.07)}
+.wt-shot{position:relative;padding:18px;background:radial-gradient(85% 75% at 50% 0%,rgba(76,159,255,.12),transparent 65%),#05090f;cursor:zoom-in}
+.wt-shot img{width:100%;height:auto;border-radius:10px;margin:0 auto;box-shadow:0 18px 50px rgba(0,0,0,.7);border:1px solid rgba(42,60,80,.75)}
+.wt-cap{padding:13px 16px;border-top:1px solid var(--line);background:var(--ink2);display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.wt-cap b{font-size:14px;font-weight:700;color:var(--text)}
+.wt-cap span{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--faint)}
+.mini{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;padding:8px 14px;border-radius:9px;border:1px solid var(--line2);background:var(--surface);color:var(--dim);cursor:pointer;transition:.16s;text-decoration:none;display:inline-block}
+.mini:hover{border-color:var(--phos);color:var(--phos);background:var(--surface2)}
+.wt-cap .mini{margin-left:auto}
+@media(max-width:860px){.wt-pills{display:none}}
+@media(max-width:640px){.wt-cap .mini{margin-left:0}.wt-shot{padding:12px}}
+
+/* feature cards */
+.feat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:22px}
+.feat{position:relative;border:1px solid var(--line);border-radius:14px;background:linear-gradient(155deg,var(--surface),var(--ink2));padding:22px;overflow:hidden;transition:.2s}
+.feat:hover{border-color:var(--c,var(--phos));transform:translateY(-3px);box-shadow:0 14px 38px rgba(0,0,0,.45)}
+.feat::after{content:'';position:absolute;right:-48px;bottom:-48px;width:150px;height:150px;border-radius:50%;background:var(--c,var(--phos));opacity:.08;filter:blur(30px);transition:.25s}
+.feat:hover::after{opacity:.17}
+.feat b{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--c,var(--phos));margin-bottom:9px}
+.feat h3{font-size:17.5px;font-weight:700;letter-spacing:-.01em;margin-bottom:8px;color:#fff}
+.feat p{font-size:13.8px;color:var(--dim);line-height:1.58}
+.feat p strong{color:var(--text)}
+.feat .tag{display:inline-block;margin-top:12px;font-family:var(--mono);font-size:10.5px;color:var(--c,var(--phos));background:rgba(63,251,140,.08);border:1px solid rgba(255,255,255,.08);padding:3px 9px;border-radius:6px}
+
+.card-grid{display:grid;gap:18px}
 .card-grid.cols-3{grid-template-columns:repeat(3,1fr)}
 .card-grid.cols-2{grid-template-columns:repeat(2,1fr)}
-.card{
-  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-  padding:28px;transition:border-color .25s,transform .25s,box-shadow .25s;
-  position:relative;overflow:hidden;
-}
-.card:hover{
-  border-color:var(--acc);transform:translateY(-3px);
-  box-shadow:0 12px 32px rgba(0,0,0,.3);
-}
-.card::before{
-  content:'';position:absolute;top:0;left:0;right:0;height:2px;
-  background:linear-gradient(90deg,var(--acc),transparent);opacity:0;transition:opacity .25s;
-}
-.card:hover::before{opacity:1}
-.card-icon{font-size:28px;margin-bottom:14px;display:block}
-.card h3{
-  font-family:var(--sans);font-size:17px;font-weight:700;color:#fff;
-  margin-bottom:10px;
-}
-.card p{font-size:15px;color:var(--txt-dim);line-height:1.6}
-.card p strong{color:var(--txt)}
-.card .tag{
-  display:inline-block;font-family:var(--mono);font-size:11px;
-  color:var(--acc);background:var(--acc-glow);padding:2px 8px;border-radius:4px;
-  margin-top:12px;
-}
-.shell-tabs{display:flex;gap:4px;margin-bottom:0;flex-wrap:wrap}
-.shell-tab{
-  font-family:var(--mono);font-size:13px;padding:10px 20px;
-  background:var(--panel);border:1px solid var(--border);border-bottom:none;
-  border-radius:8px 8px 0 0;color:var(--txt-dim);cursor:pointer;
-  transition:all .2s;
-}
-.shell-tab.active{background:var(--panel2);color:var(--acc);border-color:var(--acc)}
-.shell-panel{
-  background:var(--panel2);border:1px solid var(--border);border-radius:0 var(--radius) var(--radius) var(--radius);
-  padding:28px;display:none;
-}
+
+/* quote */
+.quote{border-left:3px solid var(--phos);padding:16px 24px;margin:34px 0 0;background:linear-gradient(90deg,rgba(63,251,140,.08),transparent);border-radius:0 12px 12px 0}
+.quote p{font-size:18px;font-weight:600;font-style:italic;color:var(--text);line-height:1.55}
+.quote cite{display:block;margin-top:8px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-style:normal}
+
+/* shell tabs */
+.shell-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.shell-tab{font-family:var(--mono);font-size:12px;letter-spacing:.08em;padding:10px 18px;background:var(--surface);border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;color:var(--faint);cursor:pointer;transition:.16s}
+.shell-tab:hover{color:var(--text)}
+.shell-tab.active{background:var(--surface2);color:var(--phos);border-color:var(--phos)}
+.shell-panel{background:var(--surface2);border:1px solid var(--line2);border-radius:0 14px 14px 14px;padding:26px;display:none}
 .shell-panel.active{display:block}
-.shell-panel h4{font-family:var(--sans);font-size:15px;color:#fff;margin-bottom:12px}
-.shell-panel p{font-size:15px;color:var(--txt-dim);margin-bottom:16px;line-height:1.6}
-.shell-panel .example{
-  background:var(--term-bg);border:1px solid var(--term-border);border-radius:6px;
-  padding:14px 16px;font-family:var(--mono);font-size:12px;color:#c8d6e5;
-  white-space:pre;overflow-x:auto;margin-bottom:12px;line-height:1.6;
-}
-.shell-panel .example .p{color:var(--acc)}
-.shell-panel .example .hl{color:var(--amber)}
-.shell-panel .example .out{color:var(--txt-dim)}
-.shell-panel .limit-list{list-style:none;padding:0}
-.shell-panel .limit-list li{
-  font-size:14px;color:var(--txt-dim);padding:4px 0;display:flex;gap:8px;align-items:baseline;
-}
-.shell-panel .limit-list li::before{content:'\2192';color:var(--acc);font-family:var(--mono)}
-.proc-viz{
-  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-  padding:32px;margin-top:24px;
-}
-.proc-row{
-  display:grid;grid-template-columns:60px 60px 60px 1fr 100px;gap:12px;
-  font-family:var(--mono);font-size:13px;padding:8px 12px;border-radius:6px;
-  align-items:center;
-}
-.proc-row.header{
-  color:var(--txt-faint);font-size:11px;letter-spacing:1px;text-transform:uppercase;
-  border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:10px;
-}
-.proc-row:not(.header){transition:background .2s}
-.proc-row:not(.header):hover{background:var(--panel2)}
+.shell-panel h4{font-size:17px;font-weight:700;color:#fff;margin-bottom:10px}
+.shell-panel p{font-size:14.5px;color:var(--dim);margin-bottom:14px;line-height:1.62}
+.example{background:#05090f;border:1px solid var(--line);border-radius:10px;padding:14px 18px;font-family:var(--mono);font-size:12px;color:#c8d6e5;white-space:pre;overflow-x:auto;margin-bottom:12px;line-height:1.62}
+.example .p{color:var(--phos)}.example .hl{color:var(--amber)}.example .out{color:var(--dim)}.example .c{color:#fff}.example .dim{color:var(--faint)}
+.limit-list{list-style:none;padding:0;display:grid;gap:6px}
+.limit-list li{font-size:13.8px;color:var(--dim);display:flex;gap:8px;align-items:baseline}
+.limit-list li::before{content:'→';color:var(--phos);font-family:var(--mono)}
+
+/* process & bank visualization */
+.proc-viz{background:linear-gradient(155deg,var(--surface),var(--ink2));border:1px solid var(--line2);border-radius:16px;padding:28px;margin-top:16px}
+.proc-row{display:grid;grid-template-columns:56px 56px 76px 68px 1fr 94px;gap:12px;font-family:var(--mono);font-size:12.5px;padding:8px 12px;border-radius:8px;align-items:center}
+.proc-row.header{color:var(--faint);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;border-bottom:1px solid var(--line);margin-bottom:6px;padding-bottom:10px}
+.proc-row:not(.header):hover{background:rgba(63,251,140,.05)}
 .proc-row .pid{color:var(--amber)}
-.proc-row .bank{color:var(--cyan)}
+.proc-row .usr{color:var(--blue)}
+.proc-row .bank{color:var(--violet)}
 .proc-row .cmd{color:#fff}
-.proc-row .state{color:var(--acc);font-size:11px}
-.bank-bar{display:flex;gap:3px;margin-top:24px;flex-wrap:wrap}
-.bank-cell{
-  width:28px;height:28px;border-radius:4px;font-family:var(--mono);font-size:9px;
-  display:flex;align-items:center;justify-content:center;
-  border:1px solid var(--border);color:var(--txt-faint);
-  transition:all .2s;cursor:default;
-}
-.bank-cell.kernel{background:rgba(251,191,36,.15);border-color:var(--amber-dim);color:var(--amber)}
-.bank-cell.user{background:rgba(74,222,128,.12);border-color:var(--acc-dim);color:var(--acc)}
-.bank-cell.free{background:var(--panel)}
-.learn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
-.learn-item{
-  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-  padding:24px;transition:border-color .2s;
-}
-.learn-item:hover{border-color:var(--amber)}
-.learn-item .num{
-  font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:10px;
-  letter-spacing:1px;
-}
-.learn-item h4{font-family:var(--sans);font-size:15px;color:#fff;margin-bottom:8px}
-.learn-item p{font-size:14px;color:var(--txt-dim);line-height:1.55}
-.integ-flow{
-  display:flex;align-items:center;justify-content:center;gap:0;flex-wrap:wrap;
-  margin-top:32px;
-}
-.integ-node{
-  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-  padding:18px 24px;text-align:center;min-width:140px;transition:border-color .2s;
-}
-.integ-node:hover{border-color:var(--acc)}
-.integ-node .label{font-family:var(--mono);font-size:12px;color:var(--acc);margin-bottom:4px}
-.integ-node .name{font-family:var(--sans);font-size:14px;color:#fff;font-weight:600}
-.integ-node .sub{font-size:12px;color:var(--txt-faint);margin-top:2px}
-.integ-arrow{font-family:var(--mono);color:var(--txt-faint);padding:0 12px;font-size:18px}
-.integ-node.fuzix-node{border-color:var(--acc);background:var(--acc-glow)}
-.cmd-ref{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
-.cmd-group{
-  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-  padding:24px;
-}
-.cmd-group h4{
-  font-family:var(--sans);font-size:14px;color:var(--acc);margin-bottom:14px;
-  display:flex;align-items:center;gap:8px;
-}
+.proc-row .state{color:var(--phos);font-size:11px}
+.bank-legend{margin-top:22px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--faint)}
+.bank-bar{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:5px;margin-top:12px}
+.bank-cell{height:30px;border-radius:6px;font-family:var(--mono);font-size:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);color:var(--faint);background:var(--ink2);transition:.16s;cursor:default}
+.bank-cell.kernel{background:rgba(255,180,84,.16);border-color:rgba(255,180,84,.55);color:var(--amber);font-weight:700}
+.bank-cell.user{background:rgba(63,251,140,.14);border-color:rgba(63,251,140,.5);color:var(--phos);font-weight:700}
+.bank-cell.free:hover{border-color:var(--line2);color:var(--text)}
+
+/* networking diagram */
+.net-flow{display:flex;align-items:center;justify-content:center;gap:0;flex-wrap:wrap;margin:26px 0 28px}
+.net-node{background:linear-gradient(155deg,var(--surface),var(--ink2));border:1px solid var(--line2);border-radius:14px;padding:16px 20px;text-align:center;min-width:162px;transition:.18s}
+.net-node:hover{border-color:var(--phos);transform:translateY(-2px)}
+.net-node.hi{border-color:var(--phos);background:linear-gradient(155deg,rgba(63,251,140,.14),var(--ink2))}
+.net-node .label{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--phos);margin-bottom:4px}
+.net-node .name{font-size:14.5px;font-weight:700;color:#fff}
+.net-node .sub{font-size:12px;color:var(--faint);margin-top:2px}
+.net-arrow{font-family:var(--mono);color:var(--faint);padding:0 12px;font-size:18px}
+
+/* learning grid */
+.learn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.learn-item{background:linear-gradient(155deg,var(--surface),var(--ink2));border:1px solid var(--line);border-radius:14px;padding:22px;transition:.18s}
+.learn-item:hover{border-color:var(--amber);transform:translateY(-2px)}
+.learn-item .num{font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:8px;letter-spacing:.16em}
+.learn-item h4{font-size:15.5px;font-weight:700;color:#fff;margin-bottom:6px}
+.learn-item p{font-size:13.5px;color:var(--dim);line-height:1.55}
+
+/* command reference */
+.cmd-ref{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.cmd-group{background:linear-gradient(155deg,var(--surface),var(--ink2));border:1px solid var(--line);border-radius:14px;padding:22px}
+.cmd-group h4{font-size:14.5px;font-weight:700;color:var(--phos);margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .cmd-group h4::before{content:'$';font-family:var(--mono);color:var(--amber)}
 .cmd-list{list-style:none;padding:0}
-.cmd-list li{
-  font-family:var(--mono);font-size:12px;padding:5px 0;
-  display:flex;justify-content:space-between;align-items:baseline;gap:12px;
-  border-bottom:1px solid rgba(30,45,63,.5);
-}
+.cmd-list li{font-family:var(--mono);font-size:12px;padding:6px 0;display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid rgba(30,43,58,.6)}
 .cmd-list li:last-child{border-bottom:none}
 .cmd-list .cmd{color:#fff}
-.cmd-list .desc{color:var(--txt-faint);font-size:11px;text-align:right;flex-shrink:0}
-.code-block{
-  background:var(--term-bg);border:1px solid var(--term-border);border-radius:8px;
-  padding:20px 24px;font-family:var(--mono);font-size:13px;line-height:1.7;
-  overflow-x:auto;margin:16px 0;white-space:pre;
+.cmd-list .desc{color:var(--faint);font-size:11px;text-align:right;flex-shrink:0}
+
+.code-block{background:#05090f;border:1px solid var(--line2);border-radius:12px;padding:20px 22px;font-family:var(--mono);font-size:12.5px;line-height:1.68;overflow-x:auto;margin:16px 0;white-space:pre}
+.code-block .p{color:var(--phos)}.code-block .hl{color:var(--amber)}.code-block .out{color:var(--dim)}.code-block .cmt{color:var(--faint)}
+
+/* footer */
+footer{position:relative;z-index:1;border-top:1px solid var(--line);background:var(--ink2);padding:34px 0}
+.f-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.f-links{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+.f-links a{font-size:13px;font-weight:600;color:var(--dim);text-decoration:none}
+.f-links a:hover{color:var(--phos)}
+.f-tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+
+/* lightbox */
+.lb{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:56px 24px;background:rgba(3,6,10,.96);backdrop-filter:blur(10px);opacity:0;transition:opacity .22s}
+.lb.on{opacity:1}
+.lb[hidden]{display:none}
+.lb img{max-width:94vw;max-height:82vh;object-fit:contain;border-radius:12px;border:1px solid var(--line2);box-shadow:0 0 90px rgba(63,251,140,.14),0 30px 80px rgba(0,0,0,.8);transform:scale(.97);transition:transform .26s cubic-bezier(.22,.61,.36,1)}
+.lb.on img{transform:scale(1)}
+.lb-x{position:absolute;top:20px;right:22px;width:44px;height:44px;border-radius:11px;border:1px solid var(--line2);background:var(--surface);color:var(--text);font-size:17px;cursor:pointer;transition:.16s;display:grid;place-items:center}
+.lb-x:hover{border-color:var(--phos);color:var(--phos)}
+.lb-cap{position:absolute;bottom:22px;left:0;right:0;text-align:center;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+
+.rv{opacity:0;transform:translateY(24px);transition:opacity .65s cubic-bezier(.22,.61,.36,1),transform .65s cubic-bezier(.22,.61,.36,1)}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){
+  .rv{opacity:1;transform:none;transition:none}
+  .aurora i,.ticker-row,.led{animation:none}
+  html{scroll-behavior:auto}
 }
-.code-block .p{color:var(--acc)}
-.code-block .hl{color:var(--amber)}
-.code-block .out{color:var(--txt-dim)}
-.code-block .cmt{color:var(--txt-faint)}
-.quote-block{
-  border-left:3px solid var(--acc);padding:20px 28px;margin:32px 0;
-  background:var(--acc-glow);border-radius:0 var(--radius) var(--radius) 0;
+@media(max-width:940px){
+  .hero-grid{grid-template-columns:1fr;gap:34px}
+  .hero-specs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card-grid.cols-3,.card-grid.cols-2,.learn-grid,.cmd-ref{grid-template-columns:1fr}
+  .net-flow{flex-direction:column;gap:8px}
+  .net-arrow{transform:rotate(90deg)}
+  .bank-bar{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .proc-row{grid-template-columns:46px 46px 64px 54px 1fr 78px;font-size:11px;gap:8px}
 }
-.quote-block p{font-size:18px;color:var(--txt);font-style:italic;line-height:1.6}
-.quote-block cite{font-family:var(--sans);font-size:13px;color:var(--txt-faint);display:block;margin-top:10px;font-style:normal}
-footer{border-top:1px solid var(--border);padding:40px 0;background:var(--bg)}
-.footer-inner{
-  display:flex;justify-content:space-between;align-items:center;
-  flex-wrap:wrap;gap:16px;
-}
-.footer-inner p{font-family:var(--sans);font-size:13px;color:var(--txt-faint)}
-.footer-links{display:flex;gap:20px}
-.footer-links a{font-family:var(--sans);font-size:13px;color:var(--txt-dim);text-decoration:none}
-.footer-links a:hover{color:var(--acc)}
-@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
-.fade-up{opacity:0;transform:translateY(24px);transition:opacity .6s ease,transform .6s ease}
-.fade-up.visible{opacity:1;transform:translateY(0)}
-.scroll-hint{
-  position:absolute;bottom:32px;left:50%;transform:translateX(-50%);
-  font-family:var(--mono);font-size:11px;color:var(--txt-faint);
-  letter-spacing:2px;text-transform:uppercase;z-index:2;
-  animation:float 2s ease-in-out infinite;
-}
-@keyframes float{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(6px)}}
-@media(max-width:900px){
-  .hero-grid{grid-template-columns:1fr;gap:36px}
-  .card-grid.cols-3{grid-template-columns:1fr}
-  .card-grid.cols-2{grid-template-columns:1fr}
-  .learn-grid{grid-template-columns:1fr}
-  .cmd-ref{grid-template-columns:1fr}
-  .integ-flow{flex-direction:column;gap:8px}
-  .integ-arrow{transform:rotate(90deg)}
-  .proc-row{grid-template-columns:50px 50px 50px 1fr 80px;font-size:11px}
+@media(max-width:640px){
+  .sec{padding:66px 0}
+  .hero-specs{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>
 </head>
 <body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="grain" aria-hidden="true"></div>
 
-<header>
-  <a href="index.html" class="logo">
-    <span class="logo-badge">AIM-65</span>
-    <span class="logo-name">NEO</span>
-  </a>
-  <nav>
-    <a href="index.html">Story</a>
-    <a href="technical.html">Technical</a>
-    <a href="fuzix.html" class="active">FUZIX</a>
-    <a href="docs.html">Docs</a>
-    <a href="https://github.com/msteinmn/aim-65-neo" class="gh" target="_blank">GitHub ↗</a>
-  </nav>
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="index.html"><span class="led"></span>AIM-65&nbsp;<em>NEO</em></a>
+    <nav class="nav-links">
+      <a href="index.html" class="keep">Story</a>
+      <a href="#networking" data-sec="networking">TCP/IP</a>
+      <a href="#processes" data-sec="processes">Multi-User</a>
+      <a href="#languages" data-sec="languages">Languages</a>
+      <a href="#web-terminal" data-sec="web-terminal">Web Terminal</a>
+      <a href="fuzix.html" class="on keep">FUZIX</a>
+      <a href="docs.html" class="keep">Docs</a>
+      <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer" class="ext">GitHub ↗</a>
+      <a href="technical.html" class="cta">Technical →</a>
+    </nav>
+  </div>
 </header>
 
-<section class="hero" id="hero">
-  <div class="hero-grid">
-    <div class="hero-text">
-      <h1>
-        <span class="prompt">$</span> fuzix<span class="cursor"></span>
-      </h1>
-      <p class="hero-sub">
-        A <em>Linux-like, preemptive multitasking Unix</em> running natively on the AIM-65 NEO's
-        65C816 — complete with 59 classic utilities, real <code>fork()</code> and pipes, Flash Bank $27
-        auto-boot, and a roadmap bringing <em>Python, Fortran, C, Go, BASIC, and Assembler</em>
-        under one transparent kernel you can actually read.
-      </p>
-      <div class="hero-links">
-        <a href="#why" class="primary">Why FUZIX matters ↓</a>
-        <a href="#languages" class="secondary">Languages &amp; tools</a>
+<main>
+  <!-- HERO -->
+  <section class="hero" id="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="eyebrow"><span class="led"></span>FUZIX 0.5 · W65C816S · 2 MB SRAM</div>
+        <h1><span class="prompt">$</span> fuzix<span class="cursor"></span></h1>
+        <p class="lede">
+          A <em>multi-user, preemptive multitasking Unix</em> running natively on the AIM-65 NEO's
+          65C816 — now with <strong>31 concurrent process banks</strong>, <strong>75+ classic Unix utilities</strong>,
+          a <strong>4-channel browser Web Terminal</strong>, <strong>TCP/IP networking over UART</strong>,
+          and <em>MicroPython, C, Fortran, Go, BASIC, and Assembler</em> under one transparent kernel you can actually read.
+        </p>
+        <div class="hero-cta">
+          <a href="#web-terminal" class="btn btn-p">See the Web Terminal ↓</a>
+          <a href="#why" class="btn btn-s">Why FUZIX matters</a>
+        </div>
+        <div class="hero-specs">
+          <div class="hero-spec"><strong>31</strong>Process banks</div>
+          <div class="hero-spec"><strong>75+</strong>Unix utilities</div>
+          <div class="hero-spec"><strong>Multi-user</strong>tty1–tty5</div>
+          <div class="hero-spec"><strong>TCP/IP</strong>Over UART</div>
+          <div class="hero-spec"><strong>Bank $27</strong>Flash XIP</div>
+        </div>
       </div>
-      <div class="hero-specs">
-        <div class="hero-spec"><strong>100 Hz</strong>Preemptive OS</div>
-        <div class="hero-spec"><strong>59+</strong>Unix utilities</div>
-        <div class="hero-spec"><strong>80</strong>POSIX syscalls</div>
-        <div class="hero-spec"><strong>Bank $27</strong>Flash kernel</div>
-        <div class="hero-spec"><strong>6</strong>Languages</div>
+
+      <div class="terminal">
+        <div class="term-bar">
+          <div class="term-dot r"></div>
+          <div class="term-dot y"></div>
+          <div class="term-dot g"></div>
+          <div class="term-title">fuzix@aim65neo — /dev/tty1 (MUX 4CH + TCP/IP)</div>
+        </div>
+        <div class="term-body" id="term-output"></div>
       </div>
     </div>
+  </section>
 
-    <div class="terminal">
-      <div class="term-bar">
-        <div class="term-dot r"></div>
-        <div class="term-dot y"></div>
-        <div class="term-dot g"></div>
-        <div class="term-title">fuzix@aim65neo — /dev/tty1 (115200)</div>
+  <div class="ticker" aria-hidden="true"><div class="ticker-row" id="ticker"></div></div>
+  <!-- WHY IT MATTERS -->
+  <section class="sec sec-alt" id="why">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Why it matters</div>
+        <h2>An operating system you can hold in your head</h2>
+        <p>Modern operating systems are opaque. FUZIX on the AIM-65 NEO is the opposite: every layer —
+           scheduler, file system, shell, device drivers, and network sockets — is small enough to read
+           in an afternoon. For students and educators, that changes <strong>everything</strong> about
+           learning how computers actually work.</p>
       </div>
-      <div class="term-body" id="term-output"></div>
-    </div>
-  </div>
-  <div class="scroll-hint">scroll to explore</div>
-</section>
 
-<section id="why">
-  <div class="container">
-    <div class="sec-label">Why it matters</div>
-    <h2>An operating system you can hold in your head</h2>
-    <p class="sec-intro">
-      Modern operating systems are opaque. FUZIX on the AIM-65 NEO is the opposite:
-      every layer — scheduler, file system, shell, device drivers — is small enough
-      to read in an afternoon. For students and educators, this changes
-      <strong>everything</strong> about how you learn what a computer actually does.
-    </p>
-    <div class="card-grid cols-3">
-      <div class="card fade-up">
-        <span class="card-icon">🔀</span>
-        <h3>Linux-like multitasking you can watch</h3>
-        <p>
-          If you know the Linux command line, you are already at home. FUZIX runs
-          <strong>preemptive concurrent processes</strong> at a 100 Hz VIA timer tick —
-          real <strong>fork, execve, waitpid, pipes, and background jobs (&amp;)</strong> —
-          each isolated in its own 64 KB SRAM bank. Type <strong>ps</strong> and watch the
-          scheduler switch between live processes on real 65C816 hardware.
-        </p>
-        <span class="tag">100 Hz preemptive · fork() · pipe()</span>
+      <div class="card-grid cols-3">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>MULTITASKING</b>
+          <h3>Preemptive Unix you can watch</h3>
+          <p>If you know the Linux command line, you are already at home. FUZIX schedules
+             <strong>concurrent multi-user processes</strong> at a 100 Hz VIA timer tick — real
+             <code>fork</code>, <code>execve</code>, pipes, signals, and background jobs — each isolated
+             in its own 64 KB SRAM bank.</p>
+          <span class="tag">100 Hz preemptive · 31 banks</span>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>TRANSPARENCY</b>
+          <h3>A kernel you can actually read</h3>
+          <p>The entire FUZIX kernel for 65C816 fits in <strong>a few thousand lines of C</strong>.
+             Open the source, find the scheduler, and trace a system call from user space to the
+             kernel and back — no black boxes, just legible code.</p>
+          <span class="tag">source-level transparency</span>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>INTERACTIVE</b>
+          <h3>A classic shell with modern ergonomics</h3>
+          <p>Log straight into <strong><code>fsh</code></strong> — the classic V7 Bourne shell enhanced
+             with line editing, command history, and <strong>Tab completion</strong>. Type a pipeline,
+             then inspect the shell source to see how it parses, forks, and waits.</p>
+          <span class="tag">fsh · sh · tab completion</span>
+        </div>
       </div>
-      <div class="card fade-up">
-        <span class="card-icon">📖</span>
-        <h3>A kernel you can read</h3>
-        <p>
-          The entire FUZIX kernel for 65C816 fits in <strong>a few thousand lines of C</strong>.
-          You can open the source, find the scheduler, trace a system call from
-          user space to the kernel and back. No black boxes. No "it's complicated."
-          Just code you can understand.
-        </p>
-        <span class="tag">source-level transparency</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">⌨️</span>
-        <h3>A shell you can trace</h3>
-        <p>
-          The <strong>V7 Bourne shell</strong> is the ancestor of every modern shell.
-          On FUZIX you can type a pipeline, then read the shell source to see
-          exactly how it parses, forks, redirects, and waits. The commands you use
-          every day become legible.
-        </p>
-        <span class="tag">sh · fsh · ssh</span>
+
+      <div class="quote rv">
+        <p>“A computer you can slow to one instruction per second is a computer you can actually understand. FUZIX adds the one thing missing: an operating system you can understand too.”</p>
+        <cite>— AIM-65 NEO educational philosophy</cite>
       </div>
     </div>
+  </section>
 
-    <div class="quote-block fade-up">
-      <p>"A computer you can slow to one instruction per second is a computer you can actually understand. FUZIX adds the one thing missing: an operating system you can understand too."</p>
-      <cite>— AIM-65 NEO educational philosophy</cite>
-    </div>
-  </div>
-</section>
+  <!-- WHAT FUZIX GIVES YOU -->
+  <section class="sec" id="inside">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Under the hood</div>
+        <h2>What FUZIX gives you on the NEO</h2>
+        <p>FUZIX is not a toy or a teaching skeleton. It is a <strong>working multi-user Unix</strong>
+           with a real filesystem, user accounts, interactive editors, networking, and a 24-bit C runtime.</p>
+      </div>
 
-<section id="inside">
-  <div class="container">
-    <div class="sec-label">Under the hood</div>
-    <h2>What FUZIX actually gives you</h2>
-    <p class="sec-intro">
-      FUZIX is not a toy or a teaching skeleton. It is a <strong>working Unix</strong>
-      with a real file system, real permissions, real signals, and a real process model.
-      Here is what runs on the NEO.
-    </p>
-    <div class="card-grid cols-2">
-      <div class="card fade-up">
-        <span class="card-icon">🐧</span>
-        <h3>Linux-like POSIX &amp; file system</h3>
-        <p>
-          <strong>80 system call wrappers</strong> — <strong>open, read, write, close,
-          lseek, fork, execve, waitpid, pipe, dup, chdir, mkdir, stat, fcntl</strong> —
-          paired with a genuine Unix filesystem: inodes, permissions, hard links, mount
-          points, <code>/dev</code> nodes, and 30-character filenames. Portable POSIX C
-          programs feel right at home.
-        </p>
-        <span class="tag">80 syscalls · POSIX.1-1990 · inodes</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🧰</span>
-        <h3>59 pre-installed Unix utilities</h3>
-        <p>
-          Boot straight into a rich toolkit — <strong>62 entries in <code>/bin</code></strong>
-          (59 compiled binaries plus hard links <code>mv</code>, <code>ln</code>, <code>[</code>):
-          <code>sh</code>, <code>fsh</code>, <code>ls</code>, <code>grep</code>, <code>sed</code>,
-          <code>ed</code>, <code>more</code>, <code>sort</code>, <code>uniq</code>, <code>tr</code>,
-          <code>cut</code>, <code>xargs</code>, <code>tar</code>, <code>dd</code>, <code>tree</code>,
-          <code>ps</code>, <code>free</code>, <code>df</code>, <code>mount</code>, and <code>fsck</code>.
-        </p>
-        <span class="tag">59 binaries + 3 hard links · pipelines</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🔧</span>
-        <h3>Real NEO hardware drivers</h3>
-        <p>
-          TTY driver for DUART Channel A (<code>$A900</code>), 100 Hz preemptive tick
-          from the 65C22 VIA (<code>$A800</code>), CPLD SPI block driver for SD storage
-          (<code>$A0E0</code>), RTC, and POSIX <strong>termios</strong> I/O. Watch a keystroke travel
-          from the UART FIFO through the kernel to your shell's stdin.
-        </p>
-        <span class="tag">termios · /dev/tty1 · /dev/hda1</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🔔</span>
-        <h3>Signals, C library &amp; 24-bit ABI</h3>
-        <p>
-          System V signals (<code>kill</code>, <code>trap</code>, <code>sigaction</code>)
-          and a 248-module Calypsi <strong>24-bit large-model <code>libc.a</code></strong>
-          with native IEEE-754 floating point, and load-time
-          bank relocation — built to scale from tiny filters to full language runtimes.
-        </p>
-        <span class="tag">libc.a (248 modules) · 24-bit ABI</span>
+      <div class="card-grid cols-2">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>MULTI-USER &amp; POSIX</b>
+          <h3>Real logins, permissions &amp; 80 syscalls</h3>
+          <p>Boots via <code>/init</code> and <code>/etc/inittab</code> with <code>getty</code> logins across
+             multiple terminals (<code>/dev/tty1</code>–<code>/dev/tty5</code>). Includes <code>root</code>
+             and <code>neo</code> user accounts, <code>su</code>, <code>sudo</code>, <code>passwd</code>,
+             <code>who</code>, <code>id</code>, and a genuine Unix inode filesystem with 30-character names.</p>
+          <span class="tag">POSIX · su · sudo · inittab</span>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>TOOLKIT</b>
+          <h3>75+ pre-installed Unix utilities</h3>
+          <p>A full command-line environment right in <code>/bin</code>: shells (<code>fsh</code>, <code>sh</code>),
+             screen editors (<code>vile</code>, <code>fleamacs</code>, <code>ed</code>), pagers (<code>less</code>, <code>more</code>),
+             filters (<code>grep</code>, <code>sed</code>, <code>diff</code>, <code>find</code>, <code>sort</code>, <code>cut</code>, <code>xargs</code>),
+             disk tools (<code>tar</code>, <code>dd</code>, <code>fsck</code>, <code>dosread</code>), and network tools
+             (<code>nc</code>, <code>httpget</code>, <code>ntpdate</code>).</p>
+          <span class="tag">75+ binaries · editors · net tools</span>
+        </div>
+        <div class="feat rv" style="--c:var(--violet)">
+          <b>NETWORKING</b>
+          <h3>TCP/IP stack over UART</h3>
+          <p>Multiplexed right alongside the Web Terminal over the existing serial link. FUZIX exposes
+             kernel socket devices (<code>/dev/sock0</code>–<code>/dev/sock3</code>) and a portable C socket
+             library so programs can open TCP/UDP connections, fetch web pages, and sync the clock via NTP.</p>
+          <span class="tag">TCP/UDP · /dev/sock* · libsocket</span>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>HARDWARE &amp; ABI</b>
+          <h3>24-bit C runtime, RTC &amp; FPU</h3>
+          <p>Powered by a 24-bit large-model Calypsi <code>libc.a</code> with IEEE-754 floating point,
+             load-time and fork-time bank relocation, Bank <code>$25</code> Math ROM (plus optional Teensy 4.1
+             hardware FPU via <code>fpu</code>), battery-backed DS3231M RTC, and dual-boot SD storage.</p>
+          <span class="tag">24-bit ABI · DS3231M RTC · FPU</span>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<section id="shells">
-  <div class="container">
-    <div class="sec-label">The shells</div>
-    <h2>Three shells, three weights</h2>
-    <p class="sec-intro">
-      FUZIX ships three shells. The AIM-65 NEO SD image pre-installs both
-      <strong>sh</strong> (36 KB) and <strong>fsh</strong> (41 KB), while keeping
-      <strong>ssh</strong> in mind as a classic study in radical constraint.
-    </p>
+  <!-- TCP/IP OVER UART -->
+  <section class="sec sec-alt" id="networking">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Connected 65C816</div>
+        <h2>TCP/IP networking over UART</h2>
+        <p>Without adding a single wire or Ethernet card, FUZIX communicates with your local network
+           and the internet. The <strong>NEO-MUX</strong> framing protocol shares the USB UART between
+           interactive terminal channels and live TCP/IP streams bridged by the Web Terminal host.</p>
+      </div>
 
-    <div class="shell-tabs">
-      <div class="shell-tab active" data-tab="sh">sh — Bourne</div>
-      <div class="shell-tab" data-tab="fsh">fsh — editing</div>
-      <div class="shell-tab" data-tab="ssh">ssh — rescue</div>
+      <div class="net-flow rv">
+        <div class="net-node hi">
+          <div class="label">FUZIX USERLAND</div>
+          <div class="name">nc · httpget · ntpdate</div>
+          <div class="sub">libsocket + /dev/sock0–3</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">FUZIX KERNEL</div>
+          <div class="name">UART MUX Driver</div>
+          <div class="sub">Frames TTY + TCP/IP</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">USB SERIAL LINK</div>
+          <div class="name">XR68M752 DUART</div>
+          <div class="sub">Single cable · 115200+</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">WEB TERMINAL HOST</div>
+          <div class="name">TCP/IP Concentrator</div>
+          <div class="sub">Bridges to LAN &amp; Internet</div>
+        </div>
+      </div>
+
+      <div class="code-block rv"><span class="cmt"># Sync the AIM-65 NEO clock from the internet via NTP</span>
+<span class="p">#</span> <span class="hl">ntpdate</span> pool.ntp.org
+<span class="out">Synced time: Sun Dec 20 09:46:55 2026</span>
+
+<span class="cmt"># Fetch a web page directly from the 65C816 command line</span>
+<span class="p">#</span> <span class="hl">httpget</span> http://example.com/ | <span class="hl">head</span> -5
+
+<span class="cmt"># Open a raw TCP connection with netcat</span>
+<span class="p">#</span> <span class="hl">nc</span> 127.0.0.1 8080</div>
     </div>
+  </section>
 
-    <div class="shell-panel active" id="panel-sh">
-      <h4>sh — The V7 Bourne Shell</h4>
-      <p>
-        The genuine Unix shell, ported to FUZIX. Full scripting: variables, pipes,
-        redirection, if/for/while/case, functions, traps, and command substitution
-        with backquotes. This is what every modern shell descends from.
-      </p>
-      <div class="example"><span class="p">#</span> <span class="c">for f in /etc/*; do echo "$f"; done</span>
+  <!-- MULTI-USER & 32 BANKS -->
+  <section class="sec" id="processes">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Multi-user process model</div>
+        <h2>Watch multi-user Unix run across 32 banks</h2>
+        <p>The NEO's full <strong>2 MB of SRAM</strong> is divided into <strong>32 banks of 64 KB</strong>.
+           <strong>Bank 0</strong> hosts the FUZIX kernel data, hardware I/O, and the active process's
+           Direct Page and stack, while <strong>Banks 1–31</strong> provide <strong>31 isolated user process
+           banks</strong> (1,984 KiB available) — enough for multiple simultaneous logged-in users,
+           pipelines, editors, and multi-bank programs like MicroPython with zero swapping.</p>
+      </div>
+
+      <div class="proc-viz rv">
+        <div class="proc-row header">
+          <span>PID</span><span>UID</span><span>TTY</span><span>BANK</span><span>COMMAND</span><span>STATE</span>
+        </div>
+        <div class="proc-row">
+          <span class="pid">1</span><span class="usr">root</span><span class="dim">—</span><span class="bank">$01</span>
+          <span class="cmd">/init</span><span class="state">sleeping</span>
+        </div>
+        <div class="proc-row">
+          <span class="pid">3</span><span class="usr">root</span><span class="dim">tty1</span><span class="bank">$02</span>
+          <span class="cmd">-fsh</span><span class="state">sleeping</span>
+        </div>
+        <div class="proc-row">
+          <span class="pid">4</span><span class="usr">neo</span><span class="dim">tty2</span><span class="bank">$03</span>
+          <span class="cmd">-fsh</span><span class="state">sleeping</span>
+        </div>
+        <div class="proc-row">
+          <span class="pid">5</span><span class="usr">root</span><span class="dim">tty3</span><span class="bank">$04</span>
+          <span class="cmd">-fsh</span><span class="state">sleeping</span>
+        </div>
+        <div class="proc-row">
+          <span class="pid">7</span><span class="usr">root</span><span class="dim">tty3</span><span class="bank">$05</span>
+          <span class="cmd">ps -al</span><span class="state">running</span>
+        </div>
+
+        <div class="bank-legend">
+          2 MB SRAM = 32 × 64 KB banks · Bank 0 = Kernel + I/O + Active Stack · Banks 1–31 = Active FUZIX Process Pool (1,984 KiB · 31 processes max)
+        </div>
+        <div class="bank-bar" id="bankBar"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SHELLS -->
+  <section class="sec sec-alt" id="shells">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Interactive shells</div>
+        <h2>Two pre-installed shells, one classic lineage</h2>
+        <p>Users log straight into <strong><code>fsh</code></strong> by default — bringing line editing,
+           history, and Tab completion to the classic V7 Bourne shell — with pure <strong><code>sh</code></strong>
+           right alongside it in <code>/bin</code>.</p>
+      </div>
+
+      <div class="shell-tabs">
+        <button class="shell-tab active" type="button" data-tab="fsh">fsh — Default interactive shell</button>
+        <button class="shell-tab" type="button" data-tab="sh">sh — Classic V7 Bourne</button>
+      </div>
+
+      <div class="shell-panel active" id="panel-fsh">
+        <h4>fsh — V7 Bourne + Line Editing, History &amp; Tab Completion</h4>
+        <p>The default login shell for both <code>root</code> and <code>neo</code>. Combines authentic
+           Unix scripting (pipes, redirection, wildcards, loops, traps, and functions) with interactive
+           readline editing, command history, and Tab completion for commands and paths.</p>
+        <div class="example"><span class="p">$</span> <span class="c">ls /etc/&lt;Tab&gt;</span>
+<span class="out">group    inittab  issue    motd     passwd   profile  termcap</span>
+
+<span class="p">$</span> <span class="c">whoami; sudo id</span>
+<span class="out">neo
+uid=0(root) gid=100(neo) egid=0(root)</span></div>
+        <p style="font-size:13px;color:var(--faint);margin-bottom:0">
+          Configured in <code>/etc/passwd</code> as <code>/bin/fsh</code>; sources <code>/etc/profile</code>
+          at login for <code>PATH</code>, <code>TERM=vt100</code>, and terminal settings.
+        </p>
+      </div>
+
+      <div class="shell-panel" id="panel-sh">
+        <h4>sh — The Classic V7 Bourne Shell</h4>
+        <p>The unvarnished ancestor of every modern Unix shell. Ideal for running portable scripts
+           and for studying how a complete shell parses commands, builds pipelines, and manages child
+           processes in minimal memory.</p>
+        <div class="example"><span class="p">#</span> <span class="c">for f in /etc/*; do echo "$f"; done</span>
 <span class="out">/etc/group
+/etc/inittab
+/etc/issue
 /etc/motd
-/etc/mtab
 /etc/passwd
 /etc/profile</span>
 
-<span class="p">#</span> <span class="c">ls /bin | head -5</span>
-<span class="out">[
-basename
-cal
-cat
-chmod</span>
-
-<span class="p">#</span> <span class="c">ps | grep sh</span>
-<span class="out">2  1  -sh</span></div>
-      <p style="font-size:13px;color:var(--txt-faint)">
-        Launched as login shell <code>-sh</code> by <code>/init</code>, sourcing
-        <code>/etc/profile</code> (<code>PATH=/bin:/usr/bin:.</code> and
-        <code>CTTY=/dev/tty1</code>) then <code>/.profile</code>. No arrays, no
-        <code>~</code> expansion, no <code>$()</code> — classic V7 Unix, deliberately.
-      </p>
-    </div>
-
-    <div class="shell-panel" id="panel-fsh">
-      <h4>fsh — Bourne + Line Editing</h4>
-      <p>
-        The same V7 Bourne shell compiled with <code>-DBUILD_FSH</code> and linked
-        against <code>libreadline.a</code> (<code>rl_edit</code>). Pre-installed as
-        <code>/bin/fsh</code> on <code>build/fuzix_sd.img</code> for cursor movement
-        and in-place line editing at the prompt.
-      </p>
-      <div class="example"><span class="p">#</span> <span class="c">exec fsh</span>
-<span class="p">#</span> <span class="c">ls -l /etc</span>  <span class="dim">← edit in place before pressing Enter</span></div>
-      <p style="font-size:13px;color:var(--txt-faint)">
-        Recommended for interactive sessions. Add <strong>exec fsh</strong> to
-        <code>/.profile</code> to start in <code>fsh</code> automatically at boot.
-      </p>
-    </div>
-
-    <div class="shell-panel" id="panel-ssh">
-      <h4>ssh — The Simple Shell</h4>
-      <p>
-        A minimal rescue shell from the UZI lineage (available upstream; not needed on
-        the 2 MB NEO). <strong>128-byte line buffer, 16 arguments max, no pipes, no
-        wildcards, no scripts.</strong> Just enough to navigate, run a command, and
-        recover — a classic lesson in radical constraint.
-      </p>
-      <div class="example"><span class="p">ssh$</span> <span class="c">cd /bin</span>
-<span class="p">ssh$</span> <span class="c">ls</span>
-<span class="out">sh  ls  cat  grep  wc  ed</span>
-<span class="p">ssh$</span> <span class="c">sync</span></div>
-      <ul class="limit-list">
-        <li>No pipes — commands run alone</li>
-        <li>No globbing — type exact filenames</li>
-        <li>No scripts — interactive only</li>
-        <li>Built-ins: cd, exit, sync, umask, kill, fg, bg</li>
-        <li>Reads ~/.sshrc on login</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section id="processes">
-  <div class="container">
-    <div class="sec-label">Process model</div>
-    <h2>Watch Unix multitask on 32 banks</h2>
-    <p class="sec-intro">
-      The NEO's 2 MB of SRAM provides <strong>32 banks of 64 KB</strong>.
-      <strong>Bank 0</strong> holds the FUZIX kernel, hardware I/O (<code>$A000–$AFFF</code>),
-      and the active process's isolated 2.5 KB Direct Page and stack (<code>$0600–$0FFF</code>).
-      User processes live in private banks (<code>$1000–$EFFF</code>, 56 KB each) —
-      <strong>16 concurrent process banks</strong> (1,024 KB) active today and expandable
-      across the full 2 MB, with load-time 24-bit bank relocation and zero swapping.
-    </p>
-
-    <div class="proc-viz fade-up">
-      <div class="proc-row header">
-        <span>PID</span><span>PPID</span><span>BANK</span><span>COMMAND</span><span>STATE</span>
-      </div>
-      <div class="proc-row">
-        <span class="pid">1</span><span class="dim">0</span><span class="bank">$01</span>
-        <span class="cmd">/init</span><span class="state">sleeping</span>
-      </div>
-      <div class="proc-row">
-        <span class="pid">2</span><span class="dim">1</span><span class="bank">$02</span>
-        <span class="cmd">-sh</span><span class="state">sleeping</span>
-      </div>
-      <div class="proc-row">
-        <span class="pid">4</span><span class="dim">2</span><span class="bank">$03</span>
-        <span class="cmd">fsh</span><span class="state">sleeping</span>
-      </div>
-      <div class="proc-row">
-        <span class="pid">6</span><span class="dim">4</span><span class="bank">$04</span>
-        <span class="cmd">ps</span><span class="state">running</span>
-      </div>
-
-      <div style="margin-top:20px;font-family:var(--sans);font-size:13px;color:var(--txt-faint)">
-        2 MB SRAM = 32 × 64 KB banks · Bank 0 = kernel + I/O + active user stack · Banks 1–16 = active FUZIX pool (MAX_MAPS=16) · Banks 17–31 = expansion SRAM
-      </div>
-      <div class="bank-bar">
-        <div class="bank-cell kernel" title="Bank 0: FUZIX Kernel + I/O + Active User DP/Stack">0</div>
-        <div class="bank-cell user" title="Bank 1: /init (PID 1)">1</div>
-        <div class="bank-cell user" title="Bank 2: -sh (PID 2)">2</div>
-        <div class="bank-cell user" title="Bank 3: fsh (PID 4)">3</div>
-        <div class="bank-cell user" title="Bank 4: ps (PID 6)">4</div>
-        <div class="bank-cell free" title="Bank 5: Free FUZIX process bank">5</div>
-        <div class="bank-cell free" title="Bank 6: Free FUZIX process bank">6</div>
-        <div class="bank-cell free" title="Bank 7: Free FUZIX process bank">7</div>
-        <div class="bank-cell free" title="Bank 8: Free FUZIX process bank">8</div>
-        <div class="bank-cell free" title="Bank 9: Free FUZIX process bank">9</div>
-        <div class="bank-cell free" title="Bank 10: Free FUZIX process bank">10</div>
-        <div class="bank-cell free" title="Bank 11: Free FUZIX process bank">11</div>
-        <div class="bank-cell free" title="Bank 12: Free FUZIX process bank">12</div>
-        <div class="bank-cell free" title="Bank 13: Free FUZIX process bank">13</div>
-        <div class="bank-cell free" title="Bank 14: Free FUZIX process bank">14</div>
-        <div class="bank-cell free" title="Bank 15: Free FUZIX process bank">15</div>
-        <div class="bank-cell free" title="Bank 16: Free FUZIX process bank">16</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 17: Expansion SRAM">17</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 18: Expansion SRAM">18</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 19: Expansion SRAM">19</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 20: Expansion SRAM">20</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 21: Expansion SRAM">21</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 22: Expansion SRAM">22</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 23: Expansion SRAM">23</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 24: Expansion SRAM">24</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 25: Expansion SRAM">25</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 26: Expansion SRAM">26</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 27: Expansion SRAM">27</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 28: Expansion SRAM">28</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 29: Expansion SRAM">29</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 30: Expansion SRAM">30</div>
-        <div class="bank-cell free" style="opacity:.45" title="Bank 31: Expansion SRAM">31</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="languages">
-  <div class="container">
-    <div class="sec-label">Languages &amp; runtimes</div>
-    <h2>Python, Fortran, C, Go, BASIC, and Assembler</h2>
-    <p class="sec-intro">
-      The AIM-65 NEO is built to be a true multi-language workstation. Because FUZIX on the NEO
-      uses a <strong>24-bit large-model relocatable ABI</strong>, our existing NEO language runtimes
-      and FUZIX's native compilers can come together under one multitasking Unix shell —
-      turning separate boot personalities into concurrent processes you can pipe and script together.
-    </p>
-    <div class="card-grid cols-3">
-      <div class="card fade-up">
-        <span class="card-icon">🐍</span>
-        <h3>Python</h3>
-        <p>
-          <strong>MicroPython (v1.29.0)</strong> already builds and runs on the AIM-65 NEO.
-          Extending our 24-bit FUZIX loader to multi-bank executables brings interactive
-          Python directly into Unix processes and shell pipelines.
-        </p>
-        <span class="tag">MicroPython · multi-bank roadmap</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">📐</span>
-        <h3>Fortran</h3>
-        <p>
-          The NEO's <strong>Fortran</strong> compiler and IEEE-754 single-precision math
-          library — backed by our Bank <code>$25</code> Math ROM and optional Teensy 4.1
-          hardware FPU — target the same 24-bit ABI for scientific computing under Unix.
-        </p>
-        <span class="tag">Fortran · IEEE-754 FP</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">⚙️</span>
-        <h3>C</h3>
-        <p>
-          All 59 userland commands and our 248-module <code>libc.a</code> compile today
-          with <strong>Calypsi 65816 C</strong> (full floating point and 64-bit
-          <code>long long</code>), alongside FUZIX's native <code>cc</code> toolchain path.
-        </p>
-        <span class="tag">Calypsi 24-bit C · libc.a · cc</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🐹</span>
-        <h3>Go</h3>
-        <p>
-          The AIM-65 NEO's custom <strong>Go VM</strong> builds in the same repository
-          and fits cleanly onto the multi-bank 24-bit FUZIX loader for running modern,
-          structured Go programs as ordinary Unix processes.
-        </p>
-        <span class="tag">NEO Go VM · multi-bank roadmap</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">💻</span>
-        <h3>BASIC</h3>
-        <p>
-          Classic Rockwell <strong>BASIC</strong> lives in Flash Bank <code>$21</code>,
-          and FUZIX adds disk-loaded BASIC processes so you can launch programs from
-          <code>sh</code>, redirect output, or pipe results into <code>grep</code> and <code>sort</code>.
-        </p>
-        <span class="tag">Bank $21 ROM + Unix process</span>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🔩</span>
-        <h3>Assembler</h3>
-        <p>
-          Native <strong>65C816 Assembler</strong> powers the kernel, syscall traps,
-          and Bank <code>$21</code> Assembler ROM — paired with FUZIX's assembler and
-          linker tools so students can move seamlessly from opcodes to POSIX.
-        </p>
-        <span class="tag">65C816 native · bare-metal to OS</span>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="learn">
-  <div class="container">
-    <div class="sec-label">For students &amp; educators</div>
-    <h2>What you can actually learn here</h2>
-    <p class="sec-intro">
-      FUZIX on the NEO is not a demo. It is a <strong>complete teaching platform</strong>
-      for operating system concepts. Every topic below can be explored interactively,
-      then traced through the kernel source.
-    </p>
-    <div class="learn-grid">
-      <div class="learn-item fade-up">
-        <div class="num">01</div>
-        <h4>Process lifecycle</h4>
-        <p>fork creates a copy, exec replaces it, wait collects it. Run the commands, then read the kernel code that makes it happen.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">02</div>
-        <h4>Pipes &amp; redirection</h4>
-        <p>Build a pipeline. Then trace how the shell creates pipe file descriptors and connects stdout to stdin across processes.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">03</div>
-        <h4>File system internals</h4>
-        <p>Inodes, superblocks, directory entries, permissions. Use fsck, read the mkfs source, understand how files live on disk.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">04</div>
-        <h4>Signals &amp; traps</h4>
-        <p>Send SIGINT, catch it with trap, understand how Ctrl-C reaches a running program through the kernel.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">05</div>
-        <h4>Memory banking</h4>
-        <p>No MMU? No problem. Watch the 65C816 switch banks to give each process its own 64 KB address space.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">06</div>
-        <h4>Shell scripting</h4>
-        <p>Write real shell scripts with variables, loops, conditionals, and functions — the same Bourne shell from 1979.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">07</div>
-        <h4>System calls</h4>
-        <p>Every open, read, write, close is a visible kernel entry point. Trace one from user space through the dispatcher.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">08</div>
-        <h4>Resource constraints</h4>
-        <p>64 KB per process, 128-byte buffers in the rescue shell. Learn what matters when resources are scarce.</p>
-      </div>
-      <div class="learn-item fade-up">
-        <div class="num">09</div>
-        <h4>Kernel source reading</h4>
-        <p>The entire kernel is a few thousand lines of C. Assign students to find the scheduler, the syscall table, the driver interface.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="fits">
-  <div class="container">
-    <div class="sec-label">On the NEO</div>
-    <h2>How FUZIX fits the AIM-65 NEO</h2>
-    <p class="sec-intro">
-      FUZIX lives right inside the NEO's 512 KB Flash in <strong>Bank $27</strong>
-      alongside the Monitor, SD-DOS, Language ROMs, and Math ROM. At power-on,
-      the firmware inspects the SD card automatically: insert a FUZIX SD card to
-      boot straight into Unix, or insert a FAT16 card (or hold <strong>ESC</strong>)
-      to stay in the AIM-65 Monitor.
-    </p>
-
-    <div class="integ-flow fade-up">
-      <div class="integ-node">
-        <div class="label">POWER ON</div>
-        <div class="name">CPLD Reset</div>
-        <div class="sub">$FFFC → Bank $20</div>
-      </div>
-      <div class="integ-arrow">→</div>
-      <div class="integ-node">
-        <div class="label">BANK $20</div>
-        <div class="name">Monitor &amp; SD-DOS</div>
-        <div class="sub">Reads SD LBA 0 MBR</div>
-      </div>
-      <div class="integ-arrow">→</div>
-      <div class="integ-node">
-        <div class="label">AUTO-DETECT</div>
-        <div class="name">Boot Choice</div>
-        <div class="sub">FAT16 or ESC → Monitor</div>
-      </div>
-      <div class="integ-arrow">→</div>
-      <div class="integ-node">
-        <div class="label">BANK $27</div>
-        <div class="name">Fuzix_ROM.raw</div>
-        <div class="sub">MVN unpack → Bank 0</div>
-      </div>
-      <div class="integ-arrow">→</div>
-      <div class="integ-node fuzix-node">
-        <div class="label">FUZIX 0.5</div>
-        <div class="name">Unix Shell</div>
-        <div class="sub">/dev/hda1 → /init → -sh</div>
-      </div>
-    </div>
-
-    <div class="card-grid cols-3" style="margin-top:40px">
-      <div class="card fade-up">
-        <span class="card-icon">💾</span>
-        <h3>Auto-detecting SD card</h3>
-        <p>
-          <code>build/fuzix_sd.img</code> formats a 4,096-block FUZIX rootfs in MBR
-          partition 1 (type <code>$7F</code>) with 59 binaries (+ 3 hard links). Swap in
-          an SD-DOS FAT16 card — or press any key at reset — and the NEO enters the
-          Monitor <code>&lt;</code> prompt instead.
-        </p>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🖥️</span>
-        <h3>Same terminal &amp; timer</h3>
-        <p>
-          DUART Channel A and the USB bridge carry the FUZIX console at 115200 baud
-          just like the Monitor, while the 65C22 VIA generates the 100 Hz preemptive
-          scheduler tick.
-        </p>
-      </div>
-      <div class="card fade-up">
-        <span class="card-icon">🏦</span>
-        <h3>Dedicated Flash Bank $27</h3>
-        <p>
-          <code>Fuzix_ROM.raw</code> packs the 39.6 KB kernel (with <code>FZ81</code>
-          header and CRC16) into Bank <code>$27</code> of the 512 KB SST39VF040 Flash —
-          sharing the chip with Monitor/SD-DOS (<code>$20</code>), Language ROMs
-          (<code>$21–$24</code>), and Math ROM (<code>$25</code>), while leaving Bank
-          <code>$26</code> free for <code>FLASHRAW</code>.
-        </p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="reference">
-  <div class="container">
-    <div class="sec-label">Quick reference</div>
-    <h2>Commands you'll use</h2>
-    <p class="sec-intro">
-      Everything you need for a first session — Linux-style pipelines, file tools,
-      and system inspection. All 59 binaries (+ hard links <code>mv</code>,
-      <code>ln</code>, <code>[</code>) are pre-installed in <code>/bin</code> on
-      <code>build/fuzix_sd.img</code>.
-    </p>
-    <div class="cmd-ref">
-      <div class="cmd-group fade-up">
-        <h4>System &amp; processes</h4>
-        <ul class="cmd-list">
-          <li><span class="cmd">ps / kill</span><span class="desc">list &amp; signal processes</span></li>
-          <li><span class="cmd">free / uptime</span><span class="desc">memory &amp; system uptime</span></li>
-          <li><span class="cmd">df / du</span><span class="desc">disk space &amp; usage</span></li>
-          <li><span class="cmd">mount / fsck</span><span class="desc">filesystems &amp; checks</span></li>
-          <li><span class="cmd">uname -a</span><span class="desc">kernel info</span></li>
-          <li><span class="cmd">stty -a / date / cal</span><span class="desc">terminal &amp; clock</span></li>
-        </ul>
-      </div>
-      <div class="cmd-group fade-up">
-        <h4>Files, editors &amp; pipelines</h4>
-        <ul class="cmd-list">
-          <li><span class="cmd">ls -l /bin</span><span class="desc">list all 62 entries</span></li>
-          <li><span class="cmd">cat / more / tree</span><span class="desc">view, page &amp; browse</span></li>
-          <li><span class="cmd">ed / sed / grep / fgrep</span><span class="desc">edit &amp; search text</span></li>
-          <li><span class="cmd">tar -cf / dd / cksum</span><span class="desc">archive &amp; disk I/O</span></li>
-          <li><span class="cmd">head -5 / tail / cut / tr</span><span class="desc">slice &amp; transform</span></li>
-          <li><span class="cmd">sort / uniq / wc / xargs</span><span class="desc">classic Unix filters</span></li>
-        </ul>
-      </div>
-      <div class="cmd-group fade-up">
-        <h4>Pipes &amp; redirection</h4>
-        <ul class="cmd-list">
-          <li><span class="cmd">cmd1 | cmd2</span><span class="desc">connect stdout to stdin</span></li>
-          <li><span class="cmd">cmd > file</span><span class="desc">redirect stdout</span></li>
-          <li><span class="cmd">cmd 2> file</span><span class="desc">redirect stderr</span></li>
-          <li><span class="cmd">cmd < file</span><span class="desc">redirect stdin</span></li>
-          <li><span class="cmd">cmd &amp;</span><span class="desc">run in background</span></li>
-        </ul>
-      </div>
-      <div class="cmd-group fade-up">
-        <h4>Scripting</h4>
-        <ul class="cmd-list">
-          <li><span class="cmd">sh script</span><span class="desc">run a shell script</span></li>
-          <li><span class="cmd">. script</span><span class="desc">source in current shell</span></li>
-          <li><span class="cmd">export VAR</span><span class="desc">export variable</span></li>
-          <li><span class="cmd">trap 'cmd' 2</span><span class="desc">catch SIGINT</span></li>
-          <li><span class="cmd">chmod +x script</span><span class="desc">make executable</span></li>
+<span class="p">#</span> <span class="c">ls /bin | wc -l</span>
+<span class="out">82</span></div>
+        <ul class="limit-list">
+          <li>Full V7 scripting: variables, pipes, redirection, if/for/while/case, traps</li>
+          <li>Classic backquote command substitution and clean POSIX exit handling</li>
+          <li>Small footprint — easy to read end to end as a classroom case study</li>
         </ul>
       </div>
     </div>
+  </section>
 
-    <div style="margin-top:36px">
-      <h3 style="font-family:var(--sans);font-size:16px;color:#fff;margin-bottom:14px">
-        Try your first shell script
-      </h3>
-      <div class="code-block"><span class="cmt">#!/bin/sh</span>
-<span class="cmt"># system-report: a first FUZIX script</span>
-<span class="hl">echo</span> "=== NEO System Report ==="
-<span class="hl">echo</span> "Date: `<span class="hl">date</span>`"
-<span class="hl">echo</span> "Uptime: `<span class="hl">uptime</span>`"
-<span class="hl">echo</span> ""
-<span class="hl">echo</span> "Processes:"
-<span class="hl">ps</span>
-<span class="hl">echo</span> ""
-<span class="hl">echo</span> "Disk:"
-<span class="hl">df</span></div>
+  <!-- LANGUAGES -->
+  <section class="sec" id="languages">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Languages &amp; runtimes</div>
+        <h2>Python, C, Fortran, Go, BASIC, and Assembler</h2>
+        <p>Because FUZIX on the NEO uses a <strong>24-bit large-model relocatable ABI</strong> with
+           multi-bank executable support, classic and modern languages run side by side on the same
+           board — turning the AIM-65 NEO into a true multi-language Unix workstation.</p>
+      </div>
+
+      <div class="card-grid cols-3">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>RUNNING TODAY</b>
+          <h3>Python (MicroPython)</h3>
+          <p><strong>MicroPython</strong> builds and runs natively under FUZIX as a multi-bank executable
+             (<code>/bin/python</code>), bringing an interactive Python 3 REPL and scripts directly into
+             Unix processes and pipelines.</p>
+          <span class="tag">/bin/python · multi-bank</span>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>SYSTEMS &amp; APPS</b>
+          <h3>C (Calypsi 24-bit)</h3>
+          <p>The entire FUZIX kernel, 75+ userland utilities, <code>libc.a</code>, and <code>libsocket</code>
+             compile with <strong>Calypsi 65816 C</strong> — with full IEEE-754 floating point, 64-bit
+             integers, and clean POSIX headers.</p>
+          <span class="tag">Calypsi 65816 · libc.a</span>
+        </div>
+        <div class="feat rv" style="--c:var(--violet)">
+          <b>SCIENTIFIC</b>
+          <h3>Fortran 77</h3>
+          <p>The NEO's native <strong>Fortran</strong> compiler and IEEE-754 math library — backed by the
+             Bank <code>$25</code> Math ROM and optional Teensy 4.1 hardware FPU — bring classic scientific
+             computing to the 65C816.</p>
+          <span class="tag">Fortran · IEEE-754 · FPU</span>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>MODERN VM</b>
+          <h3>Go</h3>
+          <p>The AIM-65 NEO's custom <strong>Go VM</strong> shares the same repository and 24-bit
+             architecture, providing a structured, modern language alongside classic Unix tools.</p>
+          <span class="tag">NEO Go VM</span>
+        </div>
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>HERITAGE</b>
+          <h3>BASIC, Forth &amp; Pascal</h3>
+          <p>Original 1978 Rockwell <strong>BASIC</strong>, <strong>Forth + Math Pack</strong>,
+             <strong>PL/65</strong>, and <strong>Pascal</strong> live right alongside FUZIX in the
+             same 512 KB Flash — switchable at boot or via dual-boot SD card.</p>
+          <span class="tag">Banks $21–$24 ROMs</span>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>BARE METAL TO OS</b>
+          <h3>65C816 Assembler</h3>
+          <p>Native <strong>65C816 Assembly</strong> drives the kernel traps, bank switching, and
+             Monitor ROM — letting students move seamlessly from raw opcodes to multitasking Unix.</p>
+          <span class="tag">W65C816S native</span>
+        </div>
+      </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<section id="start">
-  <div class="container">
-    <div class="sec-label">Getting started</div>
-    <h2>Boot into Unix</h2>
-    <p class="sec-intro">
-      FUZIX ships inside the unified 512 KB Flash image alongside your Monitor and
-      SD-DOS setup. Build the ROM and SD image, try it immediately in the cycle-accurate
-      simulator, or flash the SST39VF040 and insert the SD card on real hardware.
-    </p>
-    <div class="code-block"><span class="cmt"># Build FUZIX kernel, Bank $27 Fuzix_ROM.raw, libc, 59 binaries &amp; SD image</span>
+  <!-- WEB TERMINAL SHOWCASE -->
+  <section class="sec sec-alt" id="web-terminal">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Browser-based multi-terminal workspace</div>
+        <h2>The AIM-65 NEO Web Terminal</h2>
+        <p>Connect to your AIM-65 NEO right from any modern browser — no serial terminal setup required.
+           The <strong>Terminal Concentrator</strong> multiplexes up to <strong>four live terminal panes</strong>
+           plus <strong>TCP/IP networking</strong> over a single USB serial link, letting users and students
+           log in as multiple users at once and watch multitasking Unix happen side by side.</p>
+      </div>
+
+      <figure class="wt-stage rv">
+        <div class="wt-bar">
+          <span class="led"></span>
+          <div class="wt-title">
+            <strong>AIM-65 NEO Terminal Concentrator</strong>
+            <span>4-CHANNEL MULTIPLEXED TTY · TCP/IP OVER UART</span>
+          </div>
+          <div class="wt-pills" aria-hidden="true">
+            <span class="wt-pill live">FUZIX · MUX 4CH + TCP/IP</span>
+            <span class="wt-pill ok">LINK UP</span>
+            <span class="wt-pill">4 SESSIONS</span>
+          </div>
+        </div>
+
+        <div class="wt-shot" id="wtShot" title="Click to view full size">
+          <img id="wtImg" src="assets/img/aim65-neo-web-terminal.png" alt="AIM-65 NEO Web Terminal Concentrator displaying four simultaneous panes: FUZIX boot and root shell on tty1, neo user session on tty2, root ps -al process list on tty3, and host shell on tty4">
+        </div>
+
+        <figcaption class="wt-cap">
+          <b>Live Multi-User FUZIX Session</b>
+          <span>TTY1 (ROOT) · TTY2 (NEO) · TTY3 (PS -AL) · TTY4 (HOST SHELL) · TCP/IP ACTIVE</span>
+          <button class="mini" id="wtZoomBtn" type="button">View full size ⤢</button>
+        </figcaption>
+      </figure>
+
+      <div class="feat-grid">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>MULTIPLEXED TTYS</b>
+          <h3>Four simultaneous terminals</h3>
+          <p>Open independent FUZIX login sessions (<code>/dev/tty1</code>–<code>/dev/tty3</code>) alongside a local host shell in one split-screen view over a single USB cable.</p>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>MULTI-USER LIVE</b>
+          <h3>Root &amp; user sessions side by side</h3>
+          <p>Log in as <code>root</code> in one pane and <code>neo</code> in another, run <code>ps -al</code> in a third, and watch real preemptive multitasking and user permissions in action.</p>
+        </div>
+        <div class="feat rv" style="--c:var(--violet)">
+          <b>TCP/IP BRIDGE</b>
+          <h3>Networking over the same UART</h3>
+          <p>Carries framed TCP/IP packets alongside terminal I/O on the exact same serial connection — giving FUZIX internet and LAN access with zero extra hardware.</p>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>CLASSROOM READY</b>
+          <h3>One-click Monitor &amp; FUZIX</h3>
+          <p>Switch cleanly between raw serial mode for the AIM-65 Monitor and multiplexed FUZIX mode, with built-in copy/paste, break signaling, and live RX/TX telemetry.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- FOR STUDENTS & EDUCATORS -->
+  <section class="sec" id="learn">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">For students &amp; educators</div>
+        <h2>What you can actually learn here</h2>
+        <p>FUZIX on the NEO is a <strong>complete teaching platform</strong> for operating systems,
+           computer architecture, and networking. Explore every concept interactively in the Web Terminal,
+           then read the exact lines of C and assembly that make it work.</p>
+      </div>
+
+      <div class="learn-grid">
+        <div class="learn-item rv"><div class="num">01</div><h4>Process lifecycle</h4><p>Run <code>fork</code>, <code>exec</code>, and <code>wait</code>, watch processes appear in <code>ps -al</code>, and read the kernel code behind them.</p></div>
+        <div class="learn-item rv"><div class="num">02</div><h4>Multi-user Unix</h4><p>Log in as <code>root</code> and <code>neo</code> across separate Web Terminal panes, test file permissions, and use <code>su</code> and <code>sudo</code>.</p></div>
+        <div class="learn-item rv"><div class="num">03</div><h4>TCP/IP networking</h4><p>Trace how sockets, serial framing, and userland tools like <code>nc</code>, <code>httpget</code>, and <code>ntpdate</code> talk to the internet over UART.</p></div>
+        <div class="learn-item rv"><div class="num">04</div><h4>Pipes &amp; redirection</h4><p>Build command pipelines and inspect how the shell wires file descriptors between concurrent processes.</p></div>
+        <div class="learn-item rv"><div class="num">05</div><h4>Filesystem internals</h4><p>Explore inodes, superblocks, and free lists with <code>fsck</code>, <code>df</code>, and the browser SD-Card Explorer.</p></div>
+        <div class="learn-item rv"><div class="num">06</div><h4>Memory banking</h4><p>No MMU? Watch the 65C816 switch across 31 private 64 KB SRAM banks — plus multi-bank executables like Python.</p></div>
+        <div class="learn-item rv"><div class="num">07</div><h4>Signals &amp; job control</h4><p>Send <code>SIGINT</code> or <code>kill</code> from another terminal pane and see how signals travel from the UART to a running process.</p></div>
+        <div class="learn-item rv"><div class="num">08</div><h4>System calls</h4><p>Every <code>open</code>, <code>read</code>, <code>write</code>, and <code>socket</code> is a transparent kernel entry point you can step through.</p></div>
+        <div class="learn-item rv"><div class="num">09</div><h4>Readable kernel source</h4><p>Assign real labs: locate the 100 Hz scheduler, add a syscall, or write a small POSIX C utility and run it on hardware.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW FUZIX FITS THE NEO -->
+  <section class="sec sec-alt" id="fits">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Hardware integration</div>
+        <h2>How FUZIX fits the AIM-65 NEO</h2>
+        <p>FUZIX executes directly from <strong>Flash Bank $27</strong> (XIP) alongside the Monitor,
+           SD-DOS, Language ROMs, and Math ROM. Use a dedicated FUZIX SD card or a <strong>dual-boot
+           SD card</strong> with both FAT16 SD-DOS and FUZIX partitions — type <code>fuzix</code> from
+           SD-DOS or boot straight into Unix automatically.</p>
+      </div>
+
+      <div class="net-flow rv">
+        <div class="net-node"><div class="label">POWER ON</div><div class="name">CPLD Reset</div><div class="sub">$FFFC → Bank $20</div></div>
+        <div class="net-arrow">→</div>
+        <div class="net-node"><div class="label">BANK $20</div><div class="name">Monitor &amp; SD-DOS</div><div class="sub">Auto-detect or <code>fuzix</code></div></div>
+        <div class="net-arrow">→</div>
+        <div class="net-node"><div class="label">BANK $27 XIP</div><div class="name">Fuzix_ROM.raw</div><div class="sub">Executes in place</div></div>
+        <div class="net-arrow">→</div>
+        <div class="net-node hi"><div class="label">FUZIX 0.5</div><div class="name">Multi-User Unix</div><div class="sub">/init → tty1–5 → -fsh</div></div>
+      </div>
+
+      <div class="card-grid cols-3" style="margin-top:26px">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>DUAL-BOOT STORAGE</b>
+          <h3>16 MB rootfs + FAT16 access</h3>
+          <p>Formats a 32,768-block (16 MB) FUZIX partition alongside optional FAT16 SD-DOS partitions
+             on the same SD card. Use <code>dosread</code> inside FUZIX to read files directly from your
+             SD-DOS volume.</p>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>XIP FLASH KERNEL</b>
+          <h3>Dedicated Bank $27</h3>
+          <p>The FUZIX kernel runs execute-in-place from Flash Bank <code>$27</code>, keeping nearly
+             all 2 MB of SRAM free for user processes while sharing the 512 KB Flash with the Monitor,
+             Language ROMs (<code>$21–$24</code>), and Math ROM (<code>$25</code>).</p>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>REAL PERIPHERALS</b>
+          <h3>DUART, VIA, RTC &amp; FPU</h3>
+          <p>Uses the XR68M752 DUART for multiplexed terminals and TCP/IP, the W65C22 VIA for the
+             100 Hz preemptive tick, the DS3231M I²C RTC for real wall-clock time, and the Bank
+             <code>$25</code> Math ROM / Teensy 4.1 FPU for accelerated math.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUICK REFERENCE & BOOT -->
+  <section class="sec" id="reference">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Quick reference</div>
+        <h2>Commands you'll use on day one</h2>
+        <p>Everything you need for a first session — multi-user administration, text editing,
+           networking, and classic Unix pipelines.</p>
+      </div>
+
+      <div class="cmd-ref">
+        <div class="cmd-group rv">
+          <h4>Multi-user &amp; processes</h4>
+          <ul class="cmd-list">
+            <li><span class="cmd">ps -al / kill</span><span class="desc">inspect &amp; signal processes</span></li>
+            <li><span class="cmd">su / sudo / passwd</span><span class="desc">switch users &amp; privileges</span></li>
+            <li><span class="cmd">who / id / whoami</span><span class="desc">active logins &amp; identity</span></li>
+            <li><span class="cmd">free / uptime / uname -a</span><span class="desc">memory, uptime &amp; kernel</span></li>
+            <li><span class="cmd">df / du / mount / fsck</span><span class="desc">storage &amp; filesystems</span></li>
+          </ul>
+        </div>
+        <div class="cmd-group rv">
+          <h4>Editors, files &amp; filters</h4>
+          <ul class="cmd-list">
+            <li><span class="cmd">vile / fleamacs / ed</span><span class="desc">vi-like, emacs-like &amp; line editors</span></li>
+            <li><span class="cmd">less / more / cat / tree</span><span class="desc">browse &amp; page files</span></li>
+            <li><span class="cmd">grep / sed / diff / find</span><span class="desc">search, transform &amp; compare</span></li>
+            <li><span class="cmd">sort / uniq / cut / tr / xargs</span><span class="desc">classic Unix pipelines</span></li>
+            <li><span class="cmd">tar / dd / dosread</span><span class="desc">archives &amp; FAT16 bridge</span></li>
+          </ul>
+        </div>
+        <div class="cmd-group rv">
+          <h4>Networking &amp; runtimes</h4>
+          <ul class="cmd-list">
+            <li><span class="cmd">httpget &lt;url&gt;</span><span class="desc">fetch HTTP over UART TCP/IP</span></li>
+            <li><span class="cmd">nc &lt;host&gt; &lt;port&gt;</span><span class="desc">TCP/UDP netcat utility</span></li>
+            <li><span class="cmd">ntpdate &lt;server&gt;</span><span class="desc">sync clock via NTP</span></li>
+            <li><span class="cmd">python</span><span class="desc">MicroPython interactive REPL</span></li>
+            <li><span class="cmd">fpu</span><span class="desc">Math ROM &amp; Teensy FPU test</span></li>
+          </ul>
+        </div>
+        <div class="cmd-group rv">
+          <h4>Boot &amp; build</h4>
+          <ul class="cmd-list">
+            <li><span class="cmd">make fuzix</span><span class="desc">build kernel, ROM, userland &amp; SD</span></li>
+            <li><span class="cmd">make flash-image</span><span class="desc">assemble 512 KB unified Flash</span></li>
+            <li><span class="cmd">./run_sim.sh --sd-image ...</span><span class="desc">boot in cycle-accurate simulator</span></li>
+            <li><span class="cmd">SD&gt; fuzix</span><span class="desc">launch FUZIX from SD-DOS</span></li>
+            <li><span class="cmd">Ctrl-C / Tab / Arrows</span><span class="desc">signals, completion &amp; editing</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Build FUZIX kernel (Bank $27 XIP), libc, 75+ utilities, MicroPython &amp; SD image</span>
 <span class="p">$</span> make fuzix
 
-<span class="cmt"># Assemble the unified 512 KB SST39VF040 Flash image (Banks $20–$25 &amp; $27)</span>
+<span class="cmt"># Assemble unified 512 KB SST39VF040 Flash image and launch in the simulator</span>
 <span class="p">$</span> make flash-image
-
-<span class="cmt"># Cold-boot in the simulator from hardware reset ($FFFC → Bank $27 → /init)</span>
 <span class="p">$</span> ./run_sim.sh --sd-image build/fuzix_sd.img
 
 <span class="out">FUZIX version 0.5
 Devboot
-1088KiB total RAM, 1024KiB available to processes (16 processes max)
+2048KiB total RAM, 1984KiB available to processes (31 processes max)
 Enabling interrupts ... ok.
-SD drive 0: hda: hda1
-Mounting root fs (root_dev=1, ro): OK
+Math ROM: Bank $25 (16KiB, SW mode; Teensy FPU: present)
+SD drive 0: hda: hda1 hda2
+Mounting root fs (root_dev=2, ro): OK
 Starting /init
 
-AIM-65 NEO FUZIX userland init</span>
-<span class="p">#</span> <span class="hl">uname -a</span>
-<span class="out">Fuzix 0.5 0 neo</span>
-<span class="p">#</span> <span class="hl">echo "Hello from Unix on a 65C816"</span>
-<span class="out">Hello from Unix on a 65C816</span>
-<span class="p">#</span></div>
-    <p style="font-size:14px;color:var(--txt-faint);margin-top:12px">
-      On real hardware: burn <code>build/rom/aim65_neo_flash_512k.bin</code> to the
-      SST39VF040 (or update Bank <code>$27</code>), write <code>build/fuzix_sd.img</code>
-      to an SD card, and connect at 115200 baud. Hold <strong>ESC</strong> during reset
-      anytime you want to drop to the AIM-65 Monitor <code>&lt;</code> prompt instead.
-    </p>
-  </div>
-</section>
+FUZIX 0.5 on AIM-65 NEO (W65C816S)
+login: neo</span>
+<span class="p">$</span> <span class="hl">uname -a</span>
+<span class="out">Fuzix 0.5 0 neo</span></div>
+    </div>
+  </section>
 
-    <!-- ============================================================
-         SOURCES & ATTRIBUTION
-         ============================================================ -->
-    <section id="sources">
-      <div class="container">
-        <div class="sec-label">Sources</div>
-        <h2>Upstream & Attribution</h2>
-        <p class="sec-intro">
-          FUZIX is the work of Alan Cox and the FUZIX community. The AIM-65 NEO port
-          builds on their foundation.
-        </p>
-        <div class="card-grid cols-2">
-          <div class="card fade-up">
-            <span class="card-icon">🌐</span>
-            <h3>Official FUZIX Website</h3>
-            <p>
-              Documentation, prebuilt images, release notes, and platform status for
-              all supported systems.
-            </p>
-            <a href="https://www.fuzix.org/" target="_blank" style="
-              display:inline-block;margin-top:12px;
-              font-family:var(--sans);font-size:13px;font-weight:600;
-              color:var(--acc);text-decoration:none;
-            ">www.fuzix.org ↗</a>
-          </div>
-
-          <div class="card fade-up">
-            <span class="card-icon">🏗️</span>
-            <h3>Current Development</h3>
-            <p>
-              Active development moved to Codeberg in December 2025. Daily commits,
-              CI tests, and the latest 6502-family work.
-            </p>
-            <a href="https://codeberg.org/EtchedPixels/FUZIX" target="_blank" style="
-              display:inline-block;margin-top:12px;
-              font-family:var(--sans);font-size:13px;font-weight:600;
-              color:var(--acc);text-decoration:none;
-            ">Codeberg (active) ↗</a>
-          </div>
-          <div class="card fade-up">
-            <span class="card-icon">📜</span>
-            <h3>License & Heritage</h3>
-            <p>
-              License: Fuzix is licensed under GNU General Public License Version 2 (GPLv2),
-              some libraries under LGPL, some files have more permissive licensing.
-              For an authoritative answer check upstream and for the Applications
-              please check the licence files in the relevant upstream directories.
-              FUZIX is built from legally freed Unix sources: V7 commands, Mark Williams
-              Coherent utilities, ELKS sh-utils, and the UZI lineage, licensed under BSD,
-              V7, Coherent, and UZI licenses.
-            </p>
-            <span class="tag">BSD · V7 · Coherent · UZI</span>
-          </div>
+  <!-- SOURCES & ATTRIBUTION -->
+  <section class="sec sec-alt" id="sources">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Sources</div>
+        <h2>Upstream &amp; attribution</h2>
+        <p>FUZIX is the work of Alan Cox and the FUZIX community. The AIM-65 NEO port builds on their foundation.</p>
+      </div>
+      <div class="card-grid cols-3">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>PROJECT</b>
+          <h3>Official FUZIX Website</h3>
+          <p>Documentation, platform status, release notes, and architecture guides for all supported systems.</p>
+          <a href="https://www.fuzix.org/" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:12px;font-size:13px;font-weight:700;color:var(--phos);text-decoration:none">www.fuzix.org ↗</a>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>REPOSITORY</b>
+          <h3>Upstream Development</h3>
+          <p>Active FUZIX development on Codeberg with daily commits, CI tests, and ongoing 6502/65C816 work.</p>
+          <a href="https://codeberg.org/EtchedPixels/FUZIX" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:12px;font-size:13px;font-weight:700;color:var(--blue);text-decoration:none">Codeberg (active) ↗</a>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>HERITAGE</b>
+          <h3>License &amp; Lineage</h3>
+          <p>Licensed under GPLv2 (with LGPL and permissive components in libraries and userland). Built from legally freed V7, Coherent, ELKS, and UZI Unix sources.</p>
+          <span class="tag">GPLv2 · BSD · V7 · Coherent</span>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
+</main>
 
 <footer>
-  <div class="container">
-    <div class="footer-inner">
-      <p>AIM-65 NEO · FUZIX · Open-Source Hardware &amp; Software Educational Platform</p>
-      <div class="footer-links">
-        <a href="index.html">Story</a>
-        <a href="technical.html">Technical</a>
-        <a href="docs.html">Docs</a>
-        <a href="https://github.com/msteinmn/aim-65-neo" target="_blank">GitHub ↗</a>
-        <a href="https://codeberg.org/EtchedPixels/FUZIX" target="_blank">FUZIX upstream ↗</a>
-      </div>
+  <div class="wrap f-in">
+    <div class="f-links">
+      <a href="index.html">Story</a>
+      <a href="technical.html">Technical</a>
+      <a href="fuzix.html">FUZIX</a>
+      <a href="docs.html">Documentation</a>
+      <a href="https://github.com/msteinmn/aim-65-neo" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+      <a href="https://codeberg.org/EtchedPixels/FUZIX" target="_blank" rel="noopener noreferrer">FUZIX Upstream ↗</a>
     </div>
+    <div class="f-tag">AIM-65 NEO • FUZIX • Open-Source Hardware &amp; Software Educational Platform</div>
   </div>
 </footer>
 
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="AIM-65 NEO Web Terminal, full size" hidden>
+  <button class="lb-x" id="lbX" type="button" aria-label="Close">✕</button>
+  <img id="lbImg" alt="AIM-65 NEO Web Terminal, full size">
+  <div class="lb-cap">Click anywhere or press Esc to close</div>
+</div>
+
 <script>
 (function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+
+/* ── hero terminal animation ── */
+(function(){
   var lines=[
-    {t:'<span class="dim">FUZIX version 0.5 · AIM-65 NEO (W65C816S)</span>',d:350},
-    {t:'<span class="dim">1088KiB total RAM, 1024KiB available (16 processes max)</span>',d:250},
-    {t:'<span class="dim">SD drive 0: hda: hda1 · Mounting root fs (root_dev=1, ro): OK</span>',d:300},
-    {t:'<span class="dim">AIM-65 NEO FUZIX userland init</span>',d:350},
-    {t:'<span class="p">#</span> <span class="c">uname -a</span>',d:300},
-    {t:'<span class="out">Fuzix 0.5 0 neo</span>',d:200},
-    {t:'<span class="p">#</span> <span class="c">ls /bin | wc -l</span>',d:300},
-    {t:'<span class="out">62</span>',d:200},
-    {t:'<span class="p">#</span> <span class="c">echo "fork() | pipe() | exec()" | tr "|" "\\n"</span>',d:350},
-    {t:'<span class="out">fork() </span>',d:80},
-    {t:'<span class="out"> pipe() </span>',d:80},
-    {t:'<span class="out"> exec()</span>',d:200},
-    {t:'<span class="p">#</span> <span class="c">df</span>',d:300},
-    {t:'<span class="out">Filesystem   Blocks   Used   Free  Mounted</span>',d:80},
-    {t:'<span class="out">/dev/hda1      4096   1493   2603  /</span>',d:200},
-    {t:'<span class="p">#</span> <span class="c">echo "Welcome to Unix on the NEO"</span>',d:300},
-    {t:'<span class="hl">Welcome to Unix on the NEO</span>',d:300},
-    {t:'<span class="p">#</span> <span style="display:inline-block;width:8px;height:15px;background:var(--acc);animation:blink 1s step-end infinite"></span>',d:0}
+    {t:'<span class="dim">FUZIX version 0.5 · AIM-65 NEO (W65C816S)</span>',d:300},
+    {t:'<span class="dim">2048KiB total RAM, 1984KiB available (31 processes max)</span>',d:240},
+    {t:'<span class="dim">Math ROM: Bank $25 · SD: hda1 hda2 · MUX 4CH + TCP/IP</span>',d:260},
+    {t:'<span class="dim">login:</span> <span class="c">neo</span>',d:320},
+    {t:'<span class="p">$</span> <span class="c">who</span>',d:280},
+    {t:'<span class="out">root     tty1   Dec 20 09:46</span>',d:90},
+    {t:'<span class="out">neo      tty2   Dec 20 09:46</span>',d:90},
+    {t:'<span class="out">root     tty3   Dec 20 09:46</span>',d:220},
+    {t:'<span class="p">$</span> <span class="c">ps -al | head -5</span>',d:280},
+    {t:'<span class="out">PID  UID  TTY   CMD</span>',d:80},
+    {t:'<span class="out">  3    0  tty1  -fsh</span>',d:80},
+    {t:'<span class="out">  4  100  tty2  -fsh</span>',d:80},
+    {t:'<span class="out">  5    0  tty3  -fsh</span>',d:220},
+    {t:'<span class="p">$</span> <span class="c">httpget http://aim65.local/status</span>',d:300},
+    {t:'<span class="cy">HTTP/1.1 200 OK · TCP/IP over UART active</span>',d:240},
+    {t:'<span class="p">$</span> <span class="c">echo "Welcome to multi-user Unix on a 65C816"</span>',d:280},
+    {t:'<span class="hl">Welcome to multi-user Unix on a 65C816</span>',d:260},
+    {t:'<span class="p">$</span> <span style="display:inline-block;width:8px;height:14px;background:var(--phos);animation:blink 1s step-end infinite"></span>',d:0}
   ];
-  var el=document.getElementById('term-output');
-  var i=0;
+  var el=$("term-output"),i=0,started=false;
   function next(){
     if(i>=lines.length)return;
-    var div=document.createElement('div');
+    var div=document.createElement("div");
     div.innerHTML=lines[i].t;
     el.appendChild(div);
-    var delay=lines[i].d;
-    i++;
-    setTimeout(next,delay);
+    var delay=lines[i].d; i++;
+    if(delay>0) setTimeout(next,delay);
   }
-  var started=false;
-  var obs=new IntersectionObserver(function(entries){
-    if(entries[0].isIntersecting&&!started){started=true;setTimeout(next,600);}
-  },{threshold:0.3});
-  obs.observe(document.getElementById('hero'));
+  if("IntersectionObserver" in window){
+    var obs=new IntersectionObserver(function(es){
+      if(es[0].isIntersecting&&!started){started=true;setTimeout(next,450);}
+    },{threshold:.2});
+    obs.observe($("hero"));
+  }else{next();}
 })();
+
+/* ── ticker ── */
+var TICK=[
+  ["OS","FUZIX 0.5"],["PROCESSES","31 ISOLATED BANKS"],["RAM","2 MB SRAM (1,984 KB USER)"],
+  ["MULTI-USER","TTY1–TTY5 · SU · SUDO"],["NETWORKING","TCP/IP OVER UART"],
+  ["WEB TERMINAL","4-CHANNEL MUX IN BROWSER"],["UTILITIES","75+ UNIX COMMANDS"],
+  ["SHELL","FSH WITH TAB COMPLETION"],["RUNTIMES","MICROPYTHON · C · FORTRAN · GO"],
+  ["KERNEL","FLASH BANK $27 XIP"],["STORAGE","16 MB ROOTFS + FAT16 DUAL-BOOT"]
+];
 (function(){
-  var tabs=document.querySelectorAll('.shell-tab');
-  tabs.forEach(function(tab){
-    tab.addEventListener('click',function(){
-      tabs.forEach(function(t){t.classList.remove('active')});
-      document.querySelectorAll('.shell-panel').forEach(function(p){p.classList.remove('active')});
-      tab.classList.add('active');
-      document.getElementById('panel-'+tab.getAttribute('data-tab')).classList.add('active');
-    });
+  var h="";
+  for(var r=0;r<2;r++) for(var i=0;i<TICK.length;i++) h+="<span>"+TICK[i][0]+" <b>"+TICK[i][1]+"</b></span>";
+  $("ticker").innerHTML=h;
+})();
+
+/* ── 32-bank SRAM map ── */
+(function(){
+  var bar=$("bankBar");
+  var used={0:["kernel","Bank 0: FUZIX Kernel + I/O + Active Stack"],1:["user","Bank 1: /init (PID 1)"],2:["user","Bank 2: -fsh root tty1 (PID 3)"],3:["user","Bank 3: -fsh neo tty2 (PID 4)"],4:["user","Bank 4: -fsh root tty3 (PID 5)"],5:["user","Bank 5: ps -al (PID 7)"]};
+  for(var b=0;b<32;b++){
+    var d=document.createElement("div");
+    var info=used[b]||["free","Bank "+b+": Free FUZIX process bank (64 KB)"];
+    d.className="bank-cell "+info[0];
+    d.textContent=String(b);
+    d.title=info[1];
+    bar.appendChild(d);
+  }
+})();
+
+/* ── shell tabs ── */
+[].slice.call(document.querySelectorAll(".shell-tab")).forEach(function(tab){
+  tab.addEventListener("click",function(){
+    [].slice.call(document.querySelectorAll(".shell-tab")).forEach(function(t){t.classList.remove("active");});
+    [].slice.call(document.querySelectorAll(".shell-panel")).forEach(function(p){p.classList.remove("active");});
+    tab.classList.add("active");
+    $("panel-"+tab.getAttribute("data-tab")).classList.add("active");
   });
-})();
-(function(){
-  var els=document.querySelectorAll('.fade-up');
-  var obs=new IntersectionObserver(function(entries){
-    entries.forEach(function(e){
-      if(e.isIntersecting){e.target.classList.add('visible');obs.unobserve(e.target);}
+});
+
+/* ── scroll reveals ── */
+var rv=[].slice.call(document.querySelectorAll(".rv"));
+if("IntersectionObserver" in window){
+  var io=new IntersectionObserver(function(es){
+    es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target);}});
+  },{threshold:.1,rootMargin:"0px 0px -6% 0px"});
+  rv.forEach(function(el,i){el.style.transitionDelay=(Math.min(i%5,4)*60)+"ms";io.observe(el);});
+}else rv.forEach(function(el){el.classList.add("in");});
+
+/* ── nav active section state ── */
+var links=[].slice.call(document.querySelectorAll(".nav-links a[data-sec]"));
+var secs=links.map(function(a){return $(a.dataset.sec);}).filter(Boolean);
+if("IntersectionObserver" in window){
+  var nio=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(e.isIntersecting) links.forEach(function(a){a.classList.toggle("on",a.dataset.sec===e.target.id);});
     });
-  },{threshold:0.1,rootMargin:'0px 0px -40px 0px'});
-  els.forEach(function(el){obs.observe(el)});
+  },{rootMargin:"-45% 0px -50% 0px"});
+  secs.forEach(function(s){nio.observe(s);});
+}
+
+/* ── lightbox for Web Terminal screenshot ── */
+var lb=$("lb"),lbX=$("lbX"),lbImg=$("lbImg"),wtShot=$("wtShot"),wtZoomBtn=$("wtZoomBtn"),wtImg=$("wtImg"),last=null;
+function openLb(){
+  if(!wtImg)return;
+  lbImg.src=wtImg.src;
+  lbImg.alt=wtImg.alt;
+  last=document.activeElement;
+  lb.hidden=false;
+  document.body.classList.add("lock");
+  requestAnimationFrame(function(){lb.classList.add("on");});
+  lbX.focus();
+}
+function closeLb(){
+  if(lb.hidden)return;
+  lb.classList.remove("on");
+  document.body.classList.remove("lock");
+  setTimeout(function(){lb.hidden=true;},220);
+  if(last&&last.focus) last.focus();
+}
+if(wtShot) wtShot.addEventListener("click",openLb);
+if(wtZoomBtn) wtZoomBtn.addEventListener("click",openLb);
+lb.addEventListener("click",closeLb);
+lbX.addEventListener("click",function(e){e.stopPropagation();closeLb();});
+lbImg.addEventListener("click",function(e){e.stopPropagation();});
+document.addEventListener("keydown",function(e){if(e.key==="Escape") closeLb();});
 })();
 </script>
-
 </body>
 </html>

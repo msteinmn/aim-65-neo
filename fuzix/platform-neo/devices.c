@@ -6,6 +6,7 @@
 #include <devsys.h>
 #include <tty.h>
 #include <devtty.h>
+#include "devsock.h"
 
 extern void neo_rtc_sync_tod(void);
 extern uint8_t neo_fpeek(uint16_t off, uint16_t bank);
@@ -23,6 +24,8 @@ struct devsw dev_tab[] =
   {  no_open,      no_close,    no_rdwr,   no_rdwr,   no_ioctl },
   /* 4: /dev/mem etc */
   {  no_open,      no_close,    sys_read,  sys_write, sys_ioctl },
+  /* 5: /dev/sock0..3 (NEO-MUX ch 5) */
+  {  sock_open,    sock_close,  sock_read, sock_write, sock_ioctl },
 };
 
 bool validdev(uint16_t dev)

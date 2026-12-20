@@ -68,15 +68,29 @@ def _parse_bss_end(lst_path: Path, bss_start: int) -> int:
     return bss_start
 
 
-def _write_scm(path: Path, bank: int, img_end: int, bss_start: int, bss_end: int = 0xEFFF) -> None:
+def _parse_mem_end(lst_path: Path, mem_name: str, default_end: int) -> int:
+    text = lst_path.read_text(encoding="utf-8", errors="replace")
+    m = re.search(rf"^\s*{mem_name}\s+([0-9a-fA-F]+)-([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+\S+\s+\S+\s+([0-9a-fA-F]+)", text, re.M)
+    if m:
+        start = int(m.group(1), 16) & 0xFFFF
+        size = int(m.group(3), 16)
+        free = int(m.group(4), 16)
+        return start + (size - free)
+    return default_end
+
+
+def _write_scm(path: Path, bank: int, code_end: int, data_start: int, data_end: int, bss_start: int, bss_end: int = 0xEFFF) -> None:
     b = bank << 16
     scm = f"""(define memories
   '(
     (memory DirectPage (address (#x000600 . #x0006ff)) (type ram)
       (section (registers ztiny)))
 
-    (memory UserImage (address (#x{b | ENTRY_OFF:06x} . #x{b | img_end:06x})) (type ram)
-      (section (entry #x{b | ENTRY_OFF:06x}) code farcode cdata cfar switch data far))
+    (memory UserImage (address (#x{b | ENTRY_OFF:06x} . #x{b | code_end:06x})) (type ram)
+      (section (entry #x{b | ENTRY_OFF:06x}) code farcode cdata cfar switch))
+
+    (memory UserData (address (#x{b | data_start:06x} . #x{b | data_end:06x})) (type ram)
+      (section data far))
 
     (memory UserBss (address (#x{b | bss_start:06x} . #x{b | bss_end:06x})) (type ram)
       (section zdata zfar bss zbss common))
@@ -87,10 +101,10 @@ def _write_scm(path: Path, bank: int, img_end: int, bss_start: int, bss_end: int
     path.write_text(scm, encoding="utf-8")
 
 
-def _link_bank(td_p: Path, tag: str, bank: int, img_end: int, bss_start: int, objs: list[str], libs: list[str], lst_path: Path | None = None, quiet: bool = False) -> tuple[int, bytes]:
+def _link_bank(td_p: Path, tag: str, bank: int, code_end: int, data_start: int, data_end: int, bss_start: int, objs: list[str], libs: list[str], lst_path: Path | None = None, quiet: bool = False) -> tuple[int, bytes]:
     scm = td_p / f"{tag}.scm"
     hex_p = td_p / f"{tag}.hex"
-    _write_scm(scm, bank, img_end=img_end, bss_start=bss_start, bss_end=0xEFFF)
+    _write_scm(scm, bank, code_end=code_end, data_start=data_start, data_end=data_end, bss_start=bss_start, bss_end=0xEFFF)
     cmd = [
         "ln65816", str(scm), *objs, *libs,
         "--hosted", "--no-data-init-table-section",
@@ -142,30 +156,34 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
 
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
-        # Pass 1: measure image end and relocation count at Bank 1 & Bank 2
-        for p1_split in (0xC000, 0xD000, 0x8000, 0xA000):
+        # Pass 1: measure code_end, data_size, and relocation count at Bank 1 & Bank 2
+        lst_p1 = td_p / "p1.lst"
+        p1_splits = ((0xB000, 0xC800), (0xC000, 0xD800), (0x8000, 0x9000), (0x7000, 0x8800), (0x9000, 0xA800))
+        for p1_code_end, p1_data_end in p1_splits:
             try:
-                img_end1, b1 = _link_bank(td_p, "p1_b1", 1, p1_split - 1, p1_split, objs, libs, quiet=True)
-                img_end2, b2 = _link_bank(td_p, "p1_b2", 2, p1_split - 1, p1_split, objs, libs, quiet=True)
+                _, b1 = _link_bank(td_p, "p1_b1", 1, p1_code_end - 1, p1_code_end, p1_data_end - 1, p1_data_end, objs, libs, lst_path=lst_p1, quiet=True)
+                _, b2 = _link_bank(td_p, "p1_b2", 2, p1_code_end - 1, p1_code_end, p1_data_end - 1, p1_data_end, objs, libs, quiet=True)
                 break
             except subprocess.CalledProcessError as exc:
-                if p1_split == 0xA000:
+                if (p1_code_end, p1_data_end) == p1_splits[-1]:
                     if exc.stdout:
                         sys.stderr.write(exc.stdout)
                     if exc.stderr:
                         sys.stderr.write(exc.stderr)
                     raise
         relocs1 = _diff_relocs(b1, b2)
-        reloc_bytes = len(relocs1) * 2 + 4
+        reloc_bytes = len(relocs1) * 2 + 6
+        code_end = (_parse_mem_end(lst_p1, "UserImage", ENTRY_OFF) + 1) & ~1
+        data_end_p1 = _parse_mem_end(lst_p1, "UserData", p1_code_end)
+        data_size = max(0, data_end_p1 - p1_code_end)
+        data_start = code_end
+        bss_start = (data_start + data_size + reloc_bytes + 15) & ~1
 
-        # Reserve exact space for body + reloc table before BSS starts
-        bss_start = (max(img_end1, img_end2) + reloc_bytes + 1) & ~1
-
-        # Pass 2: tight link at Bank 1 & Bank 2 with final bss_start
-        end_b1, body1 = _link_bank(td_p, "p2_b1", 1, bss_start - 1, bss_start, objs, libs, lst_path=lst_final)
-        end_b2, body2 = _link_bank(td_p, "p2_b2", 2, bss_start - 1, bss_start, objs, libs)
+        # Pass 2: tight link at Bank 1 & Bank 2 with contiguous UserImage + UserData
+        end_b1, body1 = _link_bank(td_p, "p2_b1", 1, data_start - 1, data_start, bss_start - 1, bss_start, objs, libs, lst_path=lst_final)
+        end_b2, body2 = _link_bank(td_p, "p2_b2", 2, data_start - 1, data_start, bss_start - 1, bss_start, objs, libs)
         relocs = _diff_relocs(body1, body2)
-        reloc_tbl = struct.pack(f"<{len(relocs)}HHH", *relocs, len(relocs), 0x5242)
+        reloc_tbl = struct.pack(f"<{len(relocs)}HHHH", *relocs, data_start, len(relocs), 0x5243)
 
         if end_b1 + len(reloc_tbl) > bss_start:
             raise RuntimeError(f"Pass 2 image+reloc grew past bss_start: 0x{end_b1 + len(reloc_tbl):04x} > 0x{bss_start:04x}")
@@ -556,8 +574,12 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("find",      ["LOCAL:find.c"]),
     ("expr",      ["LOCAL:expr.c"]),
     ("fpu",       ["LOCAL:fpu.c"], None, ["libm.a"]),
+    ("nc",        ["LOCAL:nc.c"], None, ["libsocket.a"]),
+    ("ntpdate",   ["LOCAL:ntpdate.c"], None, ["libsocket.a"]),
+    ("httpget",   ["LOCAL:httpget.c"], None, ["libsocket.a"]),
     ("passwd",    ["Applications/util/passwd.c"]),
     ("su",        ["Applications/util/su.c"]),
+    ("sudo",      ["LOCAL:sudo.c"]),
     ("who",       ["Applications/util/who.c"]),
 
 ]

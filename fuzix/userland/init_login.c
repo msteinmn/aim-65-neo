@@ -166,7 +166,7 @@ static void configure_tty(int fd, bool clocal, bool rtscts)
         tio.c_cflag |= CRTSCTS;
     tio.c_lflag = ISIG | ICANON | ECHO | ECHOE | ECHOK;
     tio.c_cc[VEOF] = 0x04;
-    tio.c_cc[VERASE] = 0x08;
+    tio.c_cc[VERASE] = 0x7f;
     tio.c_cc[VINTR] = 0x03;
     tio.c_cc[VKILL] = 0x15;
     tio.c_cc[VQUIT] = 0x1c;
@@ -234,7 +234,7 @@ static int run_login_session(const char *autologin_user, const char *tty_path,
     struct passwd *pwd = NULL;
     char sh_arg0[32];
     char *sh_argv[3];
-    char *sh_envp[6];
+    char *sh_envp[7];
     char env_home[80];
     char env_user[48];
     char env_logname[48];
@@ -306,14 +306,15 @@ static int run_login_session(const char *autologin_user, const char *tty_path,
     snprintf(env_user, sizeof(env_user), "USER=%s", pwd->pw_name);
     snprintf(env_logname, sizeof(env_logname), "LOGNAME=%s", pwd->pw_name);
     snprintf(env_shell, sizeof(env_shell), "SHELL=%s",
-             (pwd->pw_shell && *pwd->pw_shell) ? pwd->pw_shell : "/bin/sh");
+             (pwd->pw_shell && *pwd->pw_shell) ? pwd->pw_shell : "/bin/fsh");
 
     sh_envp[0] = "PATH=/bin:/usr/bin:.";
     sh_envp[1] = "TERM=vt100";
     sh_envp[2] = env_home;
     sh_envp[3] = env_user;
     sh_envp[4] = env_logname;
-    sh_envp[5] = NULL;
+    sh_envp[5] = env_shell;
+    sh_envp[6] = NULL;
 
     slash = strrchr(env_shell + 6, '/');
     snprintf(sh_arg0, sizeof(sh_arg0), "-%s", slash ? (slash + 1) : (env_shell + 6));
@@ -321,6 +322,7 @@ static int run_login_session(const char *autologin_user, const char *tty_path,
     sh_argv[1] = NULL;
 
     execve(env_shell + 6, sh_argv, sh_envp);
+    execve("/bin/fsh", sh_argv, sh_envp);
     execve("/bin/sh", sh_argv, sh_envp);
     out_str("login: cannot exec shell\r\n");
     return 1;

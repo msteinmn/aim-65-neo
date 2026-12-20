@@ -742,14 +742,15 @@ def test_sh_trap_and_ed_async_ctrlc_recovery(tmp_path: Path) -> None:
             console.send_keys("\x03")
             stage = 8
             stage_step = step
-        elif stage == 8 and (step - stage_step) > 150_000:
+        elif stage == 8 and "Interrupt" in out and (step - stage_step) > 50_000:
             console.send_keys("q\r")
             stage = 9
             stage_step = step
         elif stage == 9 and out.count("# ") >= 5:
             console.send_keys("echo AFTER_ED_INTR\r")
             stage = 10
-        elif stage == 10 and out.count("# ") >= 6:
+            stage_step = step
+        elif stage == 10 and "AFTER_ED_INTR" in out and out.rstrip().endswith("#"):
             break
         if cpu.halted:
             break

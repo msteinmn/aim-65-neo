@@ -1,6 +1,7 @@
 ; User-space memory copy routines for 65C816 banked Fuzix (Calypsi ABI)
 ; Bank-aware: user addresses < $1000 target Bank 0 (hardware stack),
 ;             user addresses >= $1000 target udata.u_page (user bank).
+; Uses hardware MVN via a 4-byte Bank 0 RAM trampoline for addresses >= $1000.
         .public _uget
         .public _ugetc
         .public _ugetw
@@ -11,6 +12,10 @@
 
         .extern udata
         .extern _Dp
+
+        .section zdata, bss
+umem_mvn:
+        .space  4                       ; MVN dst,src ; RTL
 
         .section compactcode, text
 
@@ -23,17 +28,34 @@ _uget:
         tax                             ; X = user src ptr
         lda     dp:.tiny (_Dp+2)        ; A = count
         beq     _uget_done
+        cpx     ##0x1000
+        bcc     _uget_slow
+
+        ; Fast MVN path: user bank -> Bank 0
+        ldy     dp:.tiny _Dp            ; Y = kernel dst ptr
+        php
+        sei
+        phb
+        sep     #0x20
+        lda     #0x54                   ; MVN opcode
+        sta     abs:umem_mvn
+        stz     abs:umem_mvn+1          ; dst bank = 0
+        lda     udata+2
+        sta     abs:umem_mvn+2          ; src bank = user bank
+        lda     #0x6B                   ; RTL opcode
+        sta     abs:umem_mvn+3
+        rep     #0x20
+        lda     dp:.tiny (_Dp+2)        ; A = count
+        dec a                             ; A = count - 1
+        jsl     umem_mvn
+        plb
+        plp
+        bra     _uget_done
+
+_uget_slow:
         tay                             ; Y = count
         lda     dp:.tiny _Dp
         sta     dp:.tiny (_Dp+4)        ; _Dp+4 = kernel dst ptr
-        cpx     ##0x1000
-        sep     #0x20
-        lda     #0x00
-        bcc     _uget_bank_ok
-        lda     udata+2
-_uget_bank_ok:
-        sta     dp:.tiny (_Dp+6)        ; _Dp+6 = target user bank
-        rep     #0x20
 _uget_loop:
         cpx     ##0x1000
         sep     #0x20
@@ -114,17 +136,34 @@ _uput:
         tax                             ; X = kernel src ptr
         lda     dp:.tiny (_Dp+2)        ; A = count
         beq     _uput_done
+        ldy     dp:.tiny _Dp            ; Y = user dst ptr
+        cpy     ##0x1000
+        bcc     _uput_slow
+
+        ; Fast MVN path: Bank 0 -> user bank
+        php
+        sei
+        phb
+        sep     #0x20
+        lda     #0x54                   ; MVN opcode
+        sta     abs:umem_mvn
+        lda     udata+2
+        sta     abs:umem_mvn+1          ; dst bank = user bank
+        stz     abs:umem_mvn+2          ; src bank = 0
+        lda     #0x6B                   ; RTL opcode
+        sta     abs:umem_mvn+3
+        rep     #0x20
+        lda     dp:.tiny (_Dp+2)        ; A = count
+        dec a                             ; A = count - 1
+        jsl     umem_mvn
+        plb
+        plp
+        bra     _uput_done
+
+_uput_slow:
         tay                             ; Y = count
         lda     dp:.tiny _Dp
         sta     dp:.tiny (_Dp+4)        ; _Dp+4 = user dst ptr
-        cmp     ##0x1000
-        sep     #0x20
-        lda     #0x00
-        bcc     _uput_bank_ok
-        lda     udata+2
-_uput_bank_ok:
-        sta     dp:.tiny (_Dp+6)        ; _Dp+6 = target user bank
-        rep     #0x20
 _uput_loop:
         sep     #0x20
         lda     abs:0,x                 ; read byte from kernel src (DBR=0)
@@ -214,16 +253,49 @@ _uzero:
         tax                             ; X = user ptr
         lda     dp:.tiny _Dp            ; A = count
         beq     _uzero_done
-        tay                             ; Y = count
         cpx     ##0x1000
+        bcc     _uzero_slow
+
+        ; Fast overlapping MVN zero-fill in user bank
+        php
+        sei
+        phb
+        sep     #0x20
+        lda     udata+2
+        sta     abs:umem_mvn+1          ; dst bank = user bank
+        sta     abs:umem_mvn+2          ; src bank = user bank
+        pha
+        plb                             ; DBR = user bank
+        stz     abs:0,x                 ; zero first byte
+        lda     #0x00
+        pha
+        plb                             ; DBR = 0
+        rep     #0x20
+        lda     dp:.tiny _Dp            ; A = count
+        cmp     ##0x0001
+        beq     _uzero_mvn_done
+        dec a
+        dec a                             ; A = count - 2
+        txy
+        iny                             ; Y = user + 1 (dst), X = user (src)
+        sep     #0x20
+        lda     #0x54                   ; MVN opcode
+        sta     abs:umem_mvn
+        lda     #0x6B                   ; RTL opcode
+        sta     abs:umem_mvn+3
+        rep     #0x20
+        jsl     umem_mvn
+_uzero_mvn_done:
+        plb
+        plp
+        bra     _uzero_done
+
+_uzero_slow:
+        tay                             ; Y = count
         sep     #0x20
         lda     #0x00
-        bcc     _uzero_bank_ok
-        lda     udata+2
-_uzero_bank_ok:
         pha
-        plb                             ; DBR = target user bank
-        lda     #0x00
+        plb                             ; DBR = Bank 0
 _uzero_loop:
         sta     abs:0,x
         inx

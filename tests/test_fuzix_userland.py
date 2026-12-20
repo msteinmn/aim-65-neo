@@ -231,7 +231,7 @@ def test_userland_process_and_timer_utils(tmp_path: Path) -> None:
     assert "KILL_OK" in out, out
     assert "/dev/null: cannot open" not in out, out
     assert "ps: Unknown error" not in out, out
-    assert "/init" in out and "-sh" in out, out
+    assert ("-fsh" in out or "-sh" in out) and "PID" in out, out
     assert "PROC_DONE" in out, out
 
 

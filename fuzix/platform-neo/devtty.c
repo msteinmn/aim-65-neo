@@ -3,6 +3,7 @@
 #include <printf.h>
 #include <stdbool.h>
 #include <devtty.h>
+#include "devsock.h"
 #include <device.h>
 #include <tty.h>
 
@@ -171,6 +172,7 @@ static void mux_send_frame(uint8_t type, uint8_t chan, const uint8_t *pl, uint8_
 {
     struct neo_mux_state *m = M;
     uint8_t i, elen;
+    irqflags_t irq = di();
     if (plen > MUX_MTU)
         plen = MUX_MTU;
     m->tx_raw[0] = (uint8_t)(MUX_VER_1 | (type & MUX_TYPE_MASK));
@@ -181,16 +183,21 @@ static void mux_send_frame(uint8_t type, uint8_t chan, const uint8_t *pl, uint8_
     for (i = 0U; i < elen; i++)
         uart_tx_raw(m->tx_cobs[i]);
     uart_tx_raw(0x00U);
+    irqrestore(irq);
 }
 
 static void mux_flush_chan(uint8_t chan)
 {
     struct neo_mux_state *m = M;
+    irqflags_t irq = di();
     uint8_t len = m->tx_len[chan];
-    if (!len)
+    if (!len) {
+        irqrestore(irq);
         return;
+    }
     m->tx_len[chan] = 0U;
     mux_send_frame(MUX_DATA, chan, m->tx_buf[chan], len);
+    irqrestore(irq);
 }
 
 static void mux_send_credit(uint8_t chan)
@@ -222,10 +229,14 @@ static void mux_handle_frame(uint8_t dlen)
         return;
     type = (uint8_t)(vt & MUX_TYPE_MASK);
     chan = m->rx_dec[1];
-    if (chan > NEO_MUX_CHANS)
-        return;
     pl = &m->rx_dec[2];
     plen = (uint8_t)(dlen - 2U);
+    if (chan == MUX_NET_CHAN && type == MUX_DATA && plen >= 4U) {
+        neo_mux_net_rx(pl[0], pl[1], pl[2], pl[3], pl + 4U, (uint8_t)(plen - 4U));
+        return;
+    }
+    if (chan > NEO_MUX_CHANS)
+        return;
 
     if (type == MUX_HELLO) {
         static const uint8_t ack[6] = { 'N', 'M', 1U, NEO_MUX_CHANS, MUX_MTU, 0U };
@@ -292,6 +303,28 @@ static void mux_handle_frame(uint8_t dlen)
     }
 }
 
+void neo_mux_net_tx(uint8_t op, uint8_t slot, uint8_t arg0, uint8_t arg1,
+                      const uint8_t *pl, uint8_t plen)
+{
+    uint8_t hdr[4];
+    uint8_t pkt[MUX_MTU];
+    uint8_t n = 4U;
+    if (!mux_active)
+        return;
+    hdr[0] = op; hdr[1] = slot; hdr[2] = arg0; hdr[3] = arg1;
+    memcpy(pkt, hdr, 4U);
+    if (plen && n + plen <= MUX_MTU) {
+        memcpy(pkt + 4U, pl, plen);
+        n = (uint8_t)(n + plen);
+    }
+    mux_send_frame(MUX_DATA, MUX_NET_CHAN, pkt, n);
+}
+
+void neo_mux_net_poll_once(void)
+{
+    tty_poll();
+}
+
 void tty_mux_bye(void)
 {
     uint8_t c;
@@ -308,6 +341,7 @@ void tty_mux_bye(void)
 static void mux_queue_tx(uint8_t chan, uint8_t c, bool flush_on_cr)
 {
     struct neo_mux_state *m = M;
+    irqflags_t irq = di();
     uint8_t len = m->tx_len[chan];
     if (len >= MUX_MTU) {
         mux_flush_chan(chan);
@@ -317,6 +351,7 @@ static void mux_queue_tx(uint8_t chan, uint8_t c, bool flush_on_cr)
     m->tx_len[chan] = len;
     if (c == '\n' || (flush_on_cr && c == '\r') || len >= MUX_MTU)
         mux_flush_chan(chan);
+    irqrestore(irq);
 }
 
 void kputchar(uint8_t c)

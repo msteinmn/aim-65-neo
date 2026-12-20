@@ -6,7 +6,7 @@ The AIM-65 NEO FUZIX userland is compiled with **Calypsi 65816** in 24-bit large
 
 - **Base user bank (`udata.u_page`, `$1000..$EFFF`, 56 KiB) + optional extra banks (`$0000..$FFEF`):** Logical bank 0 holds entry code, base data/BSS, and the `sbrk()`/`malloc()` heap (`PROGLOAD = 0x1000`, `PROGTOP = 0xF000`), with multi-bank metadata/relocation cache at `u_page:$0000..$0FFF`, saved per-process Shared Math Direct Page (`$00:1000..$00:105E`, 95 B) at `u_page:$F000..$F05E`, and saved kernel/stack context at `u_page:$F100..$FFFF`. Multi-bank executables (>56 KiB) allocate additional 64 KiB code (`farcode`/`cfar`/`far`) and RAM (`zfar`) banks chained via `neo_bank_next[]`.
 - **Bank 0 isolated user context (`$00:0600..$00:0FFF`, 2,560 B):** User Direct Page (`$0600..$06FF`, 256 B) and User Hardware Stack (`$0700..$0FFF`, 2,304 B, `S = $0FFF`). Kernel copy helpers (`usermem.s`) route user addresses `< $1000` to Bank 0 and `>= $1000` to `udata.u_page`.
-- **Bank `$27` XIP Kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` splits `fuzix/build/fuzix.hex` into **1,914 bytes** of Bank `$00` copy segments (`$00:1060..$00:17BD` for `bank0_tramp`/`cdata`/`switch` and `$00:FFE4..$00:FFFF` for vectors, reserving `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) plus **49,820 bytes** of in-place Bank `$27` XIP `FlashCode` (`$27:1000..$27:D29B`, 11,620 B free, compiled with `--code-model=compact --data-model=small`) inside the 64 KiB `build/rom/Fuzix_ROM.raw` image (`"FZ81"` header + CRC16-CCITT). Freeing Bank `$00` from executable kernel code enables a 48-block (24 KiB) disk buffer cache (`NBUFS = 48` in `KernelLowRam`), expanded tables (`ITABSIZE = 48`, `OFTSIZE = 64`, `NMOUNTS = 4`), and the Bank `$27`-resident `/dev/tty5` console driver. On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks the 1,914-byte Bank `$00` payload, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
+- **Bank `$27` XIP Kernel & Shared Math ROM (Banks `$27` & `$25`):** `fuzix/tools/pack_flash_kernel.py` splits `fuzix/build/fuzix.hex` into **1,900 bytes** of Bank `$00` copy segments (`$00:1060..$00:17AF` for `bank0_tramp`/`cdata`/`switch` and `$00:FFE4..$00:FFFF` for vectors, reserving `$00:1000..$00:105F` for Flash Bank `$25` `Math_ROM.raw`) plus **54,497 bytes** of in-place Bank `$27` XIP `FlashCode` (`$27:1000..$27:E4E0`, 6,943 B free, compiled with `--code-model=compact --data-model=small`) inside the 64 KiB `build/rom/Fuzix_ROM.raw` image (`"FZ81"` header + CRC16-CCITT). Freeing Bank `$00` from executable kernel code enables a 48-block (24 KiB) disk buffer cache (`NBUFS = 48` in `KernelLowRam`), expanded tables (`ITABSIZE = 48`, `OFTSIZE = 64`, `NMOUNTS = 4`), and the Bank `$27`-resident `/dev/tty5` console (`neo_console.c`) and `/dev/sock0`–`/dev/sock3` networking (`devsock.c`) drivers. On cold reset, `FUZIX_AUTO_BOOT_ENTRY` in Bank `$20` SD-DOS probes LBA 0 for an MBR FUZIX partition (`$7F`/`$7E`), writes `"FZBT"` + `"hda<1..4>\0"` to `$00:04F0`, unlocks `MON_WP` (`CONFIG_REG_1 = $01`), `MVN`-unpacks the 1,914-byte Bank `$00` payload, and boots FUZIX straight to `/init` without a `bootdev:` prompt. No SD card, a FAT16 card, or holding any key (e.g. ESC) at reset stays in the AIM-65 Monitor.
 
 Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned commit `901db6b06e658af1be0a655f388117db3bbbf5af` into `fuzix/upstream/fuzix-65816/` (`make clean` removes `fuzix/upstream/`) and patched reproducibly from `fuzix/patches/`:
 - `01-kernel-bank65c816.patch` — kernel bank allocation / DP isolation fixes (`Kernel/mm/bank65c816.c`)
@@ -21,10 +21,11 @@ Upstream sources are sparse-cloned automatically by `fuzix/Makefile` at pinned c
 - `10-libc-sscanf-large-model.patch` — fix `(uchar*)(unsigned)-1` pointer truncation in `sscanf.c`/`vsscanf.c` under 24-bit large model and widen `fp_scan()` accumulators to `long` in `vfscanf.c`
 - `11-kernel-xip-syscall-dispatch.patch` — move `syscall_dispatch` out of Bank `$00` `cdata` into Bank `$00` `data` initialized from Bank `$27` `idata` to satisfy `.kbank` relocation checks under `--code-model=compact`
 - `12-kernel-bufpool-section.patch` — place `bufpool[NBUFS]` (`NBUFS = 48`, 24,960 B) into dedicated `zbufpool` BSS in Bank `$00` `KernelLowRam` (`$00:2000..$00:9FFF`)
+- `13-kernel-tty-sleep-race.patch` — hold `di()`/`irqrestore()` across condition-to-`psleep_flags_io()` transitions in `Kernel/tty.c` (`tty_read` and `tty_write`) to prevent lost wakeups
 
-## Verified Commands (73 Binaries + 3 Hard Links)
+## Verified Commands (80 Binaries + 3 Hard Links)
 
-All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (6 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU, including float32 `%f`/`%e`/`%g` `printf`/`scanf` support), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, and `tests/test_fuzix_math_rom.py`.
+All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch), `libm.a` (6 modules backed by Flash Bank `$25` `Math_ROM.raw` + optional Teensy 4.1 HW FPU, including float32 `%f`/`%e`/`%g` `printf`/`scanf` support), `libsocket.a` (BSD socket + TLS client API over `/dev/sock0`–`/dev/sock3`), `libreadline.a` (2 modules), and `libtermcap.a` (2 modules) by `fuzix/tools/build_userland.py --batch` and runtime-verified by `tests/test_fuzix_userland.py`, `tests/test_fuzix_milestone2.py`, `tests/test_fuzix_math_rom.py`, `tests/test_fuzix_login.py`, and `tests/test_fuzix_net.py`.
 
 ### Shells
 | Command | Binary | Notes |
@@ -38,15 +39,20 @@ All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware
 ### Editors, Pagers & Text Utilities
 `ed`, `vile`, `fleamacs`, `more`, `less`, `clear`, `diff`, `echo`, `wc`, `grep`, `fgrep`, `sed`, `sort`, `uniq`, `tr`, `head`, `tail`, `tee`, `cut`, `cmp`, `od`, `sum`, `cksum`, `seq`, `cal`
 
-### Shell & System Utilities
-`test`, `[` (link to `test`), `true`, `false`, `expr`, `fpu`, `sleep`, `uname`, `env`, `basename`, `dirname`, `which`, `xargs`, `ps`, `kill`, `free`, `uptime`, `stty`, `chmem`, `date`, `setdate`, `reboot`, `id`, `whoami`
+### Shell, Auth & System Utilities
+`test`, `[` (link to `test`), `true`, `false`, `expr`, `fpu`, `sleep`, `uname`, `env`, `basename`, `dirname`, `which`, `xargs`, `ps`, `kill`, `free`, `uptime`, `stty`, `chmem`, `date`, `setdate`, `reboot`, `id`, `whoami`, `who`, `passwd`, `su`, `sudo`
+
+### Networking Utilities (NEO-MUX Channel 5 via `libsocket.a` + `tools/neo_term.py`)
+`nc` (TCP/UDP netcat), `ntpdate` (NTP clock query & RTC/system time sync), `httpget` (HTTP & host-offloaded HTTPS/TLS fetcher)
+
+- **Where networking utilities run:** Available from any `tools/neo_term.py` terminal (`tty1`–`tty4`) and from standalone `/dev/tty5` (RP2040 LCD + CH9350 keyboard) whenever `neo_term.py` is connected on UART A in NEO-MUX mode to proxy Channel 5. Plain raw serial terminals (`screen`, `minicom`, `picocom`) do not proxy Channel 5.
 
 - **`fpu` (`/bin/fpu`):** Queries or toggles Bank `$25` `Math_ROM.raw` / Teensy 4.1 NE hardware FPU acceleration (`fpu [status | on | off | hw | sw | check | run <hw|sw> <cmd> [args...]]`). FUZIX boots in 65C816 SW mode (`0`); requesting HW mode falls back cleanly to SW if the Teensy FPU is not installed.
 
 ### Languages & Runtimes
 | Command | Binary | Notes |
 | :--- | :--- | :--- |
-| `python` | `/bin/python` | **MicroPython v1.29.0** multi-bank executable (10 logical 64 KiB banks: 6 code + 4 x 64 KiB = **256 KiB GC heap**, ~363 KiB on disk). Supports interactive raw-`termios` REPL with `SIGINT` (`Ctrl-C`), scripts, `-c`, stdin/stdout pipes, POSIX `open()`/`os`/`time`, Bank `$25` `Math_ROM.raw` + Teensy FPU (`math`/`neo`), root-gated `machine` HAL (`RTC` via `/dev/rtc`, VIA `Pin`/`Signal`/`SoftSPI`, guarded `mem8/16/32`), and two concurrent instances in disjoint RAM banks. |
+| `python` | `/bin/python` | **MicroPython v1.29.0** multi-bank executable (10 logical 64 KiB banks: 6 code + 4 x 64 KiB = **256 KiB GC heap**, ~363 KiB on disk). Supports interactive raw-`termios` REPL with `SIGINT` (`Ctrl-C`), scripts, `-c`, stdin/stdout pipes, POSIX `open()`/`os`/`time`, `socket` (TCP/UDP/DNS/TLS via `/dev/sock0`–`/dev/sock3`), Bank `$25` `Math_ROM.raw` + Teensy FPU (`math`/`neo`), root-gated `machine` HAL (`RTC` via `/dev/rtc`, VIA `Pin`/`Signal`/`SoftSPI`, guarded `mem8/16/32`), and two concurrent instances in disjoint RAM banks. |
 
 ## Multi-Bank Executables (>56 KiB)
 
@@ -93,8 +99,8 @@ FUZIX on the AIM-65 NEO boots into a standard Unix multi-user login stack driven
 Formatted as a 17,408 KiB MBR-partitioned SD image with a 32,768-block (16 MiB @ 512 B/block) FUZIX root filesystem at LBA 2048 (120 inodes used, ~29,305 free blocks):
 
 - `/init` — multi-user PID 1 (`init_login.c`, hard-linked to `/bin/getty` and `/bin/login`): opens `/dev/tty1`, remounts `/` read-write, syncs system time from the DS3231M RTC, emits the `NEO-MUX 1` APC beacon, and supervises `/etc/inittab` across `/dev/tty1` (`respawn`) and `/dev/tty2`–`/dev/tty5` (`ondemand`).
-- `/bin/` — all 73 compiled large-model binaries (including `/bin/fpu`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
-- `/dev/` — `tty` (2,0), `tty1`–`tty5` (2,1..5), `hda`/`hda1`–`hda4`, `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,5).
+- `/bin/` — all 80 compiled large-model binaries (including `/bin/fpu`, `/bin/python`, `/bin/nc`, `/bin/ntpdate`, `/bin/httpget`) plus hard links `mv` → `cp`, `ln` → `cp`, and `[` → `test`.
+- `/dev/` — `tty` (2,0), `tty1`–`tty5` (2,1..5), `sock0`–`sock3` (5,0..3), `hda`/`hda1`–`hda4`, `null` (4,0), `zero` (4,2), `proc` (4,3), `rtc` (4,5).
 - `/etc/` — `inittab`, `issue`, `motd`, `passwd` (`root` UID 0 `/root`, `neo` UID 100 `/home/neo`), `group`, `profile` (`PATH=/bin:/usr/bin:.`, `CTTY=/dev/tty1`, `TERM=vt100`), `termcap`, `mtab` (`/dev/hda1 / fuzix rw 0 0`).
 - `/root/` & `/home/neo/` — home directories for `root` (`0:0`, `0755`) and `neo` (`100:100`, `0755`).
 - `/tmp/` — world-writable (`0777`) temporary directory.
@@ -134,7 +140,7 @@ pytest tests/test_fuzix_milestone2.py -s
 pytest tests/test_fuzix_milestone3.py -s
 pytest tests/test_fuzix_math_rom.py -s
 pytest tests/test_fuzix_micropython.py -m "not slow" -v
-pytest tests/test_fuzix_login.py tests/test_fuzix_mux.py -v
+pytest tests/test_fuzix_login.py tests/test_fuzix_mux.py tests/test_fuzix_tty5.py tests/test_fuzix_net.py
 ```
 
 ## Known Quirks & V7 Syntax Notes

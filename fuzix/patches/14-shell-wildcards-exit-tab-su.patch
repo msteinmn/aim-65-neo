@@ -1,0 +1,329 @@
+diff --git a/Applications/V7/cmd/sh/expand.c b/Applications/V7/cmd/sh/expand.c
+index 725467a..cab7b73 100644
+--- a/Applications/V7/cmd/sh/expand.c
++++ b/Applications/V7/cmd/sh/expand.c
+@@ -88,17 +88,13 @@ int expand(char *as, int rflg)
+ 		}
+ 	}
+ 
+-	#ifdef FUZIX_INTERNAL_DIR_API
+-		fs = s;
+-	#else
+-		fs = (s == nullstr) ? "." : s;
+-	#endif
++	fs = (*s == 0) ? "." : s;
+ 
+ 	if (stat(fs, &statb) >= 0
+ 	    && (statb.st_mode & S_IFMT) == S_IFDIR)
+ 	{
+ 		#ifdef FUZIX_INTERNAL_DIR_API
+-			if ((dirf = open(fs, 0)) > 0)
++			if ((dirf = open(fs, 0)) >= 0)
+ 		#else
+ 			if (dirf = opendir(fs))
+ 		#endif
+diff --git a/Applications/V7/cmd/sh/xec.c b/Applications/V7/cmd/sh/xec.c
+index 996d389..05dfdf9 100644
+--- a/Applications/V7/cmd/sh/xec.c
++++ b/Applications/V7/cmd/sh/xec.c
+@@ -93,7 +93,8 @@ int execute(TREPTR argt, int execflg, int *pf1, int *pf2)
+ 					break;
+ 
+ 					case SYSEXIT:
+-						exitsh(a1 ? stoi(a1) : oldexit);
++						exitval = a1 ? stoi(a1) : oldexit;
++						done();
+ 
+ 					case SYSNULL:
+ 						io = 0;
+diff --git a/Applications/util/su.c b/Applications/util/su.c
+index 92a4da1..2e759b4 100644
+--- a/Applications/util/su.c
++++ b/Applications/util/su.c
+@@ -10,8 +10,8 @@
+ /* True if the invoker need not give a password. */
+ #define privileged()	(getuid() == 0)
+ 
+-static char *shell1 = "/bin/sh";
+-static char *shell2 = "/usr/bin/sh";
++static char *shell1 = "/bin/fsh";
++static char *shell2 = "/bin/sh";
+ static char *shell3 = "/bin/ssh";
+ 
+ static char USER[20], LOGNAME[25], HOME[PATHLEN + 6], SHELL[100];
+@@ -55,8 +55,7 @@ int main(int argc, char *argv[])
+ 	exit(1);
+     }
+ 
+-    if (!privileged() && 
+-        strcmp(pwd->pw_passwd, crypt("", pwd->pw_passwd)) != 0) {
++    if (!privileged() && pwd->pw_passwd[0] != '\0') {
+ 	password = getpass("Password: ");
+ 	if (strcmp(pwd->pw_passwd, crypt(password, pwd->pw_passwd))) {
+ 	    fprintf(stderr, "%s: incorrect password\n", argv[0]);
+@@ -64,10 +63,9 @@ int main(int argc, char *argv[])
+ 	}
+     }
+ 
+-    if (login_shell) {
+-	if ((shell = pwd->pw_shell)[0] == 0) shell = shell1;
+-    } else {
+-	if ((shell = getenv("SHELL")) == NULL) shell = shell1;
++    if ((shell = pwd->pw_shell) == NULL || shell[0] == 0) {
++	if ((shell = getenv("SHELL")) == NULL || shell[0] == 0)
++	    shell = shell1;
+     }
+ 
+     if (access(shell, 0) < 0) shell = shell2;
+@@ -78,8 +76,29 @@ int main(int argc, char *argv[])
+     else
+ 	argv[0]++;
+ 
++    strcpy(USER, "USER=");
++    strlcpy(USER + 5, name, sizeof(USER) - 5);
++    putenv(USER);
++    strcpy(LOGNAME, "LOGNAME=");
++    strlcpy(LOGNAME + 8, name, sizeof(LOGNAME) - 8);
++    putenv(LOGNAME);
++    strcpy(SHELL, "SHELL=");
++    strlcpy(SHELL + 6, shell, sizeof(SHELL) - 6);
++    putenv(SHELL);
++    if (pwd->pw_dir && pwd->pw_dir[0]) {
++        strcpy(HOME, "HOME=");
++        strlcpy(HOME + 5, pwd->pw_dir, sizeof(HOME) - 5);
++        putenv(HOME);
++    }
+     if (login_shell) {
+-    	/* FIXME: assemble this lot using sbrk ? */
++        arg0[0] = '-';
++        strncpy(arg0 + 1, argv[0], sizeof(arg0) - 2);
++        arg0[sizeof(arg0) - 1] = 0;
++        argv[0] = arg0;
++        if (pwd->pw_dir && pwd->pw_dir[0])
++            chdir(pwd->pw_dir);
++    }
++    if (0) {
+ 	arg0[0] = '-';
+ 	strncpy(arg0 + 1, argv[0], sizeof(arg0) - 2);
+ 	arg0[sizeof(arg0) - 1] = 0;
+diff --git a/Kernel/tty.c b/Kernel/tty.c
+index cc9d59d..686926a 100644
+--- a/Kernel/tty.c
++++ b/Kernel/tty.c
+@@ -508,7 +508,9 @@ sigout:
+ 		        t->flag ^= TTYF_DISCARD;
+ 			return 1;
+ 		}
+-		if (c == t->termios.c_cc[VERASE]) {
++		if (c == t->termios.c_cc[VERASE] ||
++		    ((t->termios.c_cc[VERASE] == 0x08 || t->termios.c_cc[VERASE] == 0x7F) &&
++		     (c == 0x08 || c == 0x7F))) {
+ 		        wr = ECHOE;
+ 		        goto eraseout;
+ 		} else if (c == t->termios.c_cc[VKILL]) {
+diff --git a/Library/libs/readline.c b/Library/libs/readline.c
+index 52eb1b8..e608019 100644
+--- a/Library/libs/readline.c
++++ b/Library/libs/readline.c
+@@ -12,6 +12,8 @@
+ #include <string.h>
+ #include <termios.h>
+ #include <unistd.h>
++#include <dirent.h>
++#include <sys/stat.h>
+ #include <errno.h>
+ 
+ #include <readline/readline.h>
+@@ -218,12 +220,178 @@ static void history(int8_t dir)
+ }
+ #endif
+ 
++
++static void rl_tab_complete(const char *prompt, uint8_t show_list)
++{
++    char *tok = rl_cursor;
++    char *slash = NULL;
++    char *p;
++    int is_cmd = 0;
++    const char *dir_path;
++    char dir_buf[128];
++    char full_buf[160];
++    const char *pfx;
++    size_t pfx_len;
++    int dirf;
++    unsigned char dbuf[sizeof(struct __dirent) + 1];
++    struct __dirent *de = (struct __dirent *)dbuf;
++    char common[32];
++    uint16_t nmatch = 0;
++    size_t common_len = 0;
++    struct stat st;
++
++    while (tok > rl_base && tok[-1] != ' ' && tok[-1] != '\t' &&
++           tok[-1] != ';' && tok[-1] != '|' && tok[-1] != '&')
++        --tok;
++
++    for (p = tok; p < rl_cursor; ++p) {
++        if (*p == '/')
++            slash = p;
++    }
++
++    if (!slash) {
++        char *q = rl_base;
++        while (q < tok && (*q == ' ' || *q == '\t'))
++            ++q;
++        if (q == tok)
++            is_cmd = 1;
++        else {
++            char prev = tok[-1];
++            if (prev == ';' || prev == '|' || prev == '&')
++                is_cmd = 1;
++        }
++    }
++
++    if (slash) {
++        size_t dlen = (size_t)(slash - tok);
++        if (dlen == 0) {
++            dir_path = "/";
++        } else {
++            if (dlen >= sizeof(dir_buf))
++                dlen = sizeof(dir_buf) - 1;
++            memcpy(dir_buf, tok, dlen);
++            dir_buf[dlen] = 0;
++            dir_path = dir_buf;
++        }
++        pfx = slash + 1;
++        pfx_len = (size_t)(rl_cursor - pfx);
++    } else {
++        dir_path = is_cmd ? "/bin" : ".";
++        pfx = tok;
++        pfx_len = (size_t)(rl_cursor - tok);
++    }
++
++    if (pfx_len > 30)
++        return;
++
++    dirf = open(dir_path, O_RDONLY);
++    if (dirf < 0 && is_cmd) {
++        is_cmd = 0;
++        dir_path = ".";
++        dirf = open(dir_path, O_RDONLY);
++    }
++    if (dirf < 0) {
++        write(rl_fd, "\a", 1);
++        return;
++    }
++
++    while (_getdirent(dirf, (void *)dbuf, sizeof(struct __dirent)) == sizeof(struct __dirent)) {
++        size_t elen;
++        dbuf[sizeof(struct __dirent)] = 0;
++        if (de->d_ino == 0)
++            continue;
++        if (de->d_name[0] == '.' && (pfx_len == 0 || pfx[0] != '.'))
++            continue;
++        if (strncmp(de->d_name, pfx, pfx_len) != 0)
++            continue;
++        elen = strlen(de->d_name);
++        if (nmatch == 0) {
++            memcpy(common, de->d_name, elen + 1);
++            common_len = elen;
++        } else {
++            size_t k = pfx_len;
++            while (k < common_len && k < elen && common[k] == de->d_name[k])
++                ++k;
++            common_len = k;
++            common[common_len] = 0;
++        }
++        ++nmatch;
++    }
++    close(dirf);
++
++    if (nmatch == 0) {
++        write(rl_fd, "\a", 1);
++        return;
++    }
++
++    if (common_len > pfx_len) {
++        size_t k;
++        for (k = pfx_len; k < common_len; ++k)
++            insert(common[k]);
++    }
++
++    if (nmatch == 1) {
++        char suffix = ' ';
++        if (!is_cmd) {
++            size_t dlen = strlen(dir_path);
++            if (dlen + 1 + common_len + 1 < sizeof(full_buf)) {
++                strcpy(full_buf, dir_path);
++                if (strcmp(dir_path, "/") != 0)
++                    strcat(full_buf, "/");
++                strcat(full_buf, common);
++                if (stat(full_buf, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR)
++                    suffix = '/';
++            }
++        }
++        if (rl_cursor == rl_end || *rl_cursor != suffix)
++            insert(suffix);
++        return;
++    }
++
++    if (show_list && common_len == pfx_len) {
++        uint8_t col = 0;
++        dirf = open(dir_path, O_RDONLY);
++        if (dirf >= 0) {
++            write(rl_fd, "\n", 1);
++            while (_getdirent(dirf, (void *)dbuf, sizeof(struct __dirent)) == sizeof(struct __dirent)) {
++                size_t elen, pad;
++                dbuf[sizeof(struct __dirent)] = 0;
++                if (de->d_ino == 0)
++                    continue;
++                if (de->d_name[0] == '.' && (pfx_len == 0 || pfx[0] != '.'))
++                    continue;
++                if (strncmp(de->d_name, pfx, pfx_len) != 0)
++                    continue;
++                elen = strlen(de->d_name);
++                write(rl_fd, de->d_name, elen);
++                if (++col >= 4) {
++                    write(rl_fd, "\n", 1);
++                    col = 0;
++                } else {
++                    pad = (elen < 16) ? (16 - elen) : 2;
++                    while (pad--)
++                        write(rl_fd, " ", 1);
++                }
++            }
++            if (col != 0)
++                write(rl_fd, "\n", 1);
++            close(dirf);
++            write(rl_fd, prompt, strlen(prompt));
++            reprint_start();
++            reprint_end(' ');
++        }
++    } else if (common_len == pfx_len) {
++        write(rl_fd, "\a", 1);
++    }
++}
++
+ int rl_edit_timeout(int fd, int ofd, const char *prompt,
+                 char *input, size_t len, uint8_t timeout, int (*timeout_fn)(void))
+ {
+     uint8_t c;
+     uint_fast8_t quote = 0;
+     uint_fast8_t esc = 0;
++    uint_fast8_t last_tab = 0;
+     register uint_fast8_t r;
+ 
+     rl_base = input;
+@@ -276,7 +444,13 @@ int rl_edit_timeout(int fd, int ofd, const char *prompt,
+             else if (c == '\n')
+                 break;
+         }
++        if (c != '\t')
++            last_tab = 0;
+         switch(c) {
++            case '\t':
++                rl_tab_complete(prompt, last_tab);
++                last_tab = 1;
++                break;
+             case '\033':
+                 esc = 1;
+                 break;

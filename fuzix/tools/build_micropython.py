@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build MicroPython v1.29.0 as a multi-bank FUZIX 0x80A8 executable (/bin/python)."""
+from __future__ import annotations
 import concurrent.futures
 import os
 import subprocess
@@ -72,6 +73,7 @@ PORT_FUZIX_SRCS = [
     "modos_fuzix.c",
     "modneo_fuzix.c",
     "machine_pin_fuzix.c",
+    "modsocket_fuzix.c",
 ]
 
 PORT_SHARED_SRCS = [
@@ -261,7 +263,7 @@ def main() -> None:
                 num_code_extra=code_extra,
                 num_bss_extra=0,
                 num_ram_extra=4,
-                extra_libs=[libm_a],
+                extra_libs=[libm_a, LIBC_DIR / "libsocket.a"],
                 extra_objs=all_objs,
             )
             print(

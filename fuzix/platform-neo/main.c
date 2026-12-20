@@ -435,11 +435,14 @@ void neo_reloc_user(void)
     neo_fpokew(NEO_ATEXT_OFF, bank, 0U);
     if (atext < 20U || atext > 0xE000U)
         return;
-    if (ugetw((void *)(end - 2U)) != 0x5242U)
-        return;
-    neo_fpokew(NEO_ATEXT_OFF, bank, atext);
-    count = ugetw((void *)(end - 4U));
-    tbl = end - 4U - (count << 1);
+    {
+        uint16_t magic = ugetw((void *)(end - 2U));
+        if (magic != 0x5242U && magic != 0x5243U)
+            return;
+        neo_fpokew(NEO_ATEXT_OFF, bank, atext);
+        count = ugetw((void *)(end - 4U));
+        tbl = end - ((magic == 0x5243U) ? 6U : 4U) - (count << 1);
+    }
     while (count--) {
         neo_kbd_poll_fast();
         off = ugetw((void *)tbl);
@@ -450,17 +453,21 @@ void neo_reloc_user(void)
 }
 
 static void neo_scan_far_ptrs(uint16_t sbk, uint16_t off, uint16_t lim,
-                              uint16_t pbank, uint16_t ubrk, const uint8_t *bmap)
+                              uint16_t pbank, uint16_t ubrk, uint16_t uisp,
+                              uint16_t step, const uint8_t *bmap)
 {
-    for (; off <= lim; off += 2U) {
+    for (; off <= lim; off += step) {
         uint16_t hi = neo_fpeekw(off + 2U, sbk);
         if (hi <= MAX_MAPS) {
             uint16_t dst = bmap[hi];
             if (dst != 0U) {
                 uint16_t ptr = neo_fpeekw(off, sbk);
-                if (hi != pbank || (ptr >= 0x1000U && ptr < ubrk)) {
+                uint8_t valid = (hi != pbank) ||
+                                (ptr >= 0x1000U && ptr < ubrk) ||
+                                (uisp >= 0x1000U && ptr >= uisp && ptr < 0xF000U);
+                if (valid) {
                     neo_fpoke(off + 2U, sbk, dst & 0x7FU);
-                    off += 2U;
+                    off += (step == 1U) ? 3U : 2U;
                 }
             }
         }
@@ -473,6 +480,7 @@ void neo_fork_reloc(uint16_t banks)
     uint16_t cbank = banks >> 8;
     uint8_t bmap[MAX_MAPS + 1];
     uint16_t atext, end, count, tbl, i, off, user_sp, sp_scan;
+    uint16_t data_start = 0U, data_lim = 0U;
 
     if (pbank == 0U || pbank > MAX_MAPS || cbank == 0U || cbank > MAX_MAPS)
         return;
@@ -515,10 +523,19 @@ void neo_fork_reloc(uint16_t banks)
                     neo_fpoke(off, sb, cb[dlb]);
             }
         }
-    } else if (neo_fpeekw(end - 2U, cbank) == 0x5242U) {
+    } else if (neo_fpeekw(end - 2U, cbank) == 0x5242U ||
+               neo_fpeekw(end - 2U, cbank) == 0x5243U) {
+        uint16_t magic = neo_fpeekw(end - 2U, cbank);
         bmap[pbank] = (uint8_t)cbank;
         count = neo_fpeekw(end - 4U, cbank);
-        tbl = end - 4U - (count << 1);
+        if (magic == 0x5243U) {
+            data_start = neo_fpeekw(end - 6U, cbank);
+            tbl = end - 6U - (count << 1);
+            if (data_start >= 0x1010U && tbl > data_start + 4U)
+                data_lim = tbl - 4U;
+        } else {
+            tbl = end - 4U - (count << 1);
+        }
         for (i = 0U; i < count; i++, tbl += 2U) {
             off = neo_fpeekw(tbl, cbank);
             if (off >= 0x1000U && off < 0xF000U && neo_fpeek(off, cbank) == pbank)
@@ -528,12 +545,23 @@ void neo_fork_reloc(uint16_t banks)
         return;
     }
 
-    if (udata.u_break > end + 4U) {
-        uint16_t lim = (udata.u_break < 0xF000U) ? (udata.u_break - 4U) : 0xEFFBU;
-        neo_scan_far_ptrs((uint8_t)cbank, (uint16_t)((end + 1U) & ~1U), lim,
-                          (uint8_t)pbank, udata.u_break, bmap);
+    {
+        uint16_t isp = (uint16_t)(usize_t)udata.u_isp;
+        if (data_lim >= data_start && data_start != 0U) {
+            neo_scan_far_ptrs((uint8_t)cbank, data_start, data_lim,
+                              (uint8_t)pbank, udata.u_break, isp, 1U, bmap);
+        }
+        if (udata.u_break > end + 4U) {
+            uint16_t lim = (udata.u_break < 0xF000U) ? (udata.u_break - 4U) : 0xEFFBU;
+            neo_scan_far_ptrs((uint8_t)cbank, (uint16_t)((end + 1U) & ~1U), lim,
+                              (uint8_t)pbank, udata.u_break, isp, 2U, bmap);
+        }
+        if (isp >= 0x1000U && isp < 0xEFFCU) {
+            neo_scan_far_ptrs((uint8_t)cbank, (uint16_t)((isp + 1U) & ~1U), 0xEFFCU,
+                              (uint8_t)pbank, udata.u_break, isp, 2U, bmap);
+        }
     }
-    neo_scan_far_ptrs(0U, 0x0600U, 0x06CCU, (uint8_t)pbank, udata.u_break, bmap);
+    neo_scan_far_ptrs(0U, 0x0600U, 0x06CCU, (uint8_t)pbank, udata.u_break, (uint16_t)(usize_t)udata.u_isp, 2U, bmap);
 
     user_sp = *(volatile uint16_t *)0x03FEU;
     sp_scan = (user_sp >= 0x0700U && user_sp < 0x0FF0U) ? (user_sp + 14U) : 0x0700U;

@@ -253,6 +253,7 @@ def build_sd_image(
     dev_zero_ino = make_dev_node(S_IFCHR | 0o666, 0x0402)
     dev_proc_ino = make_dev_node(S_IFCHR | 0o444, 0x0403)
     dev_rtc_ino  = make_dev_node(S_IFCHR | 0o644, 0x0405)
+    dev_sock_inos = [make_dev_node(S_IFCHR | 0o666, (5 << 8) | m) for m in range(4)]
     dev_dosA_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
     dev_dosB_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
 
@@ -289,7 +290,7 @@ def build_sd_image(
         for bname, bdata in extra_bins.items():
             if bname in built_inos:
                 continue
-            b_ino = make_reg_file(bdata, S_IFREG | 0o755)
+            b_ino = make_reg_file(bdata, S_IFREG | (0o4755 if bname in ("su", "passwd", "sudo") else 0o755))
             built_inos[bname] = b_ino
             bin_entries.append((b_ino, bname))
     # Hard links for multi-call / standard aliases
@@ -334,6 +335,8 @@ def build_sd_image(
         (dev_zero_ino, "zero"),
         (dev_proc_ino, "proc"),
         (dev_rtc_ino, "rtc"),
+        (dev_sock_inos[0], "sock0"), (dev_sock_inos[1], "sock1"),
+        (dev_sock_inos[2], "sock2"), (dev_sock_inos[3], "sock3"),
         (dev_dosA_ino, "dosA"),
         (dev_dosB_ino, "dosB"),
     ])
@@ -353,8 +356,8 @@ def build_sd_image(
         S_IFREG | 0o644,
     )
     passwd_ino = make_reg_file(
-        b"root::0:0:root:/root:/bin/sh\n"
-        b"neo::100:100:NEO User:/home/neo:/bin/sh\n",
+        b"root::0:0:root:/root:/bin/fsh\n"
+        b"neo::100:100:NEO User:/home/neo:/bin/fsh\n",
         S_IFREG | 0o644,
     )
     group_ino = make_reg_file(

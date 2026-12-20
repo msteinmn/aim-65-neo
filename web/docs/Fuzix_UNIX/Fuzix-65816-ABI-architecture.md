@@ -226,8 +226,10 @@ FUZIX shares the exact 16 KiB Flash-resident `Math_ROM.raw` image at Bank `$25:0
 * **Multi-bank (>56 KiB) loader, relocator, far-pointer syscalls & multi-bank `fork()`:** Implemented and verified end-to-end including double-indirect SD file reads (`tests/test_fuzix_milestone3.py`) and 24-bit multi-bank signal dispatch (`__sig_dispatch` + Bank 0 `zdata` `__sig_vec[32]`).
 * **Shared Math ROM (Bank `$25`), `libm.a` & Teensy 4.1 HW FPU integration:** Reserved `$00:1000..$00:105F`, added 95-byte per-process Math DP context switching (`u_page:$F000..$F05E`), `PBR == $25` signal deferral, `SEI`-atomic Teensy FPU trampolines, kernel boot status banner, `libm.a` (`<math.h>`, `<neo_math.h>`, `_Float32*` overrides), `/bin/fpu`, and `/usr/include/{math.h,neo_math.h,math_syms.inc}` (`tests/test_fuzix_math_rom.py`).
 
+* **MicroPython v1.29.0 multi-bank port (`/bin/python`) & Host-Offloaded Networking (`/dev/sock0`–`/dev/sock3`):** Shipped 10-bank `/bin/python` (256 KiB GC heap, Bank `$25` FP, root-gated `machine` HAL, `socket` module) and Bank `$27` XIP `devsock.c` + `libsocket.a` + `tools/neo_term.py` Channel 5 `NetProxy` (TCP/UDP/DNS/TLS, `nc`, `ntpdate`, `httpget`), verified by `tests/test_fuzix_micropython.py` and `tests/test_fuzix_net.py`.
+
 ### Remaining Milestones
 
-1. **Port large multi-bank applications onto FUZIX:** Package the existing AIM-65 NEO MicroPython (`v1.29.0`), Go VM, Fortran runtime, and upstream `cpm` emulator as multi-bank FUZIX `0x80A8` binaries.
-2. **Native `fcc` soft-float bridge & networking (`select`/`poll` + `netd`):** Map on-target `fcc` float helpers to Bank `$25` `JSL` stubs, and bring up `netd` over SLIP or a VIA-attached WizNet W5500.
+1. **Port additional multi-bank runtimes onto FUZIX:** Package the existing AIM-65 NEO Go VM, Fortran runtime, and upstream `cpm` emulator as multi-bank FUZIX `0x80A8` binaries alongside `/bin/python`.
+2. **Native `fcc` soft-float bridge & untethered Ethernet:** Map on-target `fcc` float helpers to Bank `$25` `JSL` stubs, and add an optional Teensy Ethernet backend behind `/dev/sock` for untethered networking without `neo_term.py`.
 3. **Storage interop & hardware debugging:** Add an SD-DOS native volume reader alongside `dosread`, and optional `ptrace` + CPLD single-step integration.

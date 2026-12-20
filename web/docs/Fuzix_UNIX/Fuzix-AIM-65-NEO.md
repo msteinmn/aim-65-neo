@@ -110,17 +110,21 @@ Compared with your bank-switched language ROMs, these are **disk-loaded processe
 
 ---
 
-## 7. Networking
+## 7. Networking on the AIM-65 NEO (Implemented: Host-Offloaded `/dev/sock` + NEO-MUX Channel 5)
 
-FUZIX runs TCP/IP as a user-space **uIP daemon (`netd`)** behind kernel socket glue — practical on an 8-bit machine.
+Rather than using upstream FUZIX's `CONFIG_NET_NATIVE` / `netd-slip` (uIP) daemon—which monopolizes UART A, requires host TUN/TAP + NAT plumbing on macOS/Linux/Windows, and cannot do modern TLS/HTTPS on an 8/16-bit CPU—the AIM-65 NEO implements **Host-Offloaded User-Space Networking (Option B)** over the existing USB-UART A link:
 
-- Tools: `ifconfig` `ping` `echoping` `telnet` `htget` `httpd` `dig` `gethostbyname` `ntpdate` `tinyirc`, with `resolv.conf`
-- Links: SLIP over a tty, WizNet W5500 hardware, platform NICs; DHCP client work landing now
-- **NEO angle:** channel B is committed to the I2C bridge, so the physical layer needs care — see section 8 for the options that actually fit.
+- **Kernel (`fuzix/platform-neo/devsock.c` in Bank `$27` XIP):** Thin `/dev/sock0`–`/dev/sock3` character device (major 5, minors 0..3) multiplexing up to 4 concurrent sockets over **NEO-MUX v1 Channel 5** alongside virtual terminals `/dev/tty1`–`/dev/tty4`.
+- **Host (`NetProxy` in `tools/neo_term.py`):** Terminates TCP, UDP, DNS, and TLS (`ssl`) using the host OS's native network stack with zero root/TUN/NAT configuration.
+- **Userland (`libsocket.a` & Pre-Installed Apps):** BSD-style C library (`socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `sendto`, `recvfrom`, `gethostbyname`, `neo_tls_connect`) with standard `<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>`, and `<netdb.h>` headers, powering pre-installed `/bin/nc`, `/bin/ntpdate`, `/bin/httpget` (HTTP + HTTPS), and MicroPython's `socket` module (`import socket` in `/bin/python`).
+- **Where networking tools run:**
+  - **Any `tools/neo_term.py` pane (`tty1`–`tty4`):** Yes — Channel 5 is shared system-wide across all processes.
+  - **Standalone `/dev/tty5` (RP2040 LCD + CH9350 keyboard):** Yes, whenever `tools/neo_term.py` is connected on UART A in NEO-MUX mode to proxy Channel 5.
+  - **Plain serial terminals (`screen`, `minicom`, `picocom`):** No — raw serial terminals do not speak NEO-MUX Channel 5. Untethered standalone hardware networking (Section 8) can plug into the same `/dev/sock` boundary later without changing userland binaries.
 
 ---
 
-## 8. Networking on the NEO: use cases, physical layers, and the FUZIX stack
+## 8. Future Untethered Hardware Transports vs. Upstream `netd`
 
 The NEO has no Ethernet port, UART channel B is committed to the I2C bridge, the EPM570 sits at 555/570 LEs, and the RP2040 is nearly pin-exhausted. FUZIX's stack is transport-agnostic, so the real question is not *can it network* but *over what, and at what cost*.
 
@@ -391,6 +395,9 @@ At the `login: ` prompt, sign in as `root` (UID 0, full hardware/system access) 
     python -c 'import math, neo; print(math.sqrt(2), neo.mem_info()["heap_total"])'
     echo 'print(6 * 7)' | /bin/python
     python                           # interactive MicroPython v1.29.0 REPL (Ctrl-D to exit)
+    ntpdate pool.ntp.org             # sync FUZIX clock via NEO-MUX Channel 5 (when neo_term.py active)
+    httpget -o /tmp/index.html https://example.com  # HTTPS/TLS fetch to disk via host NetProxy
+    python -c 'import socket; print(socket.getaddrinfo("example.com", 80))'
     echo n | fsck -a /dev/hda1       # non-destructive superblock check on live root
 
 ### Once optional upstream packages (`cc`, `vi`/`levee`, `dosread`, `netd`) are added

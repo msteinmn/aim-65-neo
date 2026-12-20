@@ -1,0 +1,85 @@
+diff --git a/Kernel/tty.c b/Kernel/tty.c
+index 8216e9f7..cc9d59d5 100644
+--- a/Kernel/tty.c
++++ b/Kernel/tty.c
+@@ -41,8 +41,8 @@ int tty_read(uint_fast8_t minor, uint_fast8_t rawflag, uint_fast8_t flag)
+ 	uint_fast8_t c;
+ 	register struct s_queue *q;
+ 	register struct tty *t;
++	irqflags_t irq;
+ 
+-	/* FIXME: fix race of timer versus the ptimer_insert to psleep_flags_io */
+ 	q = &ttyinq[minor];
+ 	t = &ttydata[minor];
+ 
+@@ -52,9 +52,13 @@ int tty_read(uint_fast8_t minor, uint_fast8_t rawflag, uint_fast8_t flag)
+                         if (jobcontrol_in(minor, t))
+ 				return udata.u_done;
+ #endif
+-		        if ((t->flag & TTYF_DEAD) && (!q->q_count))
++			irq = di();
++		        if ((t->flag & TTYF_DEAD) && (!q->q_count)) {
++				irqrestore(irq);
+ 				goto dead;
++			}
+ 			if (remq(q, &c)) {
++				irqrestore(irq);
+ 				/* EOF terminates the line without entering the user buffer. */
+ 				if ((t->termios.c_lflag & ICANON) &&
+ 				    c == t->termios.c_cc[VEOF])
+@@ -68,16 +72,21 @@ int tty_read(uint_fast8_t minor, uint_fast8_t rawflag, uint_fast8_t flag)
+ 			if (!(t->termios.c_lflag & ICANON)) {
+ 			        uint_fast8_t n = t->termios.c_cc[VTIME];
+ 
+-				if ((udata.u_done || !n) && udata.u_done >= t->termios.c_cc[VMIN])
++				if ((udata.u_done || !n) && udata.u_done >= t->termios.c_cc[VMIN]) {
++					irqrestore(irq);
+ 					goto out;
++				}
+ 				/* VMIN > 0 uses a timer only after the first byte. */
+ 				if (n && (udata.u_done || !t->termios.c_cc[VMIN])) {
+ 			                udata.u_ptab->p_timeout = n + 1;
+ 			                ptimer_insert();
+ 				}
+                         }
+-			if (psleep_flags_io(q, flag))
++			if (psleep_flags_io(q, flag)) {
++				irqrestore(irq);
+ 			        goto out;
++			}
++			irqrestore(irq);
+                         /* timer expired */
+                         if (udata.u_ptab->p_timeout == 1)
+                                 goto out;
+@@ -107,6 +116,7 @@ int tty_write(uint_fast8_t minor, uint_fast8_t rawflag, uint_fast8_t flag)
+ {
+ 	register struct tty *t;
+ 	uint_fast8_t c;
++	irqflags_t irq;
+ 
+ 	/* Is this needed ? TODO */
+ 	if (!valaddr_r(udata.u_base, udata.u_count, udata.u_count))
+@@ -120,14 +130,21 @@ int tty_write(uint_fast8_t minor, uint_fast8_t rawflag, uint_fast8_t flag)
+ 	                if (jobcontrol_out(minor, t))
+ 				goto out;
+ #endif
++			irq = di();
+ 		        if (t->flag & TTYF_DEAD) {
++				irqrestore(irq);
+ 			        udata.u_error = ENXIO;
+ 			        goto out;
+ 			}
+-			if (!(t->flag & TTYF_STOP))
++			if (!(t->flag & TTYF_STOP)) {
++				irqrestore(irq);
+ 				break;
+-			if (psleep_flags_io(&t->flag, flag))
++			}
++			if (psleep_flags_io(&t->flag, flag)) {
++				irqrestore(irq);
+ 				goto out;
++			}
++			irqrestore(irq);
+ 		}
+ 		/* We could optimize this significantly by
+ 		   a) looping here if not sleeping rather than repeating all

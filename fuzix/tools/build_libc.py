@@ -51,6 +51,14 @@ def parse_sources():
     for extra in ("htons.c", "htonl.c"):
         if (LIBS_DIR / extra).is_file() and extra not in src_c:
             src_c.append(extra)
+    # Provided by libsocket.a (/dev/sock0..3 over NEO-MUX ch 5)
+    sock_override = {
+        "socket.c", "connect.c", "bind.c", "listen.c", "accept.c",
+        "send.c", "recv.c", "sendto.c", "recvfrom.c", "setsockopt.c",
+        "inet_aton.c", "inet_addr.c", "inet_ntoa.c", "gethostbyname.c",
+        "getpeername.c", "getsockname.c", "shutdown.c",
+    }
+    src_c = [c for c in src_c if c not in sock_override]
     return list(dict.fromkeys(src_c)), list(dict.fromkeys(src_rl))
 
 def compile_one(cfile: str):
@@ -80,6 +88,13 @@ def main():
         src_mh = ROOT / "libm" / mhdr
         if src_mh.is_file():
             (INC_OVERLAY / mhdr).write_bytes(src_mh.read_bytes())
+    sock_inc = ROOT / "libsocket" / "include"
+    if sock_inc.is_dir():
+        for hdr_p in sock_inc.rglob("*.h"):
+            rel = hdr_p.relative_to(sock_inc)
+            dst = INC_OVERLAY / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(hdr_p.read_bytes())
 
     # 1. Syscall stubs + setjmp/longjmp
     subprocess.run([sys.executable, str(ROOT / "tools" / "gen_syscalls.py")], check=True)
@@ -160,6 +175,17 @@ def main():
     ]
     subprocess.run(["nlib", str(libm_a)] + libm_objs, check=True)
     print(f"[OK] Built {libm_a} ({len(libm_objs)} objs, {libm_a.stat().st_size} bytes)")
+
+    # 5. Build libsocket.a (/dev/sock0..3 user-space networking over NEO-MUX ch 5)
+    sock_src = ROOT / "libsocket" / "neo_socket.c"
+    if sock_src.is_file():
+        sock_o = OBJ_DIR / "neo_socket.o"
+        subprocess.run(CC_FLAGS + ["-o", str(sock_o), str(sock_src)], check=True)
+        libsock_a = BUILD_DIR / "libsocket.a"
+        if libsock_a.exists():
+            libsock_a.unlink()
+        subprocess.run(["nlib", str(libsock_a), str(sock_o)], check=True)
+        print(f"[OK] Built {libsock_a} (1 obj, {libsock_a.stat().st_size} bytes)")
 
 if __name__ == "__main__":
     main()

@@ -57,6 +57,7 @@ Any portable C89 or C99 program written against the classic POSIX.1-1990 / Unix 
 * **Files & Directories:** `open()`, `read()`, `write()`, `close()`, `lseek()`, `stat()`, `fstat()`, `mkdir()`, `rmdir()`, `unlink()`, `rename()`, `chdir()`, `chmod()`, `fcntl()`, `opendir()`/`readdir()`.
 * **Processes & IPC:** `fork()`, `execve()`/`execl()`/`execvp()`, `wait()`/`waitpid()`, `_exit()`, `getpid()`, `getppid()`, `kill()`, `pipe()`, `dup()`/`dup2()`, `sbrk()`, `signal()`/`sigaction()`.
 * **Terminal & Timing:** POSIX `termios` (`tcgetattr`/`tcsetattr`), `ioctl()`, `sleep()`, `time()`, `gettimeofday()`.
+* **Networking (`libsocket.a`):** `<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>`, `<netdb.h>` (`socket()`, `connect()`, `bind()`, `listen()`, `accept()`, `send()`, `recv()`, `sendto()`, `recvfrom()`, `gethostbyname()`, plus `neo_tls_connect()` for host-terminated TLS/HTTPS over `/dev/sock0`–`/dev/sock3` and NEO-MUX Channel 5).
 
 #### Practical Rules for AIM-65 NEO C Programs
 1. **Keep stack frames small:** The Bank 0 hardware stack (`$00:0700..$00:0FFF`) is **2,304 bytes** total. Place buffers larger than ~256 bytes in `static`/global storage or allocate them with `malloc()`.
@@ -83,6 +84,7 @@ When a Calypsi C program runs on FUZIX, four runtime layers work together:
      * `fuzix/build/libc/libm.a` (6 modules — `<math.h>`, `<neo_math.h>`, Bank `$25` `Math_ROM.raw` bindings, Calypsi `_Float32Add`/`Sub`/`Mul`/`Div` operator overrides, and float32-safe `%f`/`%e`/`%g` `printf`/`scanf` overrides via `fnum_neo.c` + `vfprintf_m`/`vfscanf_m`).
      * `fuzix/build/libc/libreadline.a` (2 modules — interactive line editing, used by `fsh`).
      * `fuzix/build/libc/libtermcap.a` (2 modules — terminal capability lookup, used by `less` and `vile`).
+     * `fuzix/build/libc/libsocket.a` (BSD-style TCP/UDP/DNS/TLS client & server socket wrapper over `/dev/sock0`–`/dev/sock3`, used by `nc`, `ntpdate`, `httpget`, and `/bin/python`).
 3. **80-Syscall Large-Model Bridge (`syscalls_c.c` + `syscalls_asm.s`):**
    * Auto-generated into `libc.a` by `fuzix/tools/gen_syscalls.py` from `Kernel/include/syscall_name.h` and `Library/include/syscalls.h`.
    * C wrappers convert 32-bit far pointers to 16-bit offsets (`U16(ptr)`) and call five `JSL`/`RTL` assembly helpers (`__sys0`..`__sys4`), which load arguments into `X`, `Y`, and the stack and trap into the kernel via `BRK` (`$00, $00`).
@@ -642,6 +644,7 @@ File I/O (`open()`) is backed directly by FUZIX POSIX file descriptors (`file_fu
 * **`open(path, mode)`:** Supports `'r'`, `'w'`, `'a'`, `'x'`, `'r+'`, `'w+'`, `'a+'` (text and binary `'b'`), `read()`, `readline()`, `readlines()`, `write()`, `seek()`, `tell()`, `flush()`, and `with open(...) as f:` context managers.
 * **`os` (`modos_fuzix.c`):** `getcwd()`, `chdir()`, `listdir()`, `mkdir()`, `rmdir()`, `remove()` / `unlink()`, `rename()`, `stat()`, `getenv()`, `system()`, `sync()`, `uname()`, and `sep`.
 * **`time` (`modtime_fuzix.c`):** `time()`, `sleep()`, `sleep_ms()`, `sleep_us()`, `ticks_ms()`, `ticks_us()`, `ticks_add()`, `ticks_diff()`, and `localtime()` / `gmtime()` / `mktime()` synced to the FUZIX kernel clock (backed by the DS3231M RTC).
+* **`socket` (`modsocket_fuzix.c`):** `socket(AF_INET, SOCK_STREAM|SOCK_DGRAM)`, `getaddrinfo()`, `connect()`, `bind()`, `listen()`, `accept()`, `send()`, `recv()`, `sendto()`, `recvfrom()`, and `close()` backed by `/dev/sock0`–`/dev/sock3` over NEO-MUX Channel 5 (active in any `tools/neo_term.py` pane `tty1`–`tty4` or on `/dev/tty5` while `neo_term.py` is attached on UART A).
 
 ### 3.4 Floating Point, Bank `$25` Math ROM & the `neo` Module
 

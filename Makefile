@@ -186,7 +186,7 @@ all:
 	$(MAKE) build-all
 
 # Incremental build of all ROMs, libraries, target commands, host tools, and OS SD image
-build-all: check-tools dirs parity neo math-rom calypsi cmd fort-host python-vm os-sd go-vm fuzix flash-image checksum teensy-fpu-host
+build-all: check-tools dirs parity neo math-rom calypsi cmd fort-host python-vm os-sd go-vm fuzix dual-sd flash-image checksum teensy-fpu-host
 
 # Verify Calypsi toolchain is available
 check-tools:

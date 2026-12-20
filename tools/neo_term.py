@@ -99,156 +99,6 @@ class Session:
                 "clients": len(self.clients), "created": self.created}
 
 
-class DemoTransport:
-    """In-process mock FUZIX shell — independent state per session."""
-    FS = {
-        "etc":  {"motd": "FUZIX 0.5 — a small Unix for the 65C816.\n"
-                         "Everything is source you can read.\n",
-                 "passwd": "root:x:0:0:root:/:/bin/sh\nmartin:x:100:100:martin:/home/martin:/bin/sh\n"},
-        "home": {"martin": {"hello.bas": '10 PRINT "HELLO FROM 1978"\n20 GOTO 10\n',
-                            "readme.txt": "The NEO keeps the soul of the AIM-65.\n"}},
-        "tmp":  {}, "dev": {"tty1": None, "tty2": None, "sd0": None},
-        "bin":  {"sh": None, "ls": None, "ps": None, "cat": None, "init": None},
-        "usr":  {"bin": {}},
-    }
-
-    def __init__(self, session):
-        self.s = session
-        self.q = asyncio.Queue()
-        self.task = None
-        self.line = []
-        self.esc = False
-        self.cwd = ["home", "martin"]
-
-    async def start(self):
-        self.task = asyncio.create_task(self._run())
-
-    async def write(self, data): await self.q.put(data)
-    async def resize(self, c, r): pass
-    async def stop(self):
-        if self.task: self.task.cancel()
-
-    def _node(self, path):
-        n = self.FS
-        for p in path:
-            if not isinstance(n, dict) or p not in n: return None
-            n = n[p]
-        return n
-
-    def _cwdstr(self):
-        if self.cwd == ["home", "martin"]: return "~"
-        return "/" + "/".join(self.cwd)
-
-    async def _prompt(self):
-        await self.s.emit(f"\r\nneo:{self._cwdstr()}$ ".encode())
-
-    async def _run(self):
-        s = self.s
-        banner = [
-            "\x1b[2J\x1b[H",
-            "FUZIX 0.5 (aim65neo)  ·  W65C816S @ 8 MHz  ·  2048K SRAM\r\n",
-            "SD-DOS root mounted read-write  ·  RTC 2026\r\n",
-            f"login: martin (auto)  on {s.name.lower().replace(' ', '')}\r\n",
-            "Type 'help' for the demo command set.\r\n",
-        ]
-        for b in banner:
-            await s.emit(b.encode()); await asyncio.sleep(0.12)
-        await self._prompt()
-        while True:
-            data = await self.q.get()
-            for ch in data:
-                if self.esc:
-                    if 0x40 <= ch <= 0x7e: self.esc = False
-                    continue
-                if ch == 0x1b: self.esc = True; continue
-                if ch in (13, 10):
-                    await s.emit(b"\r\n")
-                    await self._exec("".join(self.line).strip())
-                    self.line = []
-                    if not s.alive: return
-                    await self._prompt()
-                elif ch in (8, 127):
-                    if self.line:
-                        self.line.pop(); await s.emit(b"\b \b")
-                elif ch == 3:
-                    self.line = []; await s.emit(b"^C"); await self._prompt()
-                elif ch == 4:
-                    if not self.line:
-                        await s.emit(b"logout\r\n"); s.mark_dead(); return
-                elif 32 <= ch <= 126:
-                    self.line.append(chr(ch)); await s.emit(bytes([ch]))
-
-    async def _exec(self, cmd):
-        s = self.s
-        out = ""
-        if not cmd: return
-        parts = cmd.split()
-        c, args = parts[0], parts[1:]
-        if c == "help":
-            out = ("commands: help ls cd pwd cat echo ps uname date mem clear exit\r\n"
-                   "Each tab is an independent TTY with its own shell state.\r\n")
-        elif c == "pwd":
-            out = "/" + "/".join(self.cwd) + "\r\n"
-        elif c == "ls":
-            path = self.cwd[:]
-            if args: path = self._resolve(args[0])
-            n = self._node(path) if path is not None else None
-            if not isinstance(n, dict): out = "ls: not a directory\r\n"
-            else:
-                cols = []
-                for k, v in sorted(n.items()):
-                    cols.append(k + "/" if isinstance(v, dict) else k)
-                out = "  ".join(cols) + "\r\n" if cols else "\r\n"
-        elif c == "cd":
-            tgt = args[0] if args else "~"
-            path = self._resolve(tgt)
-            if isinstance(self._node(path), dict): self.cwd = path
-            else: out = f"cd: {tgt}: no such directory\r\n"
-        elif c == "cat":
-            if not args: out = "cat: need a file\r\n"
-            else:
-                n = self._node(self._resolve(args[0]))
-                if isinstance(n, str): out = n.replace("\n", "\r\n")
-                elif n is None and self._resolve(args[0]) is not None:
-                    out = "cat: binary file\r\n"
-                else: out = f"cat: {args[0]}: no such file\r\n"
-        elif c == "echo":
-            out = " ".join(args) + "\r\n"
-        elif c == "uname":
-            out = "FUZIX aim65neo 0.5 #1 W65C816S 24-bit\r\n"
-        elif c == "date":
-            out = time.strftime("%a %b %d %H:%M:%S %Y") + "\r\n"
-        elif c == "mem":
-            out = "total 2048K   kernel 96K   user 1792K   free 1610K\r\n"
-        elif c == "ps":
-            rows = ["  PID TTY      STAT COMMAND", "    1 ?        S    init",
-                    "    2 ?        S    kswapd"]
-            for i, sess in enumerate(self.mgr_list()):
-                rows.append(f"  {100+i:<3d} {sess.name.lower().replace(' ',''):<8s} "
-                            f"{'R' if sess.id == s.id else 'S'}    sh")
-            out = "\r\n".join(rows) + "\r\n"
-        elif c == "clear":
-            await s.emit(b"\x1b[2J\x1b[H"); return
-        elif c == "exit":
-            await s.emit(b"logout\r\n"); s.mark_dead(); return
-        else:
-            out = f"{c}: command not found\r\n"
-        await s.emit(out.encode())
-
-    def mgr_list(self):
-        return [x for x in self.s.mgr.sessions.values() if x.alive]
-
-    def _resolve(self, p):
-        if p == "~": return ["home", "martin"]
-        path = [] if p.startswith("/") else self.cwd[:]
-        for part in p.split("/"):
-            if part in ("", "."): continue
-            if part == "..":
-                if path: path.pop()
-            else: path.append(part)
-        return path
-
-
 class PtyTransport:
     """Real local shell — proves the multi-session UX on the Mac today."""
     def __init__(self, session):
@@ -321,8 +171,10 @@ MUX_PONG       = 0x09
 MUX_BYE        = 0x0A
 
 MUX_MAX_CHANS   = 4
+MUX_NET_CHAN    = 5
 MUX_MTU         = 64
 MUX_INIT_CREDIT = 96
+NET_RX_WINDOW   = 240  # Strictly < devsock.c 255-byte ring capacity
 APC_BEACON      = b"\x1b_NEO-MUX 1\x1b\\"
 
 
@@ -411,6 +263,8 @@ class MuxController:
         self._ping_seq = 0
         self._last_rx_ts = 0.0
         self._hello_pending = False
+        self.net_proxy = NetProxy(self)
+        self._net_task = None
 
     def alloc_channel(self, preferred: int | None = None) -> int | None:
         if preferred and preferred not in self.channels and 1 <= preferred <= self.max_chans:
@@ -491,6 +345,7 @@ class MuxController:
         self._stop = True
         self.mux_active = False
         self.connected = False
+        self.net_proxy.close_all()
         for t in (self._ping_task, self._tx_task, self._io_task):
             if t:
                 t.cancel()
@@ -525,16 +380,18 @@ class MuxController:
         if self.mux_active and self.connected:
             self._enqueue_raw(mux_pack(MUX_BYE, 0))
             await asyncio.sleep(0.03)
-        await self._exit_mux_to_raw()
+        await self._exit_mux_to_raw(reason="manual")
 
-    async def _exit_mux_to_raw(self):
+    async def _exit_mux_to_raw(self, reason: str = "monitor"):
         was_mux = self.mux_active
         self.mux_active = False
         self._hello_pending = False
         self._cobs_buf.clear()
         self._bad_frames = 0
+        self.net_proxy.close_all()
         if was_mux:
             await self._broadcast_link_status()
+            await self._broadcast_transition("monitor", reason)
 
     async def send_open(self, chan: int, cols: int, rows: int):
         self.tx_credit[chan] = MUX_INIT_CREDIT
@@ -681,7 +538,7 @@ class MuxController:
                         else:
                             self._bad_frames += 1
                             if self._bad_frames >= 3:
-                                await self._exit_mux_to_raw()
+                                await self._exit_mux_to_raw(reason="reset")
                                 s1 = self.channels.get(1)
                                 if s1:
                                     await s1.emit(raw)
@@ -691,7 +548,7 @@ class MuxController:
                     # Printable burst (e.g. hardware reset into Monitor <)
                     leaked = bytes(self._cobs_buf)
                     self._cobs_buf.clear()
-                    await self._exit_mux_to_raw()
+                    await self._exit_mux_to_raw(reason="reset")
                     s1 = self.channels.get(1)
                     if s1:
                         await s1.emit(leaked)
@@ -732,12 +589,15 @@ class MuxController:
         pl = dec[2:]
 
         if ftype == MUX_HELLO and chan == 0 and len(pl) >= 4 and pl[:3] == b"NM\x01":
+            was_mux = self.mux_active
             self.mux_active = True
             self._hello_pending = False
             self.max_chans = max(1, min(MUX_MAX_CHANS, pl[3]))
             for c in range(1, MUX_MAX_CHANS + 1):
                 self.tx_credit[c] = MUX_INIT_CREDIT
             await self._broadcast_link_status()
+            if not was_mux:
+                await self._broadcast_transition("fuzix", "mux_hello")
             # Re-open any attached secondary sessions (chan >= 2)
             for c, s in list(self.channels.items()):
                 if c >= 2:
@@ -751,6 +611,10 @@ class MuxController:
             return
 
         if ftype == MUX_DATA:
+            if chan == MUX_NET_CHAN:
+                self.net_proxy.handle_frame(pl)
+                self._ensure_net_poll()
+                return
             target = self.channels.get(chan) if chan >= 1 else self.channels.get(1)
             if target and pl:
                 await target.emit(pl)
@@ -761,14 +625,17 @@ class MuxController:
         elif ftype == MUX_PONG and chan == 0:
             pass
         elif ftype == MUX_BYE and chan == 0:
-            await self._exit_mux_to_raw()
+            await self._exit_mux_to_raw(reason="bye")
 
     async def _broadcast_link_status(self):
+        os_mode = "fuzix" if self.mux_active else ("monitor" if self.connected else "offline")
         msg = {
             "t": "link_status",
             "ok": self.connected,
             "mode": "mux" if self.mux_active else "raw",
+            "os_mode": os_mode,
             "chans": self.max_chans if self.mux_active else 1,
+            "used": len(self.channels),
             "err": self.err,
         }
         for s in list(self.channels.values()):
@@ -776,6 +643,309 @@ class MuxController:
             await s.control({"t": "serial_status", "ok": self.connected, "err": self.err})
             await s.control({"t": "status", "alive": s.alive, "rx": s.rx, "tx": s.tx,
                              "clients": len(s.clients), "chan": s.chan, "link_mode": msg["mode"]})
+
+    async def _broadcast_transition(self, to_os: str, reason: str):
+        ev = {
+            "t": "os_transition",
+            "to": to_os,
+            "reason": reason,
+            "chans": self.max_chans if to_os == "fuzix" else 1,
+        }
+        for s in list(self.channels.values()):
+            await s.control(ev)
+
+
+
+    def _ensure_net_poll(self):
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self.net_proxy.has_active() and (self._net_task is None or self._net_task.done()):
+            self._net_task = loop.create_task(self._net_poll_loop())
+
+    async def _net_poll_loop(self):
+        try:
+            while not self._stop and self.mux_active and self.net_proxy.has_active():
+                self.net_proxy.poll_io()
+                await asyncio.sleep(0.01)
+        except asyncio.CancelledError:
+            return
+
+
+
+class NetProxy:
+    """Host-side TCP/UDP/DNS/TLS proxy over NEO-MUX Channel 5.
+
+    Offloads blocking CONNECT, TLS_CONNECT, and RESOLVE calls to the asyncio
+    executor when running inside the web server so TTY I/O never stalls, and
+    falls back to synchronous execution when invoked from non-async tests.
+    """
+
+    def __init__(self, link: MuxController):
+        self.link = link
+        self.socks: dict[int, object] = {}
+        self.listeners: dict[int, object] = {}
+        self.rx_credit: dict[int, int] = {}
+        self.pending_accept: dict[int, list[tuple[object, tuple[str, int]]]] = {}
+        self._inflight: dict[int, object] = {}
+        self._slot_gen: dict[int, int] = {}
+
+    def has_active(self) -> bool:
+        return bool(self.socks or self.listeners or self._inflight)
+
+    def _bump_gen(self, slot: int) -> int:
+        g = self._slot_gen.get(slot, 0) + 1
+        self._slot_gen[slot] = g
+        return g
+
+    def _close_slot_objs(self, slot: int) -> None:
+        self._bump_gen(slot)
+        for d in (self.socks, self.listeners, self._inflight):
+            s = d.pop(slot, None)
+            if s:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+        self.rx_credit.pop(slot, None)
+        q = self.pending_accept.pop(slot, None)
+        if q:
+            for conn, _ in q:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+    def close_all(self) -> None:
+        for slot in list(set(self.socks) | set(self.listeners) | set(self._inflight) | set(self.pending_accept)):
+            self._close_slot_objs(slot)
+
+    def _send_ev(self, ev: int, slot: int, arg0: int = 0, arg1: int = 0, payload: bytes = b"") -> None:
+        pkt = bytes([ev & 0xFF, slot & 0xFF, arg0 & 0xFF, arg1 & 0xFF]) + payload[:60]
+        self.link._enqueue_raw(mux_pack(MUX_DATA, MUX_NET_CHAN, pkt))
+
+    @staticmethod
+    def _map_exc(exc: BaseException) -> int:
+        if isinstance(exc, ConnectionRefusedError):
+            return 49
+        if isinstance(exc, TimeoutError):
+            return 48
+        return 5
+
+    def _run_maybe_async(self, slot: int, op: int, gen: int, work_fn, on_ok) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        if loop is None:
+            try:
+                res = work_fn()
+            except BaseException as exc:
+                self._inflight.pop(slot, None)
+                if self._slot_gen.get(slot, 0) == gen:
+                    self._send_ev(0x81, slot, op, self._map_exc(exc))
+                return
+            self._inflight.pop(slot, None)
+            if self._slot_gen.get(slot, 0) == gen:
+                on_ok(res)
+            return
+
+        async def _runner():
+            try:
+                res = await loop.run_in_executor(None, work_fn)
+            except BaseException as exc:
+                self._inflight.pop(slot, None)
+                if self._slot_gen.get(slot, 0) == gen and not self.link._stop and self.link.mux_active:
+                    self._send_ev(0x81, slot, op, self._map_exc(exc))
+                return
+            self._inflight.pop(slot, None)
+            if self._slot_gen.get(slot, 0) != gen or self.link._stop or not self.link.mux_active:
+                if hasattr(res, "close"):
+                    try:
+                        res.close()
+                    except OSError:
+                        pass
+                return
+            on_ok(res)
+            self.link._ensure_net_poll()
+
+        loop.create_task(_runner())
+
+    def handle_frame(self, pl: bytes) -> None:
+        import select, socket, ssl, struct
+        if len(pl) < 4:
+            return
+        op, slot, arg0, arg1 = pl[0], pl[1], pl[2], pl[3]
+        body = pl[4:]
+        try:
+            if op == 0x01:  # OPEN
+                self._close_slot_objs(slot)
+                sock_type = socket.SOCK_DGRAM if arg0 == 2 else socket.SOCK_STREAM
+                s = socket.socket(socket.AF_INET, sock_type)
+                s.setblocking(False)
+                self.socks[slot] = s
+                self.rx_credit[slot] = NET_RX_WINDOW
+                self._send_ev(0x81, slot, op, 0)
+            elif op == 0x02:  # CLOSE
+                self._close_slot_objs(slot)
+            elif op == 0x03 and len(body) >= 6:  # CONNECT
+                ip = socket.inet_ntoa(body[:4])
+                port = struct.unpack("!H", body[4:6])[0]
+                s = self.socks.pop(slot)
+                gen = self._slot_gen.get(slot, 0)
+                self._inflight[slot] = s
+
+                def _do_connect():
+                    s.setblocking(True)
+                    s.settimeout(10.0)
+                    s.connect((ip, port))
+                    s.setblocking(False)
+                    return s
+
+                def _ok_connect(sock_obj):
+                    self.socks[slot] = sock_obj
+                    self._send_ev(0x81, slot, op, 0)
+
+                self._run_maybe_async(slot, op, gen, _do_connect, _ok_connect)
+            elif op == 0x04 and len(body) >= 7:  # TLS_CONNECT
+                ip = socket.inet_ntoa(body[:4])
+                port = struct.unpack("!H", body[4:6])[0]
+                sni_len = body[6]
+                sni = body[7:7 + sni_len].decode("ascii", errors="ignore") or ip
+                old = self.socks.pop(slot, None)
+                if old:
+                    try:
+                        old.close()
+                    except OSError:
+                        pass
+                gen = self._slot_gen.get(slot, 0)
+                raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                self._inflight[slot] = raw
+
+                def _do_tls():
+                    raw.settimeout(10.0)
+                    raw.connect((ip, port))
+                    cafile = os.environ.get("NEO_TERM_TEST_CA")
+                    ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+                    tls = ctx.wrap_socket(raw, server_hostname=sni)
+                    tls.setblocking(False)
+                    return tls
+
+                def _ok_tls(tls_obj):
+                    self.socks[slot] = tls_obj
+                    self.rx_credit[slot] = NET_RX_WINDOW
+                    self._send_ev(0x81, slot, op, 0)
+
+                self._run_maybe_async(slot, op, gen, _do_tls, _ok_tls)
+            elif op == 0x05 and len(body) >= 6:  # BIND
+                ip = socket.inet_ntoa(body[:4])
+                port = struct.unpack("!H", body[4:6])[0]
+                s = self.socks[slot]
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind((ip, port))
+                self._send_ev(0x81, slot, op, 0)
+            elif op == 0x06:  # LISTEN
+                s = self.socks.pop(slot)
+                s.listen(max(1, arg0))
+                self.listeners[slot] = s
+                self.pending_accept[slot] = []
+                self._send_ev(0x81, slot, op, 0)
+            elif op == 0x07:  # ACCEPT
+                child = arg0
+                q = self.pending_accept.get(slot) or []
+                if not q:
+                    self._send_ev(0x81, slot, op, 4)
+                    return
+                conn, addr = q.pop(0)
+                conn.setblocking(False)
+                self._close_slot_objs(child)
+                self.socks[child] = conn
+                self.rx_credit[child] = NET_RX_WINDOW
+                peer = socket.inet_aton(addr[0]) + struct.pack("!H", addr[1])
+                self._send_ev(0x81, slot, op, 0, peer)
+            elif op == 0x08:  # SEND (strictly ordered per slot)
+                s = self.socks[slot]
+                mv = memoryview(body)
+                sent = 0
+                while sent < len(mv):
+                    try:
+                        n = s.send(mv[sent:])
+                        if n <= 0:
+                            break
+                        sent += n
+                    except (BlockingIOError, ssl.SSLWantWriteError):
+                        select.select([], [s], [], 0.05)
+                    except ssl.SSLWantReadError:
+                        select.select([s], [], [], 0.05)
+                self._send_ev(0x86, slot, 0, 0, struct.pack("<H", len(body)))
+            elif op == 0x09 and len(body) >= 7:  # SENDTO
+                ip = socket.inet_ntoa(body[:4])
+                port = struct.unpack("!H", body[4:6])[0]
+                dlen = body[6]
+                self.socks[slot].sendto(body[7:7 + dlen], (ip, port))
+            elif op == 0x0A:  # RESOLVE
+                host = body.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+                gen = self._slot_gen.get(slot, 0)
+                self._inflight[slot] = object()
+
+                def _do_resolve():
+                    ip_s = socket.gethostbyname(host)
+                    return socket.inet_aton(ip_s)
+
+                def _ok_resolve(ip_bytes):
+                    self._send_ev(0x81, slot, op, 0, ip_bytes)
+
+                self._run_maybe_async(slot, op, gen, _do_resolve, _ok_resolve)
+            elif op == 0x0B and len(body) >= 2:  # CREDIT (65816 RX freed)
+                add_b = struct.unpack("<H", body[:2])[0]
+                self.rx_credit[slot] = min(NET_RX_WINDOW, self.rx_credit.get(slot, 0) + add_b)
+        except BaseException as exc:
+            self._send_ev(0x81, slot, op, self._map_exc(exc))
+
+    def poll_io(self) -> None:
+        import socket, ssl, struct
+        for slot, srv in list(self.listeners.items()):
+            try:
+                conn, addr = srv.accept()
+                self.pending_accept.setdefault(slot, []).append((conn, addr))
+                self._send_ev(0x85, slot)
+            except BlockingIOError:
+                pass
+            except OSError:
+                pass
+        for slot, s in list(self.socks.items()):
+            if slot in self._inflight:
+                continue
+            cred = self.rx_credit.get(slot, NET_RX_WINDOW)
+            if cred <= 0:
+                continue
+            try:
+                if getattr(s, "type", socket.SOCK_STREAM) == socket.SOCK_DGRAM:
+                    data, addr = s.recvfrom(min(54, cred))
+                    if data:
+                        hdr = socket.inet_aton(addr[0]) + struct.pack("!H", addr[1])
+                        self.rx_credit[slot] = max(0, cred - len(hdr) - len(data))
+                        self._send_ev(0x83, slot, 0, 0, hdr + data)
+                else:
+                    data = s.recv(min(60, cred))
+                    if data == b"":
+                        self.socks.pop(slot, None)
+                        self._send_ev(0x84, slot, 0, 0)
+                    elif data:
+                        self.rx_credit[slot] = max(0, cred - len(data))
+                        self._send_ev(0x82, slot, 0, 0, data)
+            except (BlockingIOError, socket.timeout, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                pass
+            except ssl.SSLZeroReturnError:
+                self.socks.pop(slot, None)
+                self._send_ev(0x84, slot, 0, 0)
+            except ConnectionResetError:
+                self.socks.pop(slot, None)
+                self._send_ev(0x84, slot, 0, 54)
+            except OSError:
+                pass
 
 
 class MuxChannelTransport:
@@ -857,12 +1027,10 @@ class Manager:
             name = name or f"TTY {self.counter}"
             s = Session(self, sid, name, mode)
             s.port, s.baud = port, int(baud)
-            if mode == "demo":
-                s.transport = DemoTransport(s)
-            elif mode == "shell":
+            if mode == "shell":
                 s.transport = PtyTransport(s)
             else:
-                raise web.HTTPBadRequest(text="bad mode")
+                raise web.HTTPBadRequest(text="bad mode (expected 'serial' or 'shell')")
 
         self.sessions[sid] = s
         try:
@@ -912,10 +1080,12 @@ class Manager:
 
     def link_meta(self):
         if not self.link:
-            return {"ok": False, "mode": "none", "port": None, "chans": 0, "used": 0, "err": ""}
+            return {"ok": False, "mode": "none", "os_mode": "offline", "port": None, "chans": 0, "used": 0, "err": ""}
+        os_mode = "fuzix" if self.link.mux_active else ("monitor" if self.link.connected else "offline")
         return {
             "ok": self.link.connected,
             "mode": "mux" if self.link.mux_active else "raw",
+            "os_mode": os_mode,
             "port": self.link.port,
             "chans": self.link.max_chans if self.link.mux_active else 1,
             "used": len(self.link.channels),
@@ -977,7 +1147,7 @@ async def h_state(req):
 async def h_create(req):
     body = await req.json()
     s = await req.app["mgr"].create(
-        body.get("mode", "demo"),
+        body.get("mode", "shell"),
         body.get("name", "").strip(),
         body.get("port"),
         body.get("baud", 115200),
@@ -1084,7 +1254,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   --bg:#0a0d12; --bg2:#0d1118; --panel:#10161f; --panel2:#131b26;
   --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
   --txt:#d9e0ea; --dim:#8b96a6; --faint:#5c6675;
-  --acc:#57e389; --acc2:#2fbf71; --red:#ff5340; --green:#69db7c; --cyan:#5cd6ff;
+  --acc:#57e389; --acc2:#2fbf71; --amber:#ffb454; --red:#ff5340; --green:#69db7c; --cyan:#5cd6ff;
   --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
   --sans:'Space Grotesk',Inter,system-ui,sans-serif;
 }
@@ -1104,7 +1274,7 @@ button{font-family:var(--mono);cursor:pointer;background:none;border:none;color:
 
 /* ---------- header ---------- */
 header{position:relative;z-index:2;display:flex;align-items:center;gap:18px;
-  padding:12px 20px;border-bottom:1px solid var(--line);background:rgba(13,17,24,.85);
+  padding:12px 20px;border-bottom:1px solid var(--line);background:rgba(13,17,24,.85);}
 .brand{display:flex;align-items:baseline;gap:10px;font-weight:700;font-size:19px;letter-spacing:.02em}
 .brand .chip{font-family:var(--mono);font-size:11px;font-weight:600;color:#0a0d12;
   background:var(--acc);padding:3px 8px;border-radius:4px;letter-spacing:.14em;
@@ -1115,7 +1285,22 @@ header .right{margin-left:auto;display:flex;align-items:center;gap:14px}
 .pill{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;
   letter-spacing:.12em;padding:5px 12px;border:1px solid var(--line2);border-radius:99px;color:var(--dim)}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--green);
-  box-shadow:0 0 8px var(--green);.pill.off .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+  box-shadow:0 0 8px var(--green);}.pill.off .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+.ospill{display:none;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;
+  font-weight:600;letter-spacing:.12em;padding:5px 12px;border-radius:99px;border:1px solid var(--line2)}
+.ospill.fuzix{display:flex;color:#0a0d12;background:var(--acc);border-color:var(--acc);
+  box-shadow:0 0 16px rgba(87,227,137,.28)}
+.ospill.monitor{display:flex;color:var(--amber);background:rgba(255,180,84,.12);
+  border-color:rgba(255,180,84,.55);box-shadow:0 0 14px rgba(255,180,84,.14)}
+.ospill.offline{display:flex;color:var(--red);background:rgba(255,83,64,.10);border-color:rgba(255,83,64,.4)}
+.ospill .osdot{width:7px;height:7px;border-radius:50%;background:currentColor}
+#toast{position:fixed;top:64px;left:50%;transform:translateX(-50%) translateY(-10px);z-index:60;
+  opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;font-family:var(--mono);
+  font-size:12px;letter-spacing:.06em;padding:10px 18px;border-radius:10px;border:1px solid var(--line2);
+  background:rgba(16,22,31,.96);box-shadow:0 12px 36px rgba(0,0,0,.6);max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.fuzix{border-color:var(--acc);color:var(--acc)}
+#toast.monitor{border-color:var(--amber);color:var(--amber)}
 @keyframes pulse{50%{opacity:.45}}
 #clock{font-family:var(--mono);font-size:12px;color:var(--acc);letter-spacing:.1em}
 
@@ -1170,7 +1355,16 @@ body.sync-on .pane{border-color:rgba(47,191,113,.4)}
   font:inherit;width:110px;padding:1px 5px;border-radius:4px;outline:none}
 .pane-head .badge{font-family:var(--mono);font-size:9px;letter-spacing:.18em;
   color:var(--acc);border:1px solid rgba(87,227,137,.35);padding:2px 7px;border-radius:4px}
+.pane.raw-os .pane-head .badge{color:var(--amber);border-color:rgba(255,180,84,.55);background:rgba(255,180,84,.08)}
+.pane.parked .pane-head .badge{color:var(--amber);border-color:rgba(255,180,84,.4)}
 .pane.dead .pane-head .badge{color:var(--red);border-color:rgba(255,83,64,.4)}
+.parked-overlay{display:none;position:absolute;inset:0;z-index:10;background:rgba(10,13,18,.84);
+  backdrop-filter:blur(2px);flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:24px;gap:10px}
+.pane.parked .parked-overlay{display:flex}
+.parked-overlay .po-title{font-family:var(--mono);font-size:13px;font-weight:600;
+  letter-spacing:.14em;color:var(--amber)}
+.parked-overlay .po-desc{font-size:13px;color:var(--dim);max-width:360px;line-height:1.55}
 .pane-head .stats{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--faint);
   letter-spacing:.08em}
 .pane-head .act{color:var(--faint);font-size:13px;padding:2px 6px;border-radius:5px}
@@ -1212,7 +1406,7 @@ body.sync-on #sb-sync{display:inline}
 
 /* ---------- modals ---------- */
 .modal{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
-  background:rgba(5,7,10,.7);.modal.open{display:flex}
+  background:rgba(5,7,10,.7);}.modal.open{display:flex}
 .card{width:min(560px,92vw);background:var(--panel);border:1px solid var(--line2);
   border-radius:16px;padding:26px 28px;box-shadow:0 30px 80px rgba(0,0,0,.6);
   animation:pop .18s ease-out}
@@ -1224,7 +1418,7 @@ body.sync-on #sb-sync{display:inline}
   border:1px solid var(--line2);border-radius:8px;padding:9px 12px;font-family:var(--mono);
   font-size:13px;outline:none}
 .field input:focus,.field select:focus{border-color:var(--acc)}
-.modecards{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.modecards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .modecard{border:1px solid var(--line2);border-radius:10px;padding:13px;cursor:pointer;
   transition:all .15s}
 .modecard:hover{border-color:var(--dim)}
@@ -1251,11 +1445,13 @@ input[type=range]{accent-color:var(--acc);width:100%}
 <body class="crt">
 <div id="cdnwarn">xterm.js failed to load from CDN — check network or vendor the files locally.</div>
 
+<div id="toast"></div>
 <header>
   <div class="brand"><span class="chip">NEO</span>AIM-65 NEO<em>Terminal Concentrator</em></div>
   <span class="micro tag">Est. 1978 · Reborn NEO</span>
   <div class="right">
-    <button class="tbtn" id="muxbtn" style="display:none" title="Toggle NEO-MUX v1 / RAW mode">RAW</button>
+    <div class="ospill" id="ospill" title="Active AIM-65 NEO operating system mode (Monitor/SD-DOS and FUZIX are mutually exclusive)"><span class="osdot"></span><span id="ostext">MONITOR / SD-DOS · RAW</span></div>
+    <button class="tbtn" id="muxbtn" style="display:none" title="Manually switch between FUZIX NEO-MUX v1 and Monitor/SD-DOS RAW mode">ATTACH MUX</button>
     <div class="pill" id="linkpill"><span class="dot"></span><span id="linktext">LINK</span></div>
     <span id="clock">--:--:--</span>
   </div>
@@ -1263,7 +1459,7 @@ input[type=range]{accent-color:var(--acc);width:100%}
 
 <div id="toolbar">
   <div id="tabs"></div>
-  <button id="muxnewbtn" class="tbtn" style="display:none;margin-right:4px" title="Open next NEO TTY channel (TTY2-4)">+ TTY</button>
+  <button id="muxnewbtn" class="tbtn" style="display:none;margin-right:4px" title="Open next FUZIX NEO-MUX TTY channel (TTY2-4)">+ FUZIX TTY</button>
   <button id="newbtn" title="New session (Ctrl+Alt+T)">+ NEW</button>
   <div class="tools">
     <div class="seg" id="layoutseg">
@@ -1284,7 +1480,7 @@ input[type=range]{accent-color:var(--acc);width:100%}
     <p>Each session is an independent TTY. Open several, arrange them side by side,
        and walk the machine at your own pace — down to a single step.</p>
     <div class="row">
-      <button class="big primary" onclick="quickCreate('demo')">NEW DEMO SESSION →</button>
+      <button class="big primary" onclick="openNew('serial')">CONNECT NEO SERIAL →</button>
       <button class="big ghost" onclick="quickCreate('shell')">LOCAL MAC SHELL</button>
     </div>
   </div>
@@ -1309,12 +1505,10 @@ input[type=range]{accent-color:var(--acc);width:100%}
     <input type="text" id="n-name" placeholder="TTY n" maxlength="24"></div>
   <div class="field"><label class="micro">Transport</label>
     <div class="modecards">
-      <div class="modecard sel" data-m="demo"><div class="t">DEMO</div>
-        <div class="d">Mock FUZIX shell. Independent state per session. No hardware.</div></div>
-      <div class="modecard" data-m="shell"><div class="t">SHELL</div>
-        <div class="d">Real macOS shell via pty. Prove the multi-session UX today.</div></div>
-      <div class="modecard" data-m="serial"><div class="t">SERIAL</div>
-        <div class="d">USB-UART or simulator TCP link. Auto-switches to NEO-MUX v1 (4 TTYs) on FUZIX boot.</div></div>
+      <div class="modecard sel" data-m="serial"><div class="t">SERIAL (AIM-65 NEO)</div>
+        <div class="d">USB-UART or simulator link. Runs either Monitor/SD-DOS (RAW, 1 console) or FUZIX (NEO-MUX v1: 4 TTYs + Ch5 TCP/IP) — mutually exclusive.</div></div>
+      <div class="modecard" data-m="shell"><div class="t">LOCAL MAC SHELL</div>
+        <div class="d">Native host shell via PTY. Run build tools, local HTTP servers, or nc alongside FUZIX.</div></div>
     </div></div>
   <div class="field" id="serialfields" style="display:none">
     <label class="micro">Port · Baud</label>
@@ -1472,8 +1666,9 @@ class Term {
     if (this.term.textarea) {
       this.term.textarea.addEventListener('paste', ev => {
         ev.preventDefault();
+        ev.stopImmediatePropagation();
         this.pasteText(ev.clipboardData.getData('text'));
-      });
+      }, true);
     }
     this.term.onData(d => this.sendInput(d));
     this.term.onResize(r => this.sendCtl({t:'resize', cols:r.cols, rows:r.rows}));
@@ -1492,7 +1687,11 @@ class Term {
       '<button class="act recon" title="Reconnect serial port">⟳</button>' +
       '<button class="act dl" title="Export log">⤓</button>' +
       '<button class="act close" title="Close session">✕</button></div>' +
-      '<div class="term-body"></div>';
+      '<div class="term-body"><div class="parked-overlay">' +
+      '<div class="po-title">MONITOR / SD-DOS ACTIVE (RAW MODE)</div>' +
+      '<div class="po-desc">Monitor/SD-DOS and FUZIX cannot run concurrently. ' +
+      'Secondary FUZIX channels (TTY2–TTY4) and Channel 5 TCP/IP are paused and will resume automatically when FUZIX boots.</div>' +
+      '</div></div>';
     this.pane = p;
     this.body = p.querySelector('.term-body');
     this.nameEl = p.querySelector('.name');
@@ -1542,7 +1741,15 @@ class Term {
         else if (m.t === 'status') { Object.assign(this.meta, m); this.refreshHead(); statusBar(); }
         else if (m.t === 'meta') { this.meta.name = m.name; this.nameEl.textContent = m.name; renderTabs(); }
         else if (m.t === 'pong') { $('sb-rtt').textContent = (Date.now() - m.ms) + 'ms'; }
-        else if (m.t === 'link_status') { S.link = {...(S.link||{}), ...m}; updateMuxUi(); this.refreshHead(); }
+        else if (m.t === 'link_status') {
+          S.link = {...(S.link||{}), ...m};
+          updateMuxUi();
+          for (const t of terms.values()) {
+            if (t.meta.mode === 'serial') { t.meta.link_mode = m.mode; t.refreshHead(); }
+          }
+          statusBar();
+        }
+        else if (m.t === 'os_transition') { showTransition(m); }
         else if (m.t === 'serial_status') {
           if (!m.ok && m.err) this.pane.querySelector('.stats').textContent = m.err.slice(0, 30);
           this.refreshHead();
@@ -1571,11 +1778,19 @@ class Term {
   sendCtl(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
   refreshHead() {
     this.pane.classList.toggle('dead', !this.meta.alive);
-    const lbl = (this.meta.mode === 'serial')
-      ? ((this.meta.link_mode === 'mux' && this.meta.chan) ? ('TTY' + this.meta.chan) : 'RAW')
-      : this.meta.mode.toUpperCase();
+    const isSerial = this.meta.mode === 'serial';
+    const isMux = isSerial && this.meta.link_mode === 'mux';
+    const isParked = isSerial && !isMux && this.meta.chan && this.meta.chan >= 2;
+    this.pane.classList.toggle('raw-os', isSerial && !isMux && !isParked);
+    this.pane.classList.toggle('parked', isParked);
+    let lbl = 'MAC SHELL';
+    if (isSerial) {
+      if (isMux && this.meta.chan) lbl = 'FUZIX · TTY' + this.meta.chan;
+      else if (isParked) lbl = 'FUZIX TTY' + this.meta.chan + ' · PAUSED';
+      else lbl = 'MONITOR / RAW';
+    }
     this.pane.querySelector('.badge').textContent = this.meta.alive
-      ? lbl : (this.meta.mode === 'serial' ? 'NO LINK' : 'EXITED');
+      ? lbl : (isSerial ? 'NO LINK' : 'EXITED');
     this.pane.querySelector('.stats').textContent =
       '↓' + fmt(this.meta.rx) + ' ↑' + fmt(this.meta.tx);
   }
@@ -1708,9 +1923,32 @@ async function refresh() {
   if (!live.has(S.active)) S.active = st.sessions.length ? st.sessions[0].id : null;
   renderTabs(); applyLayout(); statusBar();
 }
+let toastTimer = null;
+function showTransition(ev) {
+  const el = $('toast');
+  if (!el) return;
+  if (ev.to === 'fuzix') {
+    el.className = 'fuzix show';
+    el.textContent = 'OS TRANSITION → FUZIX ACTIVE · NEO-MUX v1 (' + (ev.chans || 4) + ' TTYs + Ch5 TCP/IP enabled)';
+  } else {
+    el.className = 'monitor show';
+    const why = ev.reason === 'bye' ? ' (reboot / BYE)' : (ev.reason === 'reset' ? ' (hardware reset)' : '');
+    el.textContent = 'OS TRANSITION → MONITOR / SD-DOS (RAW)' + why + ' · Secondary TTYs & TCP/IP paused';
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 5200);
+}
 function statusBar() {
   const cur = S.sessions.find(s => s.id === S.active);
-  $('sb-mode').textContent = cur ? cur.mode.toUpperCase() : '—';
+  let modeTxt = '—';
+  if (cur) {
+    if (cur.mode === 'serial') {
+      modeTxt = (cur.link_mode === 'mux') ? ('FUZIX MUX · TTY' + (cur.chan || 1) + ' + NET') : 'MONITOR / SD-DOS · RAW';
+    } else {
+      modeTxt = 'LOCAL MAC SHELL';
+    }
+  }
+  $('sb-mode').textContent = modeTxt;
   $('sb-rx').textContent = fmt(S.sessions.reduce((a,s) => a + s.rx, 0));
   $('sb-tx').textContent = fmt(S.sessions.reduce((a,s) => a + s.tx, 0));
   $('sb-sess').textContent = S.sessions.length + ' SESS · ' +
@@ -1720,15 +1958,30 @@ function statusBar() {
 }
 function updateMuxUi() {
   const l = S.link;
-  const mb = $('muxbtn'), nb = $('muxnewbtn');
-  if (!l || l.mode === 'none') { mb.style.display = 'none'; nb.style.display = 'none'; return; }
+  const mb = $('muxbtn'), nb = $('muxnewbtn'), op = $('ospill'), ot = $('ostext');
+  if (!l || l.mode === 'none') {
+    mb.style.display = 'none'; nb.style.display = 'none';
+    op.className = 'ospill';
+    return;
+  }
   mb.style.display = '';
+  if (!l.ok) {
+    op.className = 'ospill offline';
+    ot.textContent = 'NEO LINK OFFLINE';
+    mb.style.display = 'none';
+    nb.style.display = 'none';
+    return;
+  }
   if (l.mode === 'mux') {
-    mb.textContent = 'MUX ' + l.chans + 'CH';
-    mb.classList.add('on');
+    op.className = 'ospill fuzix';
+    ot.textContent = 'FUZIX · MUX ' + l.chans + 'CH + TCP/IP';
+    mb.textContent = 'DROP TO RAW';
+    mb.classList.remove('on');
     nb.style.display = (l.used < l.chans) ? '' : 'none';
   } else {
-    mb.textContent = 'RAW · MUX?';
+    op.className = 'ospill monitor';
+    ot.textContent = 'MONITOR / SD-DOS · RAW (1 CH)';
+    mb.textContent = 'ATTACH FUZIX MUX';
     mb.classList.remove('on');
     nb.style.display = 'none';
   }
@@ -1767,12 +2020,14 @@ function closeModals() { document.querySelectorAll('.modal').forEach(m => m.clas
 document.querySelectorAll('.modal').forEach(m =>
   m.addEventListener('mousedown', e => { if (e.target === m) closeModals(); }));
 
-let newMode = 'demo';
-async function openNew() {
+let newMode = 'serial';
+async function openNew(defaultMode) {
+  const mode = (defaultMode === 'shell') ? 'shell' : 'serial';
   $('n-name').value = '';
   document.querySelectorAll('.modecard').forEach(c =>
-    c.classList.toggle('sel', c.dataset.m === 'demo'));
-  newMode = 'demo'; $('serialfields').style.display = 'none';
+    c.classList.toggle('sel', c.dataset.m === mode));
+  newMode = mode;
+  $('serialfields').style.display = (mode === 'serial' && !(S.link && S.link.mode === 'mux')) ? 'block' : 'none';
   $('m-new').classList.add('open'); $('n-name').focus();
   try {
     const ports = await api('/api/ports');
@@ -1784,7 +2039,7 @@ async function openNew() {
 document.querySelectorAll('.modecard').forEach(c => c.onclick = () => {
   newMode = c.dataset.m;
   document.querySelectorAll('.modecard').forEach(x => x.classList.toggle('sel', x === c));
-  $('serialfields').style.display = newMode === 'serial' ? 'block' : 'none';
+  $('serialfields').style.display = (newMode === 'serial' && !(S.link && S.link.mode === 'mux')) ? 'block' : 'none';
 });
 $('n-create').onclick = async () => {
   const body = {mode:newMode, name:$('n-name').value.trim()};
@@ -1867,7 +2122,6 @@ new ResizeObserver(() => { for (const id of visibleIds()) { const t = terms.get(
   .observe($('stage'));
 
 document.body.classList.toggle('crt', S.set.crt);
-if (new URLSearchParams(location.search).get('demo')) S.layout = 'split';
 refresh();
 </script>
 </body>
@@ -1877,7 +2131,7 @@ refresh();
 # ---------------------------------------------------------------------------
 #  App wiring
 # ---------------------------------------------------------------------------
-def build_app(demo=False, auto_serial=None, auto_mux=False):
+def build_app(auto_serial=None, auto_mux=False):
     app = web.Application()
     mgr = Manager()
     app["mgr"] = mgr
@@ -1904,18 +2158,15 @@ def build_app(demo=False, auto_serial=None, auto_mux=False):
             except Exception as e:
                 print(f"[WARN] auto-serial failed: {e}")
         for entry in saved:
-            emode = entry.get("mode", "demo")
-            # Deduplicate: skip saved serial sessions when --auto-serial already opened the link
-            if auto_serial and emode == "serial":
+            emode = entry.get("mode", "shell")
+            # Ignore removed demo sessions and deduplicate serial when --auto-serial is active
+            if emode == "demo" or (auto_serial and emode == "serial"):
                 continue
             try:
                 await mgr.create(emode, entry.get("name", ""),
                                  entry.get("port"), entry.get("baud", 115200))
             except Exception:
                 pass
-        if demo and not mgr.sessions:
-            await mgr.create("demo", "DEMO 1")
-            await mgr.create("demo", "DEMO 2")
 
     async def on_shutdown(app):
         app["status_task"].cancel()
@@ -1934,13 +2185,10 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8650)
     ap.add_argument("--open", action="store_true", help="open browser")
-    ap.add_argument("--demo", action="store_true", help="seed two demo sessions and open the UI")
     ap.add_argument("--auto-serial", type=str, default=None, help="Auto-open a serial/TCP session (e.g. socket://127.0.0.1:9650)")
     ap.add_argument("--mux", action="store_true", help="Immediately attempt NEO-MUX v1 hot-attach handshake")
     args = ap.parse_args()
-    if args.demo:
-        args.open = True
-    url = f"http://{args.host}:{args.port}" + ("?demo=1" if args.demo else "")
+    url = f"http://{args.host}:{args.port}"
     print("\x1b[32m  ┌──────────────────────────────────────────────┐")
     print("  │  AIM-65 NEO · TERMINAL CONCENTRATOR (MUX v1) │")
     print("  │  Est. 1978 · Reborn NEO                      │")
@@ -1949,7 +2197,7 @@ def main():
     if args.open:
         import threading
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    web.run_app(build_app(args.demo, args.auto_serial, args.mux), host=args.host, port=args.port, print=None)
+    web.run_app(build_app(args.auto_serial, args.mux), host=args.host, port=args.port, print=None)
 
 
 if __name__ == "__main__":

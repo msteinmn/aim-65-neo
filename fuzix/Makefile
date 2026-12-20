@@ -32,16 +32,20 @@ CORE_SRCS := \
 	syscall_proc.c syscall_other.c syscall_exec.c syscall_exec16.c \
 	mm/bank65c816.c mm/memalloc_none.c
 
-PLT_CSRCS := main.c devices.c devtty.c neo_console.c neosd.c
+PLT_CSRCS := main.c devices.c devtty.c devsock.c neo_console.c neosd.c
 ASM_SRCS  := $(CPU_DIR)/crt0.s $(CPU_DIR)/lowlevel.s $(CPU_DIR)/usermem.s $(PLT_DIR)/tricks.s
 
 CORE_OBJS := $(patsubst %.c,$(BLD_DIR)/%.o,$(subst /,_,$(CORE_SRCS)))
 PLT_OBJS  := $(patsubst %.c,$(BLD_DIR)/plt_%.o,$(PLT_CSRCS))
 ASM_OBJS  := $(patsubst %.s,$(BLD_DIR)/asm_%.o,$(notdir $(ASM_SRCS)))
 ALL_OBJS  := $(CORE_OBJS) $(PLT_OBJS) $(ASM_OBJS)
+PLT_HDRS  := $(wildcard $(PLT_DIR)/*.h $(CPU_DIR)/*.h)
+SOCK_SRCS := $(wildcard libsocket/*.c libsocket/include/*.h libsocket/include/sys/*.h)
+USER_SRCS := $(wildcard userland/*.c userland/*.h)
 
 LIBC_A         := $(BLD_DIR)/libc/libc.a
 LIBREADLINE_A  := $(BLD_DIR)/libc/libreadline.a
+LIBSOCKET_A    := $(BLD_DIR)/libc/libsocket.a
 USERLAND_STAMP := $(BLD_DIR)/.userland_built
 MICROPYTHON_BIN := userland/bin/python.bin
 SD_IMG         := ../build/fuzix_sd.img
@@ -55,7 +59,7 @@ kernel: deps $(BLD_DIR)/fuzix.hex
 
 rom: $(FUZIX_ROM)
 
-libc: deps $(LIBC_A) $(LIBREADLINE_A)
+libc: deps $(LIBC_A) $(LIBREADLINE_A) $(LIBSOCKET_A)
 
 userland: $(USERLAND_STAMP)
 
@@ -122,16 +126,16 @@ $(UPSTREAM_K)/include/sysinfoblk.h: $(UPSTREAM_K)/tools/makeversion
 dirs:
 	@mkdir -p $(BLD_DIR)
 
-$(BLD_DIR)/mm_%.o: $(UPSTREAM_K)/mm/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_DIR)/config.h | dirs
+$(BLD_DIR)/mm_%.o: $(UPSTREAM_K)/mm/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_HDRS) | dirs
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(BLD_DIR)/dev_%.o: $(UPSTREAM_K)/dev/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_DIR)/config.h | dirs
+$(BLD_DIR)/dev_%.o: $(UPSTREAM_K)/dev/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_HDRS) | dirs
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(BLD_DIR)/%.o: $(UPSTREAM_K)/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_DIR)/config.h | dirs
+$(BLD_DIR)/%.o: $(UPSTREAM_K)/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_HDRS) | dirs
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(BLD_DIR)/plt_%.o: $(PLT_DIR)/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_DIR)/config.h | dirs
+$(BLD_DIR)/plt_%.o: $(PLT_DIR)/%.c $(UPSTREAM_K)/include/sysinfoblk.h $(PLT_HDRS) | dirs
 	$(CC) $(CFLAGS) -o $@ $<
 
 $(BLD_DIR)/asm_crt0.o: $(CPU_DIR)/crt0.s | dirs
@@ -149,10 +153,10 @@ $(BLD_DIR)/asm_tricks.o: $(PLT_DIR)/tricks.s | dirs
 $(BLD_DIR)/fuzix.hex: $(ALL_OBJS) $(LINKER_SCM)
 	$(LD) $(LINKER_SCM) $(ALL_OBJS) --cstartup=neo_fuzix -o $@ --output-format=intel-hex --list-file=$(BLD_DIR)/fuzix.lst
 
-$(LIBC_A) $(LIBREADLINE_A): $(PATCH_STAMP) tools/build_libc.py tools/gen_syscalls.py userland/setjmp_calypsi.s | dirs
+$(LIBC_A) $(LIBREADLINE_A) $(LIBSOCKET_A): $(PATCH_STAMP) tools/build_libc.py tools/gen_syscalls.py userland/setjmp_calypsi.s $(SOCK_SRCS) | dirs
 	$(PYTHON) tools/build_libc.py
 
-$(USERLAND_STAMP): $(LIBC_A) $(LIBREADLINE_A) $(PATCH_STAMP) tools/build_userland.py userland/crt0_libc.s
+$(USERLAND_STAMP): $(LIBC_A) $(LIBREADLINE_A) $(LIBSOCKET_A) $(PATCH_STAMP) tools/build_userland.py userland/crt0_libc.s $(USER_SRCS)
 	$(PYTHON) tools/build_userland.py --batch
 	@touch $@
 

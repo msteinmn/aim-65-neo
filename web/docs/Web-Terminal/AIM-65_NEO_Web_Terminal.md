@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The **AIM-65 NEO Web Terminal Concentrator** provides a browser-based, multi-session terminal interface over a single physical USB-UART link (XR68M752 Channel A) or simulator TCP console socket. Paired with a multi-user FUZIX 0.5 `init`/`getty`/`login` stack and the **NEO-MUX v1** framing protocol, up to **four independent FUZIX login terminals (`/dev/tty1`–`/dev/tty4`)** run concurrently over one 115200-baud serial cable while remaining 100% backward-compatible with the bare-metal AIM-65 Monitor (`<`), SD-DOS (`SD>`), and plain serial terminals (`screen`, `picocom`).
+The **AIM-65 NEO Web Terminal Concentrator** provides a browser-based, multi-session terminal interface over a single physical USB-UART link (XR68M752 Channel A) or simulator TCP console socket. Paired with a multi-user FUZIX 0.5 `init`/`getty`/`login` stack and the **NEO-MUX v1** framing protocol, up to **four independent FUZIX login terminals (`/dev/tty1`–`/dev/tty4`)** plus **Channel 5 host-offloaded TCP/UDP/DNS/TLS networking (`/dev/sock0`–`/dev/sock3`)** run concurrently over one 115200-baud serial cable while remaining backward-compatible with the bare-metal AIM-65 Monitor (`<`), SD-DOS (`SD>`), and plain serial terminals (`screen`, `picocom`).
 
 ---
 
@@ -15,7 +15,8 @@ Browser (xterm.js, 1-4 panes)
 Host Concentrator (tools/neo_term.py, Python asyncio + aiohttp)
    ├── Manager ──► SerialLink / MuxController (single UART or asyncio TCP socket)
    │                  ├── Raw Mode (Monitor / SD-DOS / FUZIX early boot -> Chan 0)
-   │                  └── NEO-MUX v1 (COBS 0x00 framing + per-channel credits -> Chan 0..4)
+   │                  ├── NEO-MUX v1 (COBS 0x00 framing + per-channel credits -> Chan 0..5)
+   │                  └── NetProxy (Chan 5 -> host OS TCP, UDP, DNS & Python ssl TLS)
    └── Sessions ──► MuxChannelTransport(chan 1..4) | PtyTransport | DemoTransport
    │
    │  USB-UART (115200 8N1 + HW RTS/CTS) or localhost TCP (--console-tcp 9650)
@@ -23,6 +24,7 @@ Host Concentrator (tools/neo_term.py, Python asyncio + aiohttp)
 AIM-65 NEO (W65C816S, XR68M752 Ch A 64B FIFO) / aim65_neo_sim
    └── FUZIX 0.5 Kernel (Bank $27 XIP + Bank $00 RAM)
           ├── devtty.c: Raw/MUX state machine, COBS framer, round-robin TX, credit window
+          ├── devsock.c: /dev/sock0..sock3 char driver tunneling socket RPCs on Chan 5
           ├── /dev/tty1..tty4 (4 NEO-MUX TTYs + 256B RX rings in KernelHighRam)
           ├── /dev/tty5 (independent local RP2040 80x24 LCD + CH9350 kbd via neo_console.c)
           └── /init (inittab supervisor: respawn tty1; ondemand SIGUSR1 tty2..tty5)
@@ -49,6 +51,7 @@ Because Channel B (`$00:A908`) is dedicated to the SC18IM704 I2C bridge (shared 
   * `MuxChannelTransport(link, chan_id)`: binds a WebSocket pane to NEO channel `1..4` (or `0` in Raw mode), forwarding data, `OPEN`/`CLOSE`, `RESIZE`, and `BREAK`.
   * `PtyTransport`: local macOS/Linux shell for UI testing.
   * `DemoTransport`: in-process mock FUZIX shell.
+* **Channel 5 Network Proxy (`NetProxy`):** Terminates binary socket RPCs from `devsock.c` (`/dev/sock0`–`/dev/sock3`) using the host OS's native `socket` and `ssl` stacks (TCP, UDP, DNS resolution, and TLS/HTTPS) with zero host TUN/TAP or root/NAT setup.
 
 ### 2.3 Simulator Integration (`aim65_neo_sim` & `run_sim.sh`)
 
@@ -123,6 +126,7 @@ Every MUX frame is encoded with **COBS (Consistent Overhead Byte Stuffing)** and
 | `2` | `/dev/tty2` | Secondary login terminal |
 | `3` | `/dev/tty3` | Third login terminal |
 | `4` | `/dev/tty4` | Fourth login terminal |
+| `5` | `/dev/sock0`–`/dev/sock3` | Binary socket RPC tunnel (`devsock.c` <-> `NetProxy` TCP/UDP/DNS/TLS) |
 
 *(Standalone local console `/dev/tty5` — RP2040 80x24 LCD over UART B/I2C + CH9350 USB keyboard — operates independently outside NEO-MUX; `NUM_DEV_TTY = 5`, `NEO_MUX_CHANS = 4`.)*
 
@@ -147,6 +151,17 @@ Every MUX frame is encoded with **COBS (Consistent Overhead Byte Stuffing)** and
 * **Credit Replenishment:** Whenever FUZIX drains `>= 32` bytes from `ttyinq[N]` (or the ring becomes empty with unacked bytes), the NEO emits a 6-byte `CREDIT` frame returning those bytes to the host.
 * **Host Pacing:** `MuxController` tracks `tx_credit[chan]` per channel; large pastes on `tty1` pause *only* `tty1` when `tx_credit[1] == 0`, while `tty2..tty4` continue with zero latency (even `Ctrl-C` on `tty2` gets through immediately).
 * **NEO TX Fairness:** The NEO TX engine serves channels `0..4` in round-robin order with a 64-byte max slice per frame so bulk output on one TTY never starves interactive echo on another.
+
+#### Channel 5 Host-Offloaded Networking (`devsock.c` <-> `NetProxy`)
+
+Rather than running upstream FUZIX's `CONFIG_NET_NATIVE` / `netd-slip` (uIP) stack—which requires host TUN/TAP + NAT configuration and cannot terminate modern TLS/HTTPS on a 65C816—NEO-MUX v1 multiplexes socket operations over **Channel 5**:
+
+* **Kernel (`fuzix/platform-neo/devsock.c` in Bank `$27` XIP):** Exposes `/dev/sock0`–`/dev/sock3` (major 5, minors 0..3), multiplexing up to 4 concurrent sockets with per-slot RX ring buffers, TX credit pacing (`CREDIT` on Channel 5), and `di()`/`irqrestore()` atomic sleep transitions.
+* **Userland (`libsocket.a` & Apps):** Provides BSD-style `<sys/socket.h>`, `<netinet/in.h>`, `<arpa/inet.h>`, and `<netdb.h>` (`socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `sendto`, `recvfrom`, `gethostbyname`, plus `neo_tls_connect`), backing `/bin/nc`, `/bin/ntpdate`, `/bin/httpget`, and MicroPython's `socket` module (`modsocket_fuzix.c`).
+* **Where Networking Utilities Can Run:**
+  * **Any `neo_term.py` pane (`tty1`–`tty4`):** Supported—Channel 5 is shared kernel-wide across all processes and terminals.
+  * **Standalone `/dev/tty5` (RP2040 LCD + CH9350 keyboard):** Supported whenever `tools/neo_term.py` is attached on UART A in NEO-MUX mode to proxy Channel 5.
+  * **Plain serial terminals (`screen`, `minicom`, `picocom`):** Not supported—raw serial terminals do not speak NEO-MUX v1 Channel 5 (untethered standalone networking is reserved for a future Teensy Ethernet backend behind `/dev/sock`).
 
 #### Safe Raw <-> MUX Coexistence (Zero Monitor `<` Interference)
 
@@ -217,5 +232,5 @@ Deliver full Unix multi-user authentication on `/dev/tty1` before touching UART 
 
 ---
 
-*Document version: 2.1*
-*Last updated: 2026-12-18*
+*Document version: 2.2*
+*Last updated: 2026-12-19*
