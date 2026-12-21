@@ -1,0 +1,17 @@
+OSIZE(1)
+## NAME
+osize - display segment sizes of 65C816 object files and archives
+
+## SYNOPSIS
+*osize* [file.o|lib.a...]
+
+## DESCRIPTION
+*osize* reports the hexadecimal byte size of each segment in one or more
+relocatable object files or directly inside every object member of POSIX/BSD
+*!<arch>* libraries created by *ar*(1) (including BSD *#1/len* extended member
+names): *A* (absolute), *T* (code), *D* (data), *B* (bss), *Z* (zp), *X*
+(discard), *S* (common), *L* (literal), plus *s* (commondata), *b* (buffers),
+and *1..9*, *E..J* (extra logical banks 1-15) whenever non-zero.
+
+## SEE ALSO
+as(1), ld(1), ar(1), nm(1), dumprelocs(1)

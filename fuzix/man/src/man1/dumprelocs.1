@@ -1,0 +1,14 @@
+DUMPRELOCS(1)
+## NAME
+dumprelocs - disassemble object segment bytes and relocation streams
+
+## SYNOPSIS
+*dumprelocs* file.o
+
+## DESCRIPTION
+*dumprelocs* dumps each segment of an object file (including extra logical
+banks 1-15) along with all encoded relocation records, including 1-, 2-, and
+3-byte (24-bit) relocations and 65C816 *REL_BANK* (*B*) bank-byte relocations.
+
+## SEE ALSO
+as(1), ld(1), nm(1), osize(1)

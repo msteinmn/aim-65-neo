@@ -1,0 +1,95 @@
+AS(1)
+## NAME
+as - AIM-65 NEO native 65C816 assembler
+
+## SYNOPSIS
+*as* [-I dir]... [-o object.o] [-l listing.lst] source.s
+
+## DESCRIPTION
+*as* assembles W65C816S (as well as 65C02 and 6502) assembly source into a
+relocatable FUZIX 24-bit object file for *ld*(1). By default on AIM-65 NEO,
+*as* targets *.65c816* with *.smart* register-width tracking enabled so
+constant *rep*/*sep* instructions automatically update 8-bit/16-bit immediate
+widths.
+
+## OPTIONS
+*-I dir*
+Add *dir* to the search path for *.include* and *.incbin* (may be repeated;
+searched after the current directory and the including file's directory).
+
+*-o file*
+Write object output to *file* (default replaces the input extension with
+*.o*).
+
+*-l file*
+Write a listing file showing segment, offset, emitted bytes, and source lines.
+
+## DIRECTIVES
+*.65c816*, *.65c02*, *.6502*
+Select target CPU instruction set (default *.65c816*).
+
+*.smart*, *.nosmart*
+Enable or disable automatic M/X immediate-width tracking on *rep*/*sep*
+(default *.smart*).
+
+*.a8*/.as, *.a16*/.al, *.i8*/.xs, *.i16*/.xl
+Explicitly set accumulator (M) or index (X) immediate widths.
+
+*.code*, *.data*, *.bss*, *.zp*, *.literal*
+Select Bank 0 segments.
+
+*.bank N*, *.bank1*..*.bank15*
+Select extra logical bank *N* (0 = *.code*; 1..15 = extra loaded banks for
+multi-bank *MB81* executables).
+
+*.byte*, *.word*, *.long*, *.ascii*, *.asciiz*/.asciz, *.ds*, *.align N*, *.org*
+Emit 8/16/24-bit data, raw or NUL-terminated strings, zero-filled space,
+alignment padding, or absolute origin (with *ld -b*).
+
+*.incbin "file"[, offset[, count]]*
+Embed raw bytes from *file* (searched via *-I* paths), optionally starting at
+*offset* and limiting to *count* bytes.
+
+*.rept count* ... *.endr*
+Repeat the enclosed lines *count* times (supports nesting and use inside
+macros; *.rept 0* skips the block).
+
+*sym .equ expr*, *.export sym*, *.include "file"*
+Define constants, export public symbols, or include nested source files (up to
+8 levels deep, searched via *-I* paths).
+
+*.if expr*, *.ifdef sym*, *.ifndef sym*, *.else*, *.endif*
+Conditional assembly (up to 16 nesting levels). *.ifdef*/*.ifndef* test
+whether *sym* (or a macro) has been defined earlier in the current pass,
+supporting standard header include guards.
+
+## LOCAL LABELS & MACROS
+Numeric local labels (*0:*..*9:*) can be referenced backward (*0b*..*9b*)
+or forward (*0f*..*9f*) within a routine without interfering with multi-digit
+binary constants such as *1010b*. Scoped local labels (*.name:*) are mangled
+per enclosing non-local label scope (significant to 10 characters after the
+leading dot) and are preserved across macro expansions.
+
+Macros are defined with *.macro name [p1, p2, ...]* and terminated with
+*.endm* (up to 8 nesting levels), supporting positional *\1*..*\9*, *\0*,
+named parameters, *\@* unique invocation IDs, and *\()* token pasting.
+Parameter substitution is suppressed inside unquoted *;* comments, and
+defining a macro with the same name as a built-in opcode or directive emits a
+warning.
+
+## ADDRESSING & OPERATORS
+*@expr* forces 8-bit direct page, *|expr* forces 16-bit absolute, and *f:expr*
+forces 24-bit absolute long. Unary *#<sym*, *#>sym*, and *#^sym* (or *^sym*)
+extract the low, high, and bank bytes; *#^sym* emits a *REL_BANK* relocation
+patched by the NEO kernel loader. Full 65C816 modes are supported: *sr,s*,
+*(sr,s),y*, *[dp]*, *[dp],y*, *f:long*, *f:long,x*, *jsl*, *jml*, *jml [abs]*,
+*brl*, *per*, *pea*, *pei*, and symbolic *mvn*/*mvp* (WDC *src,dst* order).
+
+## DIAGNOSTICS
+Global identifiers are significant to 16 characters (scoped *.local* names to
+10 characters); distinct names colliding after truncation fail assembly with a
+truncation collision error. Errors inside expanded macro lines report
+*(in macro 'name')* alongside the invocation line number.
+
+## SEE ALSO
+ld(1), ar(1), make(1), nm(1), osize(1), dumprelocs(1), fuzix-exec(5)

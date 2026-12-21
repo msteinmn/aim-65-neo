@@ -1,85 +1,56 @@
-This is a fork of ubasic with the aims of
+# AIM-65 NEO uBASIC (`fuzix/userland/ubasic/`)
 
-- Making it smaller (removing lots of the more memory expensive coding)
-- Bringing it up to ECMA55 and a bit beyond
-- Making it faster (pretokenisation etc)
-- Making it run on FUZIX boxen usefully
+This directory is a maintained fork of `EtchedPixels/ubasic`, extended into an interactive IEEE-754 floating-point BASIC interpreter with buffered file and network I/O for the **AIM-65 NEO (W65C816S)** FUZIX port.
 
-Currently
+## Upstream Provenance
 
-- Negative numbers are now supported
-- Types for things are a bit clearer as they will matter
-- Upper or lower case is permitted
-- Errors in the original debugging code are fixed
-- Variables may now be A-Z or A0-A9..Z0-Z9 as per ECMA55
-- PRINT supports , for tab fields, ; for supressing newline
-- PRINT constant string length is unlimited
-- INPUT is added including support for a prompt
-- FOR NEXT now supports STEP as per ECMA55
-- PEEK() is now a function as in normal basic - X = PEEK(4)
-- STOP replaces the rather odd "END"
-- ABS() INT() and SGN() are implemented
-- REM works as in normal BASIC
-- DATA and RESTORE are supported but not yet READ !
-- AND and OR keywords work (but not yet NOT)
-- GOTO and GOSUB allow expressions ("computed GOTO")
-- GO SUB and GO TO are two tokens so can be spaced
-- PRINT TAB() (SPC() is not ECMA55 nor is PRINT AT)
-- String variables (A$-Z$ required)
-- LEFT$(), RIGHT$(), MID$(), CHR$()
-- VAL(),CODE()
-- LEN()
-- Proper print parsing (we don't allow PRINT ABC printing A then B then C.
-  You must as in normal basic use ; or , .
-- Faster RETURN and loops - we save the tokenizer pointer rather than mucking
-  about playing hunt the line number
-- Statements can be separated by :
-- Removed the existing IF THEN ELSE in favour of a traditional IF THEN and
-  : usage (IF THEN IF THEN ELSE ELSE ... gets horrible to parse and the old
-  code messed it up badly)
-- Arrays (1 or 2 dimensions required by ECMA55)
-- Stdio is not used
-- Logical expressions with AND and OR differently priorities to boolean & |
-- Introduce "mod" to replace use of % - which we may need for other stuff later
-- CLS
-- PRINT AT
+| Field | Value |
+|---|---|
+| Upstream Repository | <https://codeberg.org/EtchedPixels/ubasic> |
+| Fork Point / Checkout ID | `master` @ `fbc469a4fe` (2026-07-22, 2D array fix) |
+| Upstream License | BSD-3-Clause (Adam Dunkels / Alan Cox / Chia) |
+| Build Integration | `fuzix/tools/build_userland.py` (`cc65816` large model `-O1`, `libm.a`, `libsocket.a`) -> `/bin/ubasic` (`MB81` multi-bank executable) |
+| Documentation | `web/docs/Fuzix_UNIX/ubasic/uBasic_user_manual.md`, `web/docs/Fuzix_UNIX/ubasic/AIM-65_NEO_UBasic.md`, and `man ubasic` |
 
-In comparison with ECMA55, then apart from all the floaty stuff it's missing
+---
 
-- Implicit dimensioning of arrays
-- The ^ operator (or ** equivalent)
-- RND
-- SQR
-- DEF FN / FN (single or no variable required by ECMA55)
-- READ
-- Unquoted data strings
+## Bugs Fixed (from Upstream)
 
-Space saving work needed
+* **`CHR$` string allocation:** Fixed `CHR$` allocating `string_temp(2)` for a 1-character string (changed to `string_temp(1)`).
+* **`DIM` allocation & bounds safety:** Fixed `DIM` allocating elements with `sizeof(uint8_t *)` instead of `sizeof(value_t)`, and added `NULL` and overflow checks.
+* **`FOR` stack overflow:** Replaced silent `FOR` stack overflow with an explicit runtime error.
+* **`NEXT` nested-frame unwinding:** Fixed `NEXT` so nested `FOR` frames unwind properly.
+* **Variable table bounds:** Fixed off-by-one `varnum <= MAX_VARNUM` check in `ubasic_find_variable()`.
+* **`INPUT` buffer termination:** Fixed `INPUT` calling `atoi()` on an un-NUL-terminated `read()` buffer.
+* **Empty `DATA` items:** Fixed `DATA` parsing so empty items (e.g. `4,,5`) are accepted.
+* **Per-byte `write()` overhead:** Replaced single-byte `write(1, &c, 1)` calls in `charout()` with line-buffered output.
+* **Calypsi 65C816 large-model & stack safety:** Enforced `(char *)NULL` varargs sentinels, kept line/socket buffers `static` or heap-allocated, and capped expression recursion depth for the 2,304-byte Bank `$00` hardware stack.
 
-- Replace malloc() with a proper sbrk based basic allocator
-- Only prealloc A-Z/A$-Z$ pointers
-- Work out why factor and relation are so big - and shrink them
-- Why are input_statement and dim_statement so big ?
-- Maybe kill the line finding array
-- Fast way to walk lines
-- Pretokenize code to make smaller and faster
-- Switch to compiling ?
+---
 
-Other useful stuff to add
-- XOR
-- USR()
-- INKEY$
-- ON expr GO TO/SUB  ... {ELSE}
-- ON ERROR
-- ON TIMER/SIGNAL
-- PAUSE
-- Short tokens "P." etc
-- DO WHILE
-- DO UNTIL
-- I/O streams PRINT# INPUT# OPEN# CLOSE# etc
-- Command mode
-- CLEAR
-- NEW
-- SAVE / LOAD / CHAIN
-- Unix syscall bindings 8)
-- Unify GOSUB/NEXT/etc stack so that RETURN wipes out next frames etc
+## Enhancements Made
+
+### Floating-Point & Math Acceleration
+* **IEEE-754 `float` numeric core:** Replaced `int16_t` `value_t` with single-precision `float` (including fractional `FOR ... STEP`), backed by FUZIX `libm.a` and Flash Bank `$25` `Math_ROM.raw`, with transparent runtime acceleration on the Teensy 4.1 HW FPU via `/bin/fpu` and `<neo_math.h>`.
+* **Math functions & constants:** Added `SQR`/`SQRT`, `SIN`, `COS`, `TAN`, `ATN`, `EXP`, `LOG`, `RND[(x)]`, `RANDOMIZE`, `PI`, and right-associative `^` exponentiation.
+
+### Interactive REPL, Store & CLI
+* **Interactive REPL (`READY.` prompt):** Added numbered line entry/deletion (`1`–`65534`), immediate direct-mode execution, and commands `LIST`, `DELETE`/`DEL`, `RUN [line]`, `CONT`, `NEW`, `CLEAR`, `SAVE`, `LOAD`, `MEM`, and `BYE`/`QUIT`/`EXIT`/`SYSTEM`.
+* **Indexed program store:** Replaced upstream's O(n) line scan with a contiguous program text buffer and sorted line index for O(log n) `GOTO`/`GOSUB` lookups.
+* **Error recovery & `Ctrl-C` break:** Added `setjmp`/`longjmp` error recovery in interactive mode and `SIGINT` (`Ctrl-C`) `BREAK` handling with `CONT` resume.
+* **CLI modes:** Supports `ubasic` (REPL), `ubasic file.bas` (batch), `ubasic -i file.bas` (preload + REPL), and `ubasic -e '<stmt>'` (single-statement evaluation).
+
+### Language & String Extensions
+* **Statements & operators:** Added `READ` (completing `DATA`/`RESTORE [line]`), `LINE INPUT`, `IF ... THEN ... ELSE`, `ON expr GOTO|GOSUB`, `DEF FNx(v) = expr`, `NOT`, `XOR`, and `END`.
+* **String functions:** Added `ASC` (alias for `CODE`), `STR$`, `HEX$`, and `INSTR([start,] s$, sub$)`.
+
+### Unified File & Network Stream I/O (`#1`–`#8`)
+* **Buffered channels:** Added 8 I/O channels supporting `OPEN #ch, target$ [, mode$]` and `OPEN mode$, #ch, target$`, `PRINT #`, `INPUT #`, `LINE INPUT #`, `EOF(ch)`, and `CLOSE`.
+* **Local files:** Supports `"r"`, `"w"`, `"a"`, and `"r+"` modes on FUZIX filesystems.
+* **NEO-MUX networking:** Supports `"tcp://host:port"`, `"tls://host:port"` (with SNI via `neo_tls_connect()`), and `"udp://host:port"` (up to 53-byte datagrams) over `/dev/sock0`–`/dev/sock3`, with `Ctrl-C`-interruptible reads.
+
+---
+
+## Licensing
+
+Upstream `ubasic` code is BSD-3-Clause (retain all original notices). AIM-65 NEO additions linked with GPLv3 FUZIX library components are distributed under GPLv3 while preserving the upstream BSD-3 notices.

@@ -1,0 +1,38 @@
+MAKE(1)
+## NAME
+make - maintain and rebuild program targets from a Makefile
+
+## SYNOPSIS
+*make* [*-deinpqrst*] [*-f* *makefile*] [*VAR=value ...*] [*target ...*]
+
+## DESCRIPTION
+*make* reads dependency rules from *makefile* or *Makefile* (plus default
+macros and suffix rules from */usr/lib/makemacros* and */usr/lib/makeactions*,
+including `.s.o` via *as*(1)) and rebuilds out-of-date targets. Archive-member
+targets and prerequisites of the form *lib.a(member.o)* inspect the member's
+timestamp directly inside POSIX/BSD *!<arch>* archives (including BSD *#1/len*
+long filenames).
+
+## OPTIONS
+- *-f* *file* - Read rules from *file* (`-` for standard input)
+- *-n* - Print commands without executing them
+- *-s* - Silent mode (do not echo commands)
+- *-i* - Ignore non-zero command exit codes
+- *-r* - Disable built-in rules from */usr/lib/makemacros* and */usr/lib/makeactions*
+- *-t* - Touch target timestamps instead of executing commands
+- *-q* - Return exit status 0 if up to date, 2 otherwise
+- *-p* - Print macro definitions and target descriptions
+- *-d* - Debug dependency checks
+
+## FILES
+- *Makefile*, *makefile* - Default build descriptions
+- */usr/lib/makemacros* - Default macros (`SHELL`, `RM`, `AR`, `ARFLAGS`, `AS`, `ASFLAGS`, `LD`, `LDFLAGS`, `CC`, `CFLAGS`)
+- */usr/lib/makeactions* - Default suffix rules (`.s.o`, `.c.o`)
+
+## NOTES
+MWC *make* predates GNU *.PHONY:* targets and automatic header scanning; list
+*.include*d header files explicitly as prerequisites of each *.o* target.
+Timestamps have 1-second resolution.
+
+## SEE ALSO
+as(1), ld(1), ar(1), sh(1)

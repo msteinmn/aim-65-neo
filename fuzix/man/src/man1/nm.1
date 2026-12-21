@@ -1,0 +1,29 @@
+NM(1)
+## NAME
+nm - list symbols from 65C816 object files and archives
+
+## SYNOPSIS
+*nm* [-Augo] file.o|lib.a...
+
+## DESCRIPTION
+*nm* prints the symbol table of one or more object files produced by *as*(1) or
+*ld -r*, or directly inspects every object member inside POSIX/BSD *!<arch>*
+libraries created by *ar*(1) (including BSD *#1/len* extended filenames,
+skipping *__.SYMDEF* symbol tables).
+
+Each line displays the hexadecimal offset, segment letter (*A* absolute, *C*
+code, *D* data, *B* bss, *Z* zp, *L* literal, *1..9* and *E..J* for extra
+logical banks 1-15, *U* undefined external), and symbol name.
+
+## OPTIONS
+*-A*, *-o*
+Prefix output with the object or *archive(member)* name.
+
+*-g*
+Show public/external symbols only (hide local debug symbols).
+
+*-u*
+Show undefined external symbols only.
+
+## SEE ALSO
+as(1), ld(1), ar(1), osize(1), dumprelocs(1)

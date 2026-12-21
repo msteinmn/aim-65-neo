@@ -433,10 +433,35 @@ def build_sd_image(
     ])
     write_inode(usr_lib_py_ino, S_IFDIR | 0o755, 2, usr_lib_py_sz, usr_lib_py_blks)
 
+    makemacros_ino = make_reg_file(
+        b"# /usr/lib/makemacros - AIM-65 NEO FUZIX default make macros\n"
+        b".SUFFIXES: .o .s .c\n"
+        b"SHELL\t= /bin/sh\n"
+        b"RM\t= rm -f\n"
+        b"AR\t= ar\n"
+        b"ARFLAGS\t= rc\n"
+        b"AS\t= as\n"
+        b"ASFLAGS\t=\n"
+        b"LD\t= ld\n"
+        b"LDFLAGS\t=\n"
+        b"CC\t= cc\n"
+        b"CFLAGS\t= -O\n",
+        S_IFREG | 0o644,
+    )
+    makeactions_ino = make_reg_file(
+        b"# /usr/lib/makeactions - AIM-65 NEO FUZIX default suffix rules\n"
+        b".s.o:\n"
+        b"\t$(AS) $(ASFLAGS) -o $@ $<\n"
+        b".c.o:\n"
+        b"\t$(CC) $(CFLAGS) -c $<\n",
+        S_IFREG | 0o644,
+    )
     usr_lib_sz, usr_lib_blks = pack_dir_entries([
         (usr_lib_ino, "."),
         (usr_ino, ".."),
         (usr_lib_py_ino, "python"),
+        (makemacros_ino, "makemacros"),
+        (makeactions_ino, "makeactions"),
     ])
     write_inode(usr_lib_ino, S_IFDIR | 0o755, 3, usr_lib_sz, usr_lib_blks)
 

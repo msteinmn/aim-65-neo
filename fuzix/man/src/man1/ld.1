@@ -1,0 +1,78 @@
+LD(1)
+## NAME
+ld - AIM-65 NEO 24-bit 65C816 linker
+
+## SYNOPSIS
+*ld* [-N|-F|-b|-r] [-o output] [-m mapfile] [-P dir] [-R n]
+[-C|-D|-B|-L|-Z addr] [-A align] [-u sym] [-s] [-t] [-v]
+file.o... [lib.a...] [-lname...]
+
+## DESCRIPTION
+*ld* links relocatable 65C816 object files produced by *as*(1) and POSIX
+*!<arch>* libraries created by *ar*(1) (including BSD *#1/len* extended
+filenames and skipping *__.SYMDEF* / */* symbol tables) into an executable
+AIM-65 NEO FUZIX binary or a merged relocatable object file. Duplicate global
+symbol definitions report both object files and fail the link.
+
+By default (*-N*), *ld* emits a single-bank *0x80A8* executable with a
+*0x5243* bank-relocation trailer (CODE at $011010, ZP at $0000). If any input
+contains *.bank 1..15* code/data or *-R* reserves extra heap banks, *ld*
+automatically emits a multi-bank *0x80A8* + *MB81* (*0x424D*) executable with
+3-byte cross-bank relocation records compatible with *execve*(2) and *fork*(2).
+The NEO kernel caches up to 1,344 *MB81* relocations in RAM for *fork*(2); *ld*
+warns if an executable exceeds that threshold.
+
+## OPTIONS
+*-o file*
+Output file path (default *a.out*).
+
+*-N*
+AIM-65 NEO *0x80A8* single-bank / *MB81* multi-bank output (default).
+
+*-F*
+Legacy flat FUZIX binary mode (CODE at $0100, ZP at $0028).
+
+*-b*
+Raw flat absolute binary (no header or relocation trailer).
+
+*-r*
+Partial link: output a merged relocatable *.o* file.
+
+*-m file*
+Write a 24-bit symbol map (*%06lX seg name*) to *file*, prefixed by a NEO
+Bank 0 size and headroom summary (and *MB81* bank/reloc summary if applicable).
+
+*-P dir*
+Add *dir* to the library search path used by *-l* (may be repeated; note *-L*
+sets the *LITERAL* segment base address).
+
+*-lname*
+Search *-P* directories, colon-separated *LDLIB*, */usr/lib*, and */lib* for
+*libname.a* and link it at this position in the input list.
+
+*-C/-D/-B/-L/-Z addr*
+Override Bank 0 CODE, DATA, BSS, LITERAL, or ZP base address.
+
+*-R n*
+Reserve *n* extra pure-RAM zero-initialized heap banks in an *MB81* binary.
+
+*-A n*
+Align consecutive segments to an *n*-byte boundary.
+
+*-u sym*
+Force *sym* undefined to pull archive members from libraries.
+
+*-s*
+Strip symbol table in *-r* mode.
+
+*-t*, *-v*
+Enable verbose link trace (*-t*, including Bank 0 headroom and *MB81*
+relocation counts) or print linker version (*-v*).
+
+## ENVIRONMENT
+*LDLIB*
+Colon-separated list of directories searched for *-lname* after *-P* paths and
+before */usr/lib* and */lib*.
+
+## SEE ALSO
+as(1), ar(1), make(1), nm(1), osize(1), dumprelocs(1), fuzix-exec(5)

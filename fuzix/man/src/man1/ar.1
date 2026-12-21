@@ -1,0 +1,35 @@
+AR(1)
+## NAME
+ar - create and maintain static object archives
+
+## SYNOPSIS
+*ar* *d*|*m*|*p*|*q*|*r*|*t*|*x* [*abcilouv*] [*posname*] *archive* [*file ...*]
+
+## DESCRIPTION
+*ar* creates, modifies, and extracts POSIX *!<arch>* static libraries used by
+*ld*(1) on AIM-65 NEO FUZIX. Member names longer than 15 characters are stored
+using BSD *#1/len* extended headers, which *ld*(1) decodes transparently.
+Because *ld*(1) rescans archive members directly, no separate *ranlib* or *-s*
+symbol-index flag is required (and *-s* is not accepted).
+
+## COMMANDS
+- *r* - Replace or insert files into the archive (use *rc* to create quietly)
+- *t* - Display table of contents (*tv* for verbose listing)
+- *x* - Extract named members (or all members)
+- *d* - Delete named members
+- *q* - Quick-append files to the end of the archive
+- *m* - Move members within the archive
+- *p* - Print member contents to standard output
+
+## OPTIONS
+- *c* - Suppress archive-creation notice
+- *u* - Replace only if the input file is newer than the archive member
+- *v* - Verbose output
+
+## EXAMPLES
+- `ar rc libutil.a math.o io.o`
+- `ar tv libutil.a`
+- `ld -o app main.o -P . -lutil`
+
+## SEE ALSO
+as(1), ld(1), nm(1), make(1)

@@ -65,7 +65,8 @@
     {
       "name": "Fuzix_UNIX/Assembler",
       "md": [
-        "AIM-65_NEO_Assembler.md"
+        "AIM-65_NEO_Assembler.md",
+        "AIM-65_NEO_Assembler_Programmers_Guide.md"
       ],
       "pdf": []
     },
@@ -209,7 +210,8 @@
           "name": "Assembler",
           "path": "Fuzix_UNIX/Assembler",
           "md": [
-            "AIM-65_NEO_Assembler.md"
+            "AIM-65_NEO_Assembler.md",
+            "AIM-65_NEO_Assembler_Programmers_Guide.md"
           ],
           "pdf": [],
           "dirs": []
@@ -346,6 +348,7 @@
     "Fuzix_UNIX/Fuzix_userland.md": "Fuzix Userland",
     "Fuzix_UNIX/Assembler": "Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler.md": "AIM-65 NEO Assembler",
+    "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler_Programmers_Guide.md": "AIM-65 NEO Assembler Programmers Guide",
     "Fuzix_UNIX/Python": "Python",
     "Fuzix_UNIX/Python/micropython_on_fuzix_implementation_plan.md": "Micropython On Fuzix Implementation Plan",
     "Fuzix_UNIX/uBasic": "uBasic",

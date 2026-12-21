@@ -41,7 +41,7 @@ ASM_OBJS  := $(patsubst %.s,$(BLD_DIR)/asm_%.o,$(notdir $(ASM_SRCS)))
 ALL_OBJS  := $(CORE_OBJS) $(PLT_OBJS) $(ASM_OBJS)
 PLT_HDRS  := $(wildcard $(PLT_DIR)/*.h $(CPU_DIR)/*.h)
 SOCK_SRCS := $(wildcard libsocket/*.c libsocket/include/*.h libsocket/include/sys/*.h)
-USER_SRCS := $(wildcard userland/*.c userland/*.h) $(wildcard userland/ubasic/*.c userland/ubasic/*.h)
+USER_SRCS := $(wildcard userland/*.c userland/*.h) $(wildcard userland/ubasic/*.c userland/ubasic/*.h) $(wildcard userland/asm/*.c userland/asm/*.h)
 
 LIBC_A         := $(BLD_DIR)/libc/libc.a
 LIBREADLINE_A  := $(BLD_DIR)/libc/libreadline.a
@@ -103,6 +103,9 @@ $(CHECKOUT_STAMP):
 		  /Applications/V7/cmd \
 		  /Applications/util \
 		  /Applications/man2 \
+		  /Applications/ar \
+		  /Applications/MWC/cmd/make.c \
+		  /Applications/MWC/cmd/make.h \
 		  /Target; \
 	fi
 	git -C $(UPSTREAM_REPO) cat-file -e $(UPSTREAM_COMMIT)^{commit} 2>/dev/null || git -C $(UPSTREAM_REPO) fetch --depth=1 origin $(UPSTREAM_COMMIT)

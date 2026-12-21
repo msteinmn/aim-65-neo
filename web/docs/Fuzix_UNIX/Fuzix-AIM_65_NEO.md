@@ -1,9 +1,23 @@
 # FUZIX on the AIM-65 NEO — Capabilities Reference
 
-**Platform:** WDC 65C816 · 2 MB RAM · 512 KB Flash (shared with Monitor, SD-DOS, Editor, language ROMs) · DUART console via USB bridge · VIA 65C22 timer · SD card
-**Toolchain:** Calypsi 65816 (full FP) · in-house single-precision IEEE-754 assembler library · optional Teensy 4.1 hardware FPU
-**Port status:** Flash-resident kernel (`build/rom/Fuzix_ROM.raw` in Bank `$27`, assembled into the unified 512 KiB SST39VF040 image `build/rom/aim65_neo_flash_512k.bin` via `make flash-image`), autonomous SD MBR cold boot (`FUZIX_AUTO_BOOT_ENTRY` with `"FZ81"`/`"FZBT"` mailbox, CRC16-CCITT verification, dual-partition `$80` active-flag selection, DUART ESC escape hatch, and on-demand `SD> FUZIX [1-4]`), full 31-bank RAM (`MAX_MAPS = 31`, 1,984 KiB user RAM), DS3231M hardware RTC sync, 24-bit signal delivery trampoline, SD/VIA/DUART drivers, Calypsi 24-bit large-model userland ABI (`libc.a` with 250 modules + `libm.a` + `libreadline.a` + `libtermcap.a`, 80 far-pointer-aware syscall wrappers with 24-bit multi-bank `signal()` dispatch, single- and multi-bank (>56 KiB) relocatable `execve()` and `fork()`, 2,304-byte Bank 0 user stack), Flash Bank `$25` Shared Math ROM (`Math_ROM.raw`) integration with preemption-safe Math Direct Page context switching and runtime-switchable Teensy 4.1 HW FPU acceleration (`/bin/fpu`, `<math.h>`, `<neo_math.h>`), all 72 userland binaries (+ 3 hard links) including V7 Bourne shell (`/bin/sh`), line-editing `/bin/fsh`, `vile`, `fleamacs`, `less`, `dosread`, and `fpu`, and automated 16 MiB single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD image generation are up and passing all 50 tests across `test_fuzix_boot.py`, `test_fuzix_userland.py`, `test_fuzix_flash_boot.py`, `test_fuzix_hardening.py`, `test_fuzix_milestone2.py`, `test_fuzix_milestone3.py`, `test_fuzix_math_rom.py`, `test_fuzix_login.py`, and `test_fuzix_mux.py` (including whole-kernel Bank `$27` XIP, `NBUFS = 48` disk buffer cache, multi-user `init`/`getty`/`login` with `root` + `neo` accounts, on-demand `SIGUSR1` TTY spawning, in-kernel NEO-MUX v1 4-TTY multiplexing over UART Channel A, and standalone local console `/dev/tty5` over RP2040 80x24 LCD + CH9350 USB keyboard). This document describes *what the OS gives you*, not how to port it.
-**FUZIX reference:** 0.5 (2 May 2026), pinned upstream commit `901db6b0` (Dec 2026) auto-fetched and patched by `fuzix/Makefile` · upstream `codeberg.org/EtchedPixels/FUZIX` · images `fuzix.org`
+**Platform:** WDC 65C816 · 2 MB RAM · 512 KB shared Flash · DUART console (USB bridge) · VIA 65C22 timer · SD card
+**Toolchain:** Calypsi 65816 (full IEEE-754 FP) · Flash Bank `$25` Math ROM · optional Teensy 4.1 HW FPU · native 65C816 `as`/`ld`/`ar`/`make`
+**FUZIX reference:** v0.5 (2 May 2026), pinned upstream commit `901db6b0` (auto-fetched and patched by `fuzix/Makefile`) · upstream `codeberg.org/EtchedPixels/FUZIX`
+
+This document describes *what FUZIX on the AIM-65 NEO gives you*—its architecture, installed commands, native development tools, storage model, and honest limits—rather than how to port it.
+
+---
+
+## Port Status at a Glance
+
+| Subsystem | Implemented State on AIM-65 NEO |
+|---|---|
+| **Kernel & Cold Boot** | Flash-resident Bank `$27` XIP kernel (`build/rom/Fuzix_ROM.raw`, assembled into `build/rom/aim65_neo_flash_512k.bin` via `make flash-image`); autonomous SD MBR cold boot (`FUZIX_AUTO_BOOT_ENTRY`, `"FZ81"`/`"FZBT"` mailbox, CRC16-CCITT check, `$80` active-partition selection, DUART `ESC` escape hatch, and on-demand `SD> FUZIX [1-4]`). |
+| **Memory & Processes** | Full 31-bank user RAM (`MAX_MAPS = 31`, 1,984 KiB), `NBUFS = 48` (24 KiB) disk buffer cache, Calypsi 24-bit large-model userland ABI (`libc.a` 250 modules, `libm.a`, `libreadline.a`, `libtermcap.a`, 80 far-pointer syscall wrappers), 24-bit `signal()` dispatch, single-bank (`0x5243`) & multi-bank (`MB81` >56 KiB) relocatable `execve()`/`fork()`, and 2,304-byte Bank 0 user stack. |
+| **Floating Point & RTC** | Preemption-safe Flash Bank `$25` Shared Math ROM (`Math_ROM.raw`) with Math Direct Page context switching, runtime-switchable Teensy 4.1 HW FPU acceleration (`/bin/fpu`, `<math.h>`, `<neo_math.h>`), and DS3231M hardware RTC sync. |
+| **Consoles & Multi-User** | Multi-user `init`/`getty`/`login` (`root` + `neo`), on-demand `SIGUSR1` TTY spawning, in-kernel **NEO-MUX v1** 4-TTY multiplexing over UART A (`/dev/tty1`–`/dev/tty4`), and standalone local console `/dev/tty5` (RP2040 80x24 LCD + CH9350 USB keyboard). |
+| **Userland & Native Dev** | 92 userland binaries (+ 3 hard links): MicroPython v1.29.0 (`/bin/python`), native 65C816 toolchain (`as`, `ld`, `ar`, `make`, `nm`, `osize`, `dumprelocs`), V7 `/bin/sh`, line-editing `/bin/fsh`, `vile`, `fleamacs`, `less`, `dosread`, `fpu`, and 161 on-target `man` pages. |
+| **Storage & Verification** | Automated 16 MiB single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD images; **50 system tests + 11 native toolchain tests** passing across `test_fuzix_{boot,userland,flash_boot,hardening,milestone2,milestone3,math_rom,login,mux,asm_toolchain}.py`. |
 
 ---
 
@@ -101,7 +115,8 @@ A full-screen editor over the DUART is a different experience from the AIM-65 li
 ## 6. Software development on the NEO itself
 
 - **`python` (`/bin/python`) — MicroPython v1.29.0 shipped out of the box** as a 10-bank FUZIX executable (256 KiB GC heap, Bank `$25` IEEE-754 `math` + Teensy FPU via `neo`, POSIX `open()`/`os`/`time`, pipes, raw-`termios` REPL with `Ctrl-C`, root-gated `machine` HAL for `/dev/rtc` + VIA `Pin`/`Signal`/`SoftSPI`, and concurrent multi-process execution)
-- **`cc`** — the Fuzix C compiler running natively (optional upstream package); plus `cpp`, `as`/`assembler`, `ld`, `ar`, `make`, `copt`, `lorder`, `v7yacc`
+- **Native 65C816 assembler & build toolchain (`/bin/as`, `/bin/ld`, `/bin/ar`, `/bin/make`, `/bin/nm`, `/bin/osize`, `/bin/dumprelocs`) — shipped out of the box:** Full W65C816S ISA + smart `REP`/`SEP` tracking, scoped (`.name:`) & numeric (`0:`..`9:`, `0b`/`0f`) local labels, `.macro`/`.endm` macros (`\1`..`\9`, named params, `\@`), `.if`/`.ifdef`/`.ifndef`/`.else`/`.endif`, `.asciiz`, `.incbin`, `.rept`/`.endr`, `-I` include paths, `.include`/`.align`/`.bank 0..15`, `-l`/`-P`/`LDLIB` library lookup, direct `.a` inspection in `nm`/`osize`, `make` `lib.a(member.o)` archive timestamps, single-pass NEO `0x80A8`/`0x5243` and multi-bank `MB81` (`0x424D`) executable emission, full BSD POSIX `ar` (replacing upstream's read-only `util/ar.c` stub), and MWC `make` pre-wired with `/usr/lib/makemacros` and `/usr/lib/makeactions` (fixing 22 upstream `Applications/assembler` + `make` bugs along the way; see [AIM-65 NEO Assembler](Assembler/AIM-65_NEO_Assembler.md) and [Programmer's Guide](Assembler/AIM-65_NEO_Assembler_Programmers_Guide.md))
+- **`cc`** — the Fuzix C compiler running natively (optional upstream package); plus `cpp`, `copt`, `lorder`, `v7yacc`
 - Languages: **C, BASIC, BCPL, Forth (`fforth`), Tcl (`picol`), PILOT (`rpilot`)**, assembler, yacc
 - 6809 cross tools (`as09`, `ld09`, `dasm09`) if you want the NEO to build for other retro targets
 - `size`, `chmem`, `decomp16`, `od` for binary inspection
@@ -205,10 +220,41 @@ What it does not give you, and why:
 
 ## 9. Storage and file handling
 
-- Filesystem: UZI-derived, **30-character filenames**, hard links, permissions, up to **32 MB per filesystem**, 4 mounts (`NMOUNTS = 4`) and a 48-buffer (24 KiB) block cache (`NBUFS = 48`) enabled by Bank `$27` kernel XIP
-- `mkfs`/`fsck` on target and on the host (`fsck` and `fsck-fuzix` pre-installed on NEO); `fdisk` and `gptparse` for partitioning
-- FAT access via `dosread`/`dosdir`/`doswrite`/`dosdel` — the interop path with SD-DOS cards
-- Card images are **pre-populated at build time**: on the NEO, `fuzix/tools/mk_sdcard.py` (invoked by `make fuzix`) directly formats a 32,768-block (16 MiB) FUZIX partition at LBA 2048 and writes `/init`, `/bin` (72 binaries + 3 hard links), `/dev`, `/etc`, `/tmp`, and `/usr/include` (`math.h`, `neo_math.h`, `math_syms.inc`) into `build/fuzix_sd.img`. Upstream FUZIX also ships `.pkg` manifests and host tools (`ucp` `mkfs` `fsck` `chmem` `size` `sethint` `mkftl` `elf2aout`)
+- **Filesystem limits:** UZI-derived v1 filesystem with **30-character filenames**, hard links, permissions, 16-bit block numbers (**up to 65,535 blocks / 32 MiB per filesystem** at 512 B/block), **4 concurrent mounts** (`NMOUNTS = 4`), and a **48-buffer (24 KiB) block cache** (`NBUFS = 48` in Bank `$00`, enabled by Bank `$27` kernel XIP)
+- **Partition table & device nodes:** `fuzix/tools/mk_sdcard.py` pre-creates `/dev/hda` (whole disk, major 0 minor 0) and `/dev/hda1`–`/dev/hda4` (minors 1–4). `Kernel/dev/blkdev.h` parses up to `MAX_PARTITIONS = 15` (MBR primary + EBR extended partitions), while `fuzix/platform-neo/config.h` sets `SD_DRIVE_COUNT = 1` and `MAX_BLKDEV = 1`
+- **On-target & FAT interop utilities:** `mkfs` (`mkfs [-f] device isize fsize`), `fsck`, `fsck-fuzix`, `mount`, `umount`, `df`, `du`, `dd`, and FAT16 read/list access via `dosread`/`dosdir` (with `doswrite`/`dosdel` available upstream for SD-DOS card exchange)
+- **Build-time card population:** `make fuzix` invokes `fuzix/tools/mk_sdcard.py` (default `--blocks 32768`, 16 MiB `hda1` at LBA 2048) to write `/init`, `/bin` (92 binaries + 3 hard links), `/dev`, `/etc`, `/tmp`, `/usr/include` (`math.h`, `neo_math.h`, `math_syms.inc`), `/usr/lib` (`makemacros`, `makeactions`, `python`), and `/usr/man` (`161` manual pages + `whatis` index) into `build/fuzix_sd.img`; `make dual-sd` (`tools/build_dual_sd.py`) builds a dual-boot MBR image with Partition 1 = FAT16 (SD-DOS / macOS Finder) and Partition 2 = FUZIX (`/dev/hda2`)
+
+### 9.1 Enlarging `hda1` (up to the 32 MiB FUZIX volume ceiling)
+
+Because FUZIX uses 16-bit block indices (`uint16_t`), a single FUZIX filesystem scales up to **65,535 blocks (~32 MiB)**:
+
+1. Generate an enlarged root SD image on the host:
+   ```sh
+   .venv/bin/python3 fuzix/tools/mk_sdcard.py --blocks 65535
+   ```
+2. Boot or flash `build/fuzix_sd.img` (`./run_sim.sh --sd-image build/fuzix_sd.img`) and verify free space and metadata integrity on target:
+   ```sh
+   df
+   echo n | fsck -a /dev/hda1
+   ```
+3. For dual-boot cards (`make dual-sd`), Partition 1 stays FAT16 (`0x06`) for SD-DOS/macOS Finder while Partition 2 (`0x7F`, mounted as `/dev/hda2`) can likewise be sized up to 65,535 blocks.
+
+### 9.2 Adding, formatting, and mounting extra partitions (`hda2`–`hda4`) or additional disks
+
+To grow total FUZIX storage past 32 MiB on a single SD card, add primary MBR partitions (`hda2`–`hda4`, up to 32 MiB each, within the `NMOUNTS = 4` active mount limit):
+
+1. **Allocate MBR partition entries** (`0x7F` for FUZIX, `0x06` for FAT16) after the end of `hda1` (aligned to 2,048-sector boundaries) using host `fdisk`/`sfdisk` or a small Python MBR packer.
+2. **Format, verify, and mount on FUZIX** (note `mkfs` takes `isize` inode blocks *before* `fsize` total 512-byte blocks — e.g. `1024` inode blocks = 8,174 inodes on a `65535`-block / 32 MiB partition):
+   ```sh
+   mkfs /dev/hda2 1024 65535
+   fsck -a /dev/hda2
+   mkdir /mnt
+   mount /dev/hda2 /mnt
+   df
+   ```
+3. **Auto-mount or inspect:** Add `/dev/hda2 /mnt fuzix rw 0 0` to `/etc/fstab` for persistent mounts, or inspect a FAT16 partition without mounting via `dosdir /dev/hda2`.
+4. **Additional physical disks (`hdb`):** Because `SD_DRIVE_COUNT = 1` and `MAX_BLKDEV = 1` in `fuzix/platform-neo/config.h` (and the CPLD exposes one hardware SPI SD chip-select), adding a second physical drive is not a runtime `mount` step alone—it requires a second chip-select path (e.g. VIA bit-banged SPI CS), raising `SD_DRIVE_COUNT`/`MAX_BLKDEV`, creating `/dev/hdb*` nodes (`mknod`), and rebuilding the Bank `$27` kernel.
 
 ---
 
@@ -403,6 +449,9 @@ At the `login: ` prompt, sign in as `root` (UID 0, full hardware/system access) 
     MANWIDTH=40 TERM=dumb man 2 fchmod  # 40-column raw reflow + #CHMOD(2) redirect
     apropos sd                       # keyword search across /usr/man/whatis
     whatis access                    # one-line summary lookup
+    as -o hello.o hello.s && ld -o hello hello.o && ./hello  # native 65C816 assemble + link
+    ar rc libfoo.a foo.o && make     # native static library archive + Makefile build
+    mkfs /dev/hda2 1024 65535 && mount /dev/hda2 /mnt  # format & mount extra 32 MiB FUZIX partition
 
 ### Once optional upstream packages (`cc`, `vi`/`levee`, `dosread`, `netd`) are added
 
