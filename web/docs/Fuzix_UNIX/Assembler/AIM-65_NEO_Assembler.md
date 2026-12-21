@@ -1,465 +1,313 @@
 # AIM-65 NEO Assembler
 
-**A native 65C816 assembler under FUZIX - decision and implementation plan**
+**A native 65C816 assembler and linker under FUZIX — validated decision and implementation plan**
 
 | Field | Value |
 |---|---|
 | Document | AIM-65_NEO_Assembler.md |
-| Revision | A |
+| Revision | B |
 | Date | 2026-12-21 |
-| Target | AIM-65 NEO, W65C816 native mode, FUZIX cpu-65c816 |
-| Decision | Fork and patch FUZIX Applications/assembler; use xa as a test oracle |
-| Out of scope | Replacing Calypsi for multi-bank / bare-metal work |
+| Target | AIM-65 NEO, W65C816 native mode, FUZIX (`cpu-65c816-calypsi`) |
+| Decision | Fork and extend FUZIX `Applications/assembler` (`as` / `ld`); use `xa` 2.4.1 (`-w` flat mode only) as a host encoding oracle |
+| Scope | Full 65C816 ISA, all addressing modes, logical banking, and direct single-pass emission of AIM-65 NEO FUZIX single-bank (`0x80A8` / `0x5243`) and multi-bank (`MB81` `0x424D`) executables |
+| Out of scope | Replacing Calypsi for kernel / ROM / bare-metal builds or linking Calypsi `.o` libraries |
+
+---
 
 ## 1. Decision
 
-| Role | Tool | Rationale |
+| Role | Tool | Rationale (Validated Empirically) |
 |---|---|---|
-| **Native assembler** | **Fork + patch FUZIX `as` / `ld`** | Only candidate designed to run on the target; already in the 65c816 app set; `ld -b` emits exactly the flat image the NEO loader consumes |
-| **Test oracle** | **xa 2.4.1 on the Mac** | Complete, tested 65816; generate golden binaries and byte-compare against patched output |
-| Multi-bank / bare metal | Calypsi | Unchanged; 24-bit addressing, banks, memory models |
-| Optional, monitor-adjacent | Forth assembler (fforth) | Tiny, native, interactive; suits the AIM-65 heritage |
-| Rejected | ACME, WLA DX, 64tass, ca65/ld65, naken_asm, ORCA/M | See section 4 |
+| **Native assembler & linker** | **Fork + extend FUZIX `as` / `ld`** (`Applications/assembler`) | Designed for 16-bit `int` targets (~5,340 LOC total); 3-clause BSD (`COPYRIGHT.MWC`); both `as` (`34,274 B`, ~19 KB free heap) and `ld` (`29,108 B`, ~25 KB free heap) already compile and link with Calypsi 65816 in **1 bank**; `obj.h` supports 1–4 byte relocation sizes and 14 segments, enabling clean single-pass emission of NEO `0x80A8` and `MB81` executables |
+| **Host encoding oracle** | **`xa` 2.4.1 on macOS (`xa -w` flat mode only)** | Complete 65C816 instruction encoding for byte-comparing flat test corpora against patched `as`. **Do not use `ldo65`** (infinite-loops on 65C816 `SEGADDR` `0xc0` relocations) and **do not port `xa` to FUZIX** (see Section 4) |
+| **Kernel / C userland / ROM** | **Calypsi 65816** (`cc65816` / `as65816` / `ln65816`) | Unchanged; builds the FUZIX kernel, `libc.a`, `as`, `ld`, and C userland via `fuzix/tools/build_userland.py` |
+| **Rejected for on-target FUZIX** | `xa` + `ldo65`, ACME, WLA DX, 64tass, ca65/ld65, vasm, naken_asm, ORCA/M | See Section 4 |
 
-The headline finding: **FUZIX `as` is a 6502 assembler with a partial 65C816 veneer.** It cannot currently assemble real 65816 code. But the gap is bounded, and two properties of the NEO system shrink it dramatically.
+**Headline finding:** Upstream FUZIX `as` is a 6502 assembler with an unfinished, untested 65C816 layer (even `JMP` is broken in upstream `as1-6502.c` / `as6-6502.c`). However, empirical testing with Calypsi 65816 showed that `xa` 2.4.1 cannot run cleanly under a 16-bit `int` / 16-bit `size_t` ABI and `ldo65` cannot link 65C816 24-bit relocations. Extending FUZIX `as` + `ld` with full 65C816 addressing, 24-bit/bank relocations, and a direct NEO FUZIX output writer is smaller, cleaner, and fits the actual NEO FUZIX kernel relocation model with zero host-side diffing.
 
-## 2. Why this decision
+---
 
-### 2.1 A FUZIX process needs far less than Calypsi provides
+## 2. AIM-65 NEO FUZIX Architecture & Relocation Model
 
-From `AIM65_CPLD.v` Rev D.0:
+### 2.1 Process address space and banking
 
-- `io_region = bank_00 & A15 & ~A14 & A13 & ~A12`, and overlays are documented as Bank $00 / emulation only, **not mirrored to banks $01+**. A user process in banks $01-$1F therefore has a **clean, hole-free 64 KB**.
-- `full_addr_hi = legacy_mode ? 8'h00 : addr_high_latch`, latched every cycle from D. PBR/DBR do the bank work; code and data may sit in different banks with no assembler-visible model. I/O simply needs DBR = $00.
-- **There is no I/O in page zero anywhere.** Choosing DP = $0000 makes the existing hardcoded DP=0 assumption correct.
+From `AIM65_CPLD.v` and `fuzix/tools/build_userland.py`:
 
-Consequence: a native assembler needs **16-bit addressing plus stack-relative only** - not 24-bit modes, not a bank model, not scatter placement.
+- Bank `$00` holds I/O (`io_region`) and kernel/emulation overlays; banks `$01..$1F` are clean, hole-free 64 KB SRAM banks.
+- Every FUZIX user process starts at **`PROGLOAD = $1000`** with a 16-byte `0x80A8` header (`$1000..$100F`) and entry point **`ENTRY_OFF = $1010`**.
+- Bank 0 (`$1010..$EFFF`) holds primary code, data, BSS, and user stack/heap (Calypsi C programs place `DirectPage` at `$0600..$06FF`; native assembly programs may use DP `$0000..$00FF` or `$0600..$06FF` as long as kernel/CRT conventions are respected).
+- **Multi-bank userland is already first-class on AIM-65 NEO FUZIX.** Large programs (such as `ubasic` at 67 KB / `multibank(code+1)` and MicroPython) occupy contiguous physical banks `base_bank + lb` for logical banks `lb = 0..N`:
+  - Logical bank `0`: primary image (`$1010..b0_bss_start`), Bank 0 BSS, and heap/stack.
+  - Logical banks `1..num_code_extra`: extra far code / far read-only / far initialized data banks (`$0000..$FFEF`), loaded from the binary.
+  - Logical banks `num_code_extra+1..code_extra`: extra zero-initialized far BSS banks (0 bytes on disk, zeroed on `exec`).
+  - Logical banks `code_extra+1..total_extra`: pure RAM heap/GC banks (0 bytes on disk, zeroed on `exec`).
 
-### 2.2 Relocation by two-link diff removes the object-format requirement
+### 2.2 Bank-byte-only relocation (actual kernel format)
 
-The NEO loader links the same objects at two bases, diffs the images, and embeds the resulting fixup table for `fork()`. That means:
+Verified directly in `fuzix/tools/build_userland.py` and `fuzix/platform-neo/main.c` / `fuzix/platform-neo/tricks.s`:
 
-- No relocatable object format is needed.
-- No relocating linker is needed - `ld -b` writes a flat raw image (`rawstream = 1` in `LD_ABSOLUTE`), which is what the loader wants.
-- The 16-bit internals of `ld` stop being a blocker for this use case.
+**AIM-65 NEO FUZIX never relocates 16-bit offsets.** Every logical bank `lb` is always loaded at the exact same 16-bit addresses inside physical bank `base_bank + lb`. Only **bank bytes** (`JSL`, `JML`, 24-bit `LDA/STA long`, `long,X`, `.long` far pointers, `#^sym` bank immediates, and `MVN`/`MVP` bank operands) change when a process loads at a different `base_bank` or is duplicated by `fork()`.
 
-### 2.3 Other governing facts
+The kernel loader (`neo_reloc_user`) and fork path (`neo_fork_reloc`) consume two binary formats:
 
-| Fact | Source | Effect |
+1. **Single-bank `0x80A8` binary (`0x5243` trailer):**
+   - 16-byte `0x80A8` header at `$1000..$100F`.
+   - Bank 0 code + data payload (`$1010..`), padded up to `bss_start`.
+   - Relocation trailer placed immediately before `bss_start`:
+     ```text
+     uint16_t reloc_off[count]   /* Bank 0 offsets ($1010..$EFFF) of bank bytes */
+     uint16_t data_start         /* Start of DATA in Bank 0 */
+     uint16_t count              /* Number of bank-byte relocations */
+     uint16_t magic = 0x5243     /* 'CR' */
+     ```
+   - Every listed byte is linked assuming Bank 0 = logical bank `0` (or `base_bank = 1` as in `build_userland.py`) and patched to the assigned physical `base_bank` at `exec()` and `fork()`.
+
+2. **Multi-bank `0x80A8` + `MB81` binary (`0x424D` extension trailer):**
+   - 16-byte `0x80A8` header + Bank 0 payload (`$1010..b0_bss_start`).
+   - 8-byte `MB81` header (`<HBBHH`):
+     ```text
+     uint16_t magic         = 0x424D   /* 'MB' */
+     uint8_t  code_extra               /* extra loaded code/data banks + extra BSS banks */
+     uint8_t  num_ram_extra            /* extra pure-RAM heap banks */
+     uint16_t reloc_count              /* total 3-byte bank relocation entries */
+     uint16_t reserved      = 0
+     ```
+   - `code_extra` x 8-byte bank descriptors (`<HHHH`):
+     `(load_off, payload_len, bss_start, bss_len)` for logical banks `1..code_extra`.
+   - Concatenated raw payloads for populated extra banks (`1..num_code_extra`).
+   - `reloc_count` x 3-byte relocation records (`<BH`):
+     ```text
+     uint8_t  banks   = ((src_lb & 0x0F) << 4) | (dst_lb & 0x0F)
+     uint16_t offset  /* 16-bit offset of bank byte inside logical bank src_lb */
+     ```
+   - On `exec()`, `fuzix/platform-neo/main.c` patches each byte at `(base_bank + src_lb):offset` to `base_bank + dst_lb`, and caches up to `NEO_MB_RELOC_CAP = 1344` entries (4,032 B in `u_page:$0040..$0FFF`) so `neo_fork_reloc` patches child processes directly in RAM without re-reading disk.
+
+### 2.3 Why single-pass linker emission replaces two-link diffing
+
+`build_userland.py` uses two-link diffing (Bank 1 vs. Bank 2, or Base Bank `0x01` vs. `0x11`) **only** because Calypsi's host linker (`ln65816`) does not expose a relocation table in Intel HEX output.
+
+When we control `as` and `ld` natively on FUZIX:
+
+- **Two-link diffing is unnecessary and brittle:** A 16-bit `ld -b` cannot express a `$010000` bank delta, and byte-diffing cannot reliably distinguish `#>sym`, `#^sym`, carry-affected bytes, or `MVN`/`MVP` operands.
+- **Direct typed relocations in `ld` are exact:** `as` records every 24-bit address (`REL_SIZE=3`) and explicit bank-byte reference (`REL_BANK` for `#^sym` and symbolic `MVN`/`MVP` operands). During a single link pass, `ld` resolves all 16-bit intra-bank offsets statically and emits the exact `(src_lb, dst_lb, offset)` bank-byte table directly into the `0x5243` or `0x424D` trailer.
+
+---
+
+## 3. Verified Assessment of Upstream FUZIX `Applications/assembler`
+
+Source inspected directly from upstream `FUZIX/Applications/assembler` (commit snapshot fetched in `/tmp/asm_eval/fuzix-asm`):
+
+### 3.1 Codebase & build baseline (Calypsi 65816)
+
+| Component | Source LOC | Calypsi 65816 (`--core=65816 --code-model=large --data-model=large -O1 --no-cross-call`) |
 |---|---|---|
-| phi2 tops out at 4 MHz (CKSEL=00 is /2, no /1 mode) | clock generation block | Modest performance budget; favours the small tool |
-| `in_reset = rst_btn \| (prog_state != PROG_NORMAL)` | arbitration FSM | Any Teensy bus grant resets CPU and all CPLD config - no transparent offload |
-| BRK trap halts on any $00 opcode fetch; NMI step fires in $0000-$9FFF | Config Reg 2 | Run FUZIX with BRK_TRAP_EN=0 and STEP_NMI_EN=0 |
-| `CC=cc65c816 AS=as65c816 LINKER=ld65c816`, `-X -Os`, `-lc65c816` | Target/rules.65c816 | The assembler is also the ceiling on what the C compiler can emit |
+| `as` (`as0/1/2/3/4/6-6502.c`, `as.h`) | 3,770 | **Compiles and links in 1 bank** (renaming `err()` -> `as_err()` to avoid `libc` `err.o`): `34,274 B` on disk, `img_end = 38,370`, `bss = 3,706 B`, `brk_init = 42,076`, `1,115` relocs (~19 KB free heap in Bank 0). |
+| `ld` (`ld.c`, `ld.h`, `obj.h`) | 1,570 | **Compiles and links unmodified in 1 bank:** `29,108 B` on disk, `img_end = 33,204`, `bss = 2,600 B`, `brk_init = 35,804`, `1,006` relocs (~25 KB free heap in Bank 0). |
+| Utilities (`nm.c`, `osize.c`, `dumprelocs.c`) | ~600 | Small single-bank utilities sharing `obj.h`. |
 
-### 2.4 FUZIX as/ld is target-resident by design
+`Makefile.65c816` builds `as1-6502.c` + `as6-6502.c` with `-DTARGET_6502`; CPU defaults to `CPU_6502` on each pass unless `.65c816` is specified (for AIM-65 NEO, default to `CPU_65C816` or add `-m65816` / default `cputype = CPU_65C816`).
 
-This is visible in the source, not the documentation:
+### 3.2 Confirmed upstream bugs and 65C816 gaps
 
-- `obj.h`: `NAMELEN 16` by default, `OBJ_LONGNAME` (32) conditional, with the comment *In an 8bit environment longer names are just too expensive*
-- `ld.h`: `NHASH 64`; `ld.c`: `iobuf[512]`; `as1-6502.c`: `reltab[1024]`
-- `ld.c` TODO: *Use typedefs and the like to support 32bit as well as 16bit addresses when built on bigger machines* - i.e. the small case is the design target
-
-Every external candidate is a cross-assembler that happens to be portable C. Compiling with cc65c816 is necessary but not sufficient; it must also fit in one 64 KB process alongside its symbol table.
-
-## 3. Assessment of FUZIX Applications/assembler
-
-### 3.1 What it is
-
-A retargettable multi-pass assembler (`as0/as2/as3/as4` common, `as1-<cpu>` executor, `as6-<cpu>` tables) with its own `ld`, `nm`, `osize`, `dumprelocs`. MWC / Coherent lineage (`COPYRIGHT.MWC`).
-
-`Makefile.65c816` in full:
-
-```text
-ASRC = as1-6502.c as6-6502.c
-TARGET_DEF = -DTARGET_6502
-include Makefile.common
-```
-
-So `as65c816` is **bit-identical to `as6502`**. CPU selection is a source directive (`.6502`, `.65c02`, `.65c816`), and `passbegin()` resets `cputype = CPU_6502`, `idx_size = 1`, `acc_size = 1` on every pass. There is no command-line CPU flag, so every file must open with `.65c816`.
-
-`README.6502` still lists *maybe 65C816* under To Add and calls the 6502 support *minimally tested*.
-
-### 3.2 65C816 coverage
-
-**Works** - the implied, block-move and misc set is essentially complete and correctly encoded:
-
-```text
-brl cop mvn mvp pea pei per phb phd phk plb pld rep rtl sep stp
-tcd/tad tcs/tas tdc tsc txy tyx wait wdm xba/swa xce
-```
-
-Plus 65C02: `bra phx phy plx ply stz trb tsb`, `inc a` / `dec a`, `bit #imm`, `bit dp,x` / `abs,x`, `jmp (abs,x)`, `jsr (abs,x)`, `(dp)`.
-
-**Hard-fails - parsed, then deliberately errored:**
-
-```c
-case TJML:  require_cpu(CPU_65C816); qerr(BADMODE);   /* JML */
-case TLONG: require_cpu(CPU_65C816); qerr(BADMODE);   /* JSL */
-```
-
-```c
-/* TODO: size == 3 cases */
-if (size == 3) aerr(BADMODE);   /* FIXME */
-```
-
-So **`JML`, `JSL`, absolute-long and long,X are unusable** - no far calls, no 24-bit data access.
-
-**Unreachable dead code:** `as1-6502.c` has executor cases for `TZP_INDL` `[dp]`, `TZPYL_IND` `[dp],y`, `TSR` `sr,s`, `TSRY_IND` `(sr,s),y`, `TABSL`, `TALX_IND`. But `getaddr()` only recognises `#imm`, `(zp),y`, `(zp,x)`, `(zp)`, `addr,x`, `addr,y`, accumulator, and plain zp/absolute. **There is no `[` parsing, no `,s` parsing and no long-address syntax**, so those cases can never be selected.
-
-Missing stack-relative addressing matters most - that is what C compilers use for locals and parameter frames.
-
-Also `TCLASS1` folds `dp,y` into `abs,y` with the comment *FIXME: this is only safe on the classic 6502*.
-
-### 3.3 Width and direct-page handling
-
-| Aspect | Current behaviour |
+| Category | Verified Finding in Upstream Source |
 |---|---|
-| M/X width | `.a8 .a16 .i8 .i16`, manual only |
-| `rep` / `sep` | emits opcode + byte, does **not** update `acc_size` / `idx_size` |
-| DP location | `make_zp()` coerces to ZP on value <= 255; `segment_incompatible()` hardcodes DP=0 |
-| Force DP | `@` prefix |
-| Force absolute | none (only by defining the symbol in `.code` / `.absolute`) |
-| Force long | none |
+| **Confirmed `JMP` bug** | `as6-6502.c` L60 defines `"jmp"` with base opcode **`0x40`** (`RTI`, should be **`0x4C`**), and `as1-6502.c` L526 emits **`0x60`** (`RTS`, should be **`0x6C`**) for `jmp (abs)`. `jmp (abs,x)` correctly emits `0x7C`. |
+| **Hard-errored far jumps/calls** | `as1-6502.c` L849–854: `case TJML:` (`0x5C`) and `case TLONG:` (`0x22`, `jsl`) call `qerr(BADMODE)`. `JML [abs]` (`0xDC`) is also unimplemented. |
+| **Missing 24-bit operand path** | `size == 3` triggers `aerr(BADMODE)`. No 3-byte output helper, no 24-bit address syntax, no `#^sym` bank-byte operator, and no `.long` / `defl` 3-byte data directive. |
+| **Unreachable addressing modes** | `as1-6502.c` already has executor cases for `TZP_INDL` (`[dp]`), `TZPYL_IND` (`[dp],y`), `TSR` (`sr,s`), `TSRY_IND` (`(sr,s),y`), `TABSL` (`long`), and `TALX_IND` (`long,x`), **but `getaddr()` never parses `[` or `,s` or 24-bit prefixes**, and `as6-6502.c` has no `s` register symbol. |
+| **`dp,y` folding hazard** | `TCLASS1` folds `dp,y` into `abs,y` (only valid on 6502/65816 for `LDX`/`STX`, not ALU ops). |
+| **Width tracking** | `.a8`/`.a16`/`.i8`/`.i16` exist, but `REP`/`SEP` do not automatically update `acc_size`/`idx_size`. |
+| **Branch relaxation & `BRL`/`PER`** | Out-of-range `Bcc` relaxes via 6502 `B!cc + JMP` (5 B) rather than `BRL`; `BRL`/`PER` lack range validation. |
+| **Object & linker limits** | `obj.h` has `REL_SIZE` (1–4 bytes) and `OSEG = 14` (slots `0..9` used, `10..13` unused), **but** `struct symbol.value` and `ld.c`'s `base[]`/`dot` are `uint16_t`, `relocate_stream()` rejects `size > 2`, and there is no `REL_BANK` relocation type or NEO `0x80A8`/`MB81` output mode. |
+| **Linker rough edges** | `base[CODE] = 0x0100` / `base[ZP] = 0x28` are hardcoded for another board (NEO uses `ENTRY_OFF = 0x1010`, `ZP = 0x0000` or `0x0600`); `-L` is missing from `getopt`; library rescan is disabled (`while (0 && progress)`). |
+| **Missing convenience directives** | No `.align`, `.include`, or macros. (FUZIX `cpp` can preprocess macros/includes, and lightweight `.align` + `.include` can be added directly to `as`.) |
 
-`make_zp()` carries its own TODO: *deal with non zero DP via some kind of option*. On NEO the fix is trivial - keep DP at $0000 - but a no-coercion mode is still needed for diff stability (section 7).
+---
 
-### 3.4 Object format and linker limits
+## 4. Alternatives Evaluated (Measured Results)
 
-```c
-/* ld.h */
-struct symbol { ... uint16_t value; ... };
-struct object { ... uint16_t base[15]; ... };
-
-/* ld.c */
-static uint16_t base[OSEG], size[OSEG], dot;
-
-/* obj.h */
-uint32_t o_segbase[OSEG];   /* file offsets - 32 bit */
-uint16_t o_size[OSEG];      /* segment SIZE - 16 bit */
-```
-
-| Capability | Status |
-|---|---|
-| Symbol / segment addresses | 16-bit; map prints %04X, symbols written as 2 bytes |
-| Max segment size | 64 KB (`o_size` uint16, overflow-checked) |
-| 24-bit relocations | format allows 1-4 bytes, but `relocate_stream()` rejects `size > 2`; `target_get/put` handle only 1-2 |
-| Segment count | 14 fixed (`OSEG`): CODE DATA BSS ZP DISCARD COMMON LITERAL COMMONDATA BUFFERS |
-| Placement | `-C -D -B -Z -S -X` **only in `-b` absolute mode**; otherwise linear concatenation, order via `-f CLDBX` |
-| Alignment | one global `-A` |
-| Banks / overlays | unimplemented; `TODO.Linker` says *65C816 - TBD (tricky to compact it)* |
-| CPU flags | `OA_6502_65C816`, `OA_6502_65C816_16`, `OA_6502_ZPAT0` declared but unused |
-| `REL_MOD` | *Not yet implemented* |
-
-FUZIX output mode hardcodes another board's assumptions:
-
-```c
-base[CODE] = 0x0100;
-base[ZP]   = 0x28;   /* Skip I/O space */
-```
-
-On NEO there is no I/O in page zero, so `base[ZP]` should be 0. Confirm `base[CODE]` against the NEO loader.
-
-### 3.5 Other gaps
-
-- **No macros, no `.include`, no conditional assembly, no `.align`.** Directives are `defb/defw/defs/defm/org/equ/export` plus dot-prefixed synonyms and the segment selectors. Mitigation: FUZIX ships `Applications/cpp`.
-- **No 3-byte data directive** - cannot emit a table of 24-bit pointers.
-- **Symbol names truncated to 16 chars** unless `OBJ_LONGNAME`.
-- **Branch relaxation is 6502-only**: out-of-range `Bcc` becomes inverse-`Bcc` + `JMP` (5 bytes); never `BRL`. `BRL`/`PER` require the target in the same segment, no range check, marked *Check this is right TODO*.
-- **Library rescan disabled**: `} while(0 && progress);` - link order is load-bearing. `ranlib` is `#if 0`.
-- `-L` (LITERAL base) is handled in the switch but **missing from the getopt string**, so unreachable.
-- `reltab[1024]` caps resizable branches at 8192 per module (`TOO_MANY_BRA`).
-- **Verify JMP encoding first.** `TJMP` emits `outab(0x60)` for `jmp (abs)` and `outab(opcode)` with table value `0x40` - those are RTS and RTI, not $6C / $4C. Read twice from the same file, but surprising enough to confirm by disassembly before trusting either way.
-
-## 4. Alternatives considered
-
-| Candidate | Language | 65816 | Verdict |
+| Candidate | Language | 65816 / Banking | Empirical Result & Verdict |
 |---|---|---|---|
-| **xa 2.4.1** | portable ANSI C | yes | **Keep as test oracle.** GPLv2, Floodgap/Cameron Kaiser, March 2024. Born on an Atari ST, compiled on an Amiga, validated on NetBSD/mac68k. o65 objects + `ldo65` + `reloc65`; macros, C-like preprocessor, `.include`, `.align`, `.proc`, `.zeropage`, cheap local labels, CA65/MASM modes, `-P`/`-F` listings |
-| ACME | C | limited | Drop. Flat `!to` binary only, no linker; third-party reports describe 65816 support as limited |
-| WLA DX | ANSI C | yes | Drop for this role. `wla-65816` + `wlalink`, `.BANK`/`.SECTION`/`.ORG`, WDC syntax mode - the best bank model if bare-metal native assembly ever becomes a goal |
-| 64tass | portable C | most complete | Drop. Large and allocation-hungry; likely exceeds a FUZIX user space |
-| ca65 / ld65 | C | yes | Drop. Heavy; assumes a 32-bit host |
-| naken_asm | **C++** | yes | **Ruled out.** `asm/65816.cpp` (20,771 bytes) - cc65c816 cannot compile it |
-| Merlin32 | check | yes | Not pursued |
-| ORCA/M, APW, Merlin 128 | 65816 asm | native | **Source not released.** Byte Works published ORCALib, Linker, SysLib, SysFloat, SysFPEFloat, PasLib, Shell, ORCA-C/Pascal/Modula-2, DumpObj - but no assembler |
-| llvm-mos | C++ | no | No 65816 target |
+| **FUZIX `as` + `ld`** | C89 (3-clause BSD) | Partial in upstream; clean to extend | **Selected.** 16-bit `int` clean, `ld` links in 1 bank (`29,108 B`), direct NEO `0x80A8`/`MB81` emitter replaces diffing. |
+| **`xa` 2.4.1 + `ldo65`** | ANSI C (GPLv2) | `xa -w` complete; `ldo65` broken for 65816 | **Host encoding oracle only (`xa -w` flat mode).** Rejected for on-target FUZIX after Calypsi build testing: (1) widespread `>> 16` / `<< 16` shifts on 16-bit `int` break 24-bit addresses; (2) `malloc(TMPMEM)` (`2000000L`) truncates to `33,920 B` on 16-bit `size_t`; (3) `xa` overflowed 2 banks (`multibank(code+1)`) by `0x5BE8` (~23.5 KB -> ~116 KB+ before heap); (4) **`ldo65` hangs in an infinite loop** on `SEGADDR` (`0xc0`) relocations (`ldo65.c:1315`) and only supports 4 fixed `o65` segments (`text`/`data`/`bss`/`zero`), not multi-bank NEO layout. |
+| **WLA DX** (`wla-65816` + `wlalink`) | ANSI C (GPLv2) | Strong `.BANK`/`.SECTION` model | **Rejected for on-target FUZIX.** Significantly heavier runtime memory and codebase complexity than `xa` (which already overflowed 2 banks); keep only as a host-side option if bare-metal ROM assembly is ever wanted. |
+| **vasm** | ANSI C | Complete 65816 | **Rejected on licensing.** Non-commercial / forbids distributing modified versions. |
+| **64tass** | C (GPLv2) | Most complete | **Rejected.** Heavy host-oriented dynamic memory usage and 32-bit `int` assumptions. |
+| **ca65 / ld65** | C (zlib) | Complete | **Rejected.** Heavy 32-bit host assumptions; large linker runtime. |
+| **ACME** | C | Limited 65816 | **Rejected.** Flat binary only, no linker, incomplete 65816 support. |
+| **naken_asm** | C++ | Complete | **Rejected.** `asm/65816.cpp` is C++ — Calypsi `cc65816` is C-only. |
+| **ORCA/M, APW, Merlin 128** | 65816 asm | Native | **Rejected.** Assembler source code not publicly released. |
 
-xa notes if you use it as an oracle: 2.4.x removed the old 16-bit `mvn/mvp` argument syntax and `-S` / `-x`, so older sources may need touching. Its companion disassembler `dxa` is alpha and does not yet understand 65816.
+---
 
-## 5. Implementation strategy
+## 5. Architecture & Technical Design
 
-### 5.1 Fork layout
+### 5.1 Repository layout & build integration
 
-```text
-neo-as/
-  as0.c as2.c as3.c as4.c as.h        # common passes, unchanged
-  as1-6502.c as6-6502.c              # patched 65816 backend
-  ld.c ld.h obj.h                    # patched placement / DP base
-  nm.c osize.c dumprelocs.c
-  Makefile.65c816                    # includes Target/rules.65c816
-  tests/                             # .s corpus + golden binaries from xa
-  tools/differ.py                    # two-link diff -> fixup table
-  doc/assembler.md                   # markdown man page for marksman
-```
-
-Keep the fork outside the FUZIX tree initially, exactly as with ubasic. Upstream the addressing-mode fixes once the oracle tests pass.
-
-### 5.2 Patch list
-
-**P0 - unblocks FUZIX userland**
-
-| # | File / site | Change |
-|---|---|---|
-| 1 | `as6-6502.c` `sym[]` | Add `s` as a register symbol (`TBR`, new `S` value). Only `a`, `x`, `y` exist today, and `requirexy()` rejects anything else |
-| 2 | `as1-6502.c` `getaddr()` | Parse `sr,s` and `(sr,s),y` -> `TSR` / `TSRY_IND`. Executor cases already exist |
-| 3 | `as1-6502.c` `getaddr()` | Parse `[dp]` and `[dp],y` -> `TZP_INDL` / `TZPYL_IND`. Executor cases already exist |
-| 4 | `as1-6502.c` `TJMP` | Verify / correct the emitted opcode bytes against a disassembly |
-| 5 | `ld.c` FUZIX mode | `base[ZP] = 0`; confirm `base[CODE]` for the NEO loader |
-| 6 | driver / docs | Make `.65c816` reachable without a per-file directive, or mandate the directive |
-
-Sketch for the new parsing (illustrative, not compilable as-is):
-
-```c
-/* new branch, before the existing '(' handling */
-if (c == '[') {                    /* [dp] or [dp],y */
-    expr1_zp(ap);
-    if (getnb() != ']') qerr(BRACKET_EXPECTED);
-    c = getnb();
-    if (c == ',') {
-        expr1(&tmp, LOPRI, 0);
-        if (require_s_or_y(&tmp) != Y) aerr(INVALID_REG);
-        ap->a_type = TZPYL_IND;
-    } else {
-        unget(c);
-        ap->a_type = TZP_INDL;
-    }
-    return;
-}
-
-/* inside the existing '(' branch: accept ',s' as well as ',x' */
-/*   (expr,s)      -> stack relative, then optional '),y' -> TSRY_IND */
-/* after expr1_maybe_zp: ',s' -> TSR */
-```
-
-**P1 - quality**
-
-7. Make `rep` / `sep` update `acc_size` / `idx_size` so `.a16` / `.i16` become automatic.
-8. Add `.align`.
-9. Add a no-ZP-coercion mode (already on the upstream TODO list) - required for diff stability.
-10. Fix the `-L` getopt omission; re-enable the library rescan if link order bites.
-
-**P2 - only if emitting far code natively**
-
-11. Implement the `size == 3` emit path; add a 3-byte output helper alongside `outrab` / `outraw`.
-12. Implement `TJML` / `TLONG`.
-13. Add a long-address syntax. Proposal: `!` prefix to force 24-bit (symmetric with the existing `@` for DP), plus auto-promotion when the value exceeds $FFFF. Optionally accept ca65-style `f:` / `a:` for source portability.
-14. Add a `.long` / `defl` 3-byte data directive for far-pointer tables.
-15. Widen `relocate_stream()`'s `size > 2` rejection and `target_get/put`.
-
-### 5.3 Explicitly out of scope
-
-- 32-bit linker internals
-- Bank / overlay model, `REL_BANK`, `.block` / `.endblock`
-- Scatter / placement scripts
-- A relocatable object format
-- A DP-relocation fixup class (DP is fixed at $0000)
-
-These are all made unnecessary by the single-bank process model plus diff-based relocation. Multi-bank work stays in Calypsi.
-
-## 6. Build and integration
-
-### 6.1 Toolchain
+Vendor the forked assembler directly in the FUZIX userland tree (matching `fuzix/userland/ubasic/`):
 
 ```text
-CC = cc65c816     AS = as65c816     LINKER = ld65c816
-CFLAGS = -X -Os -D__STDC__ -I Library/include -I Library/include/65c816
-CRT0 = crt0_65c816.o | crt0nostdio_65c816.o     LIB = -lc65c816
+fuzix/userland/asm/
+  as.h obj.h ld.h                    # widened 24-bit/bank object & linker definitions
+  as0.c as2.c as3.c as4.c            # common passes (err -> as_err, .align, .include, .bank)
+  as1-6502.c as6-6502.c              # full 65C816 parser, width tracker & 24-bit emitter
+  ld.c                               # widened 24-bit linker + direct NEO 0x80A8 / MB81 writer
+  nm.c osize.c dumprelocs.c          # object inspection tools
+fuzix/man/src/man1/
+  as.1 ld.1                          # marksman man pages (80x24 NEO-MUX TTY)
+tests/
+  test_fuzix_asm.py                  # host xa oracle + 65816 FUZIX exec/multibank/fork tests
 ```
 
-Build with the existing `Makefile.common`, which produces `as`, `ld`, `nm`, `osize`, `dumprelocs`. `fuzix-assembler.pkg` installs them under `/usr/bin`.
+Build integration (matching existing FUZIX userland):
 
-### 6.2 Macros via cpp
+- Register `as`, `ld`, `nm`, `osize` in `fuzix/tools/build_userland.py` (single-bank if they fit comfortably with >= 20 KB heap headroom, or `multibank(code+1)` if `as` needs extra code/heap room).
+- Add `$(wildcard userland/asm/*.c userland/asm/*.h)` to `USER_SRCS` in `fuzix/Makefile`.
+- Install into `/bin` via `fuzix/tools/mk_sdcard.py`.
+- Compile man pages via `fuzix/man/tools/build_corpus.py --marksman-bin build/host_marksman`.
 
-FUZIX ships `Applications/cpp`, so the preprocessor comes for free:
+### 5.2 Complete 65C816 ISA, addressing modes, and syntax
 
-```sh
-cpp prog.s > prog.i
-as prog.i
-ld -b -C 0100 prog.o -o imgA -m mapA
-ld -b -C 0201 prog.o -o imgB
-differ imgA imgB > prog.fix
-```
+1. **Bug fixes & register table (`as6-6502.c`, `as1-6502.c`):**
+   - Fix `jmp` base opcode (`0x40` -> `0x4C`) and `jmp (abs)` (`0x60` -> `0x6C`); verify `jmp (abs,x)` (`0x7C`).
+   - Add `s` register token (`TBR`, value `S`) alongside `a`, `x`, `y`.
+   - Fix `TCLASS1` so `dp,y` is not silently folded into `abs,y` for non-`LDX`/`STX` instructions.
+   - Default CPU mode to `CPU_65C816` (preserving `.6502` / `.65c02` / `.65c816` directives).
 
-Practical notes:
+2. **Full 65C816 addressing modes in `getaddr()` (`as1-6502.c`):**
+   - Stack-relative: `sr,s` (`TSR`) and `(sr,s),y` (`TSRY_IND`).
+   - Direct-page indirect long: `[dp]` (`TZP_INDL`) and `[dp],y` (`TZPYL_IND`).
+   - Absolute long: `long` (`TABSL`) and `long,x` (`TALX_IND`), plus 24-bit `JSL long` (`0x22`), `JML long` (`0x5C`), and `JML [abs]` (`0xDC`).
+   - Explicit operand-width prefixes (avoiding any ambiguity between 8/16/24-bit modes):
+     - `@expr` or `<expr` (in operand position): force 8-bit direct page.
+     - `|expr` (or `!expr`): force 16-bit absolute (suppresses ZP coercion).
+     - `f:expr` (or auto-promote when target is in a different logical bank or absolute value > `$FFFF`): force 24-bit long.
+   - Unary byte-extraction operators (for immediates and data directives):
+     - `#<sym` — low byte (bits 0..7)
+     - `#>sym` — high byte (bits 8..15)
+     - `#^sym` — **bank byte (bits 16..23)**, emitting a `REL_BANK` relocation when `sym` is relocatable.
 
-- **Normalise before diffing.** `ld -b` places segments with `xfseek(op, dot)`, so the two images have different leading padding and lengths. Extract the payload at a common origin first.
-- `-b` forces `strip = 1`, but `-m` still produces a map file for debugging.
-- `-C/-D/-B/-Z` are rejected outside `-b`, so the two-base link must use absolute mode.
+3. **M/X width tracking, directives, and `MVN`/`MVP`:**
+   - Track `REP #imm` / `SEP #imm` automatically when `#imm` is a known constant (updating `acc_size` for bit `$20` and `idx_size` for bit `$10`), while keeping `.a8`, `.a16`, `.i8`, `.i16` as explicit overrides (needed at subroutine entry points and jump targets).
+   - Add `.long` / `defl` (3-byte little-endian far address emitting `REL_SIZE=3`), `.align N`, and `.include "file"`.
+   - Support symbolic bank arguments in `MVN` and `MVP` (emitting `REL_BANK` relocations for symbolic operands, or raw literal bytes for constants; document source vs. opcode byte order clearly and verify against `xa -w`).
+   - Validate `BRL` / `PER` 16-bit signed PC-relative displacements and allow `BRL` relaxation in `.65c816` mode.
 
-## 7. Relocation interface
+### 5.3 Multi-bank object format (`obj.h`) and linker (`ld.c`)
 
-### 7.1 Delta visibility
+To support AIM-65 NEO banking cleanly without bloating `as` or `ld`:
 
-| Delta between the two links | What differs | Use |
-|---|---|---|
-| $0001 | low bytes only (high bytes only where lo = $FF) | partial, unusable alone |
-| $0100 | high bytes only | partial |
-| **$0101** | both bytes of every 16-bit operand | full intra-bank fixups |
-| **$010000** | bank bytes only; 16-bit operands identical | tiny table: exactly the bank constants |
-| $010101 | all three bytes of a 24-bit value | far-pointer fixups |
+1. **Logical bank model in assembly source:**
+   - Bank 0 (default): `.code` (loaded at `$1010`), `.data`, `.bss`, `.zp` (default base `$0000`, configurable via `-Z`), `.literal`.
+   - Extra logical banks `1..7` (expandable up to 15):
+     - `.bank N` (or `.code1`..`.code7` / `.far1`..`.far7`) switches code/far-data emission to logical bank `N` (loaded at `$0000..$FFEF`).
+     - `.farbss N` declares zero-initialized BSS in extra logical bank `N` (0 bytes on disk, zeroed by `exec()`).
+     - Linker option `-R n` reserves `n` pure-RAM heap banks (`num_ram_extra`) in the `MB81` header.
 
-### 7.2 Bank-granular placement is nearly free
+2. **Widened NEO 24-bit object format (`MAGIC_OBJ_816 = 0x3D1C`):**
+   - Widen `struct symbol.value` and `ld`'s segment `base[]` / `dot` from `uint16_t` to `uint32_t` (storing `(logical_bank << 16) | offset_16`).
+   - Add `uint8_t o_bank[OSEG]` in `struct objhdr` so every segment carries its logical bank ID `0..15`.
+   - Extend `REL_SPECIAL` in `obj.h` with **`REL_BANK` (`0x60`)**: emits 1 byte containing the target symbol/segment's logical bank and instructs `ld` to record a NEO bank relocation `(src_lb, dst_lb, offset)`.
+   - Enable **`size == 3` (`REL_SIZE = 2 << 4`)** in `as` and `ld.c`'s `relocate_stream()` / `target_get()` / `target_put()`:
+     - Writes resolved 16-bit offset into bytes `[off, off+1]`.
+     - Writes logical bank `dst_lb` into byte `[off+2]`.
+     - Records a NEO bank relocation `(src_lb, dst_lb, off + 2)` when target is non-`ABSOLUTE`.
 
-Because the CPLD is a straight linear decode with no remapping, a copy placed at the **same 16-bit offset in a different bank** needs no 16-bit fixups at all - PBR/DBR change and everything else is invariant. Only explicit bank constants (`MVN`/`MVP` operands, `LDA #^label` + `PHA` + `PLB`, `JSL` targets, far-pointer bank bytes) need attention.
+3. **Direct single-pass NEO executable writer in `ld` (default on NEO):**
+   - **Pass 1 (size & placement):** Computes Bank 0 `CODE` (`$1010..`), `DATA`, `LITERAL`, `BSS`, `ZP`, plus every used extra bank `1..code_extra` (`$0000..`). Verifies no segment overflows `$EFFF` (Bank 0) or `$FFEF` (extra banks).
+   - **Pass 2 (relocate & collect bank fixups):** Resolves all intra-bank 8/16-bit relocations statically; collects every `REL_BANK` and `size==3` bank byte into a flat list of `(src_lb, dst_lb, off)`.
+   - **Output selection:**
+     - If `code_extra == 0 && num_ram_extra == 0`: emits a **single-bank `0x80A8` binary** with the `0x5243` trailer (verifying `src_lb == 0 && dst_lb == 0` for all relocs).
+     - Otherwise: emits a **multi-bank `0x80A8` + `MB81` (`0x424D`) binary** with bank descriptors, extra payloads, and 3-byte `((src_lb << 4) | dst_lb, off)` records. Warns if `reloc_count > 1344` (`NEO_MB_RELOC_CAP`) so authors know when `fork()` falls back to disk re-read.
+   - **Linker cleanups:** Fix `-L` in `getopt`, re-enable archive library rescan (`while (progress)`), and emit a diagnostic on 16-char symbol truncation collisions rather than silently merging symbols.
 
-Design: **two tables, two classes.** A bank-fixup table from delta $010000, and an offset-fixup table from delta $0101. `fork()` prefers bank-granular placement and applies only the small table.
+---
 
-### 7.3 Correctness requirements
+## 6. Test & Verification Strategy
 
-1. **Instruction sizes must be identical between the two links.** If they differ, the images desynchronise and the table is garbage. Two hazards: `make_zp()` value-based coercion, and branch relaxation keying off `segment_incompatible()`. Hence patch 9 (no-coercion mode) is a prerequisite, not a nicety. Keep all segment bases except the diffed one fixed, and use `@` explicitly for DP operands.
-2. **Fixup class is not recoverable from a single diff.** A differing byte may be a low half, a high half, a standalone `#<sym` / `#>sym`, a `.byte >lbl` table entry, a bank byte, or a DP offset. A plain add-delta-to-word model corrupts high-byte operands. Magnitude does not disambiguate either - under delta $0101 a high half changes by 1 or 2 depending on carry.
-3. **Prefer the linker's own records where available.** `ld -r` preserves the relocation stream (`REL_ESC` $DA with `REL_SIMPLE|seg|size`, `REL_SYMBOL`, `REL_PCREL`, `REL_HIGH`, `REL_OVERFLOW`), and `dumprelocs.c` already walks it. A small converter gives typed fixups with no false positives. Use the diff only where records are unavailable.
+### 6.1 Host `xa` 2.4.1 encoding oracle (flat mode only)
 
-### 7.4 Table encoding and fork()
+Assemble a comprehensive 65C816 instruction corpus with both host-compiled `as` and `xa -w` (flat binary output — never `ldo65`), and byte-compare:
 
-- Naive 2-byte offsets cost roughly 3 KB on a 32 KB image with ~1500 references (~9%). Use **Atari TOS-style delta encoding**: first offset absolute, then one byte per gap, escape for gaps > 254, 0 as terminator. 6502 fixups cluster, so average gaps are ~10-20 bytes - roughly halves the table.
-- Sort ascending; coalesce adjacent lo/hi into one word entry.
-- **Fold relocation into the copy pass** in `fork()`: merge-walk the sorted table against the copy loop and adjust before storing. One pass instead of two; memory traffic is the bottleneck.
-- Order of magnitude at 4 MHz phi2: ~100-300 cycles per fixup via the bank-crossing `uget`/`uputc` path, so ~1500 fixups is ~0.1-0.5 s on top of the copy. Bank-granular placement drops this to near zero.
+- Every 65C816 opcode and addressing mode (`sr,s`, `(sr,s),y`, `[dp]`, `[dp],y`, `long`, `long,x`, `JSL`, `JML`, `JML [abs]`, `JMP abs`, `JMP (abs)`, `JMP (abs,x)`, `BRL`, `PER`, `PEA`, `PEI`, `MVN`, `MVP`).
+- 8-bit vs. 16-bit accumulator/index immediates driven by both `.a8/.a16/.i8/.i16` and `REP`/`SEP` tracking.
+- Explicit width prefixes (`@dp`, `|abs`, `f:long`) and byte extractors (`#<sym`, `#>sym`, `#^sym`).
 
-## 8. Test strategy
+### 6.2 Relocation & binary-format unit tests (host)
 
-### 8.1 xa as encoding oracle
+- Verify single-bank `0x80A8` (`0x5243`) header, `data_start`, relocation offset list, and padding match `build_userland.py` byte-for-byte.
+- Verify multi-bank `0x80A8` + `MB81` (`0x424D`) header, bank descriptors, extra payloads, and `(src_lb, dst_lb, off)` records across:
+  - Bank 0 `JSL` -> Bank 1 (`src_lb=0, dst_lb=1`)
+  - Bank 1 `JML` -> Bank 0 (`src_lb=1, dst_lb=0`)
+  - Bank 0 `LDA long` / `LDA long,x` -> Bank 1 far table
+  - `.long far_sym` pointer table + `[dp],y` indirect-long read
+  - `LDA #^far_sym` + `PHA` + `PLB`
+  - `MVN`/`MVP` with symbolic bank operands
+  - `ABSOLUTE` 24-bit hardware addresses (e.g., `$00A000` I/O) producing **zero** bank relocations.
 
-Same source through xa on the Mac and through the patched `as` on NEO; byte-compare. This catches every encoding error - including the JMP question - without hand-checking opcode tables. Build the corpus to cover all addressing modes, both accumulator/index widths, and every 65816 mnemonic in section 3.2.
+### 6.3 End-to-end 65816 FUZIX emulator tests (`tests/test_fuzix_asm.py`)
 
-### 8.2 Relocation round-trip
+Run inside the real 65816 FUZIX emulator (like `tests/test_fuzix_ubasic.py`):
 
-1. Link at A, B, C (three bases; C in a **different bank**).
-2. Build the table from A, B.
-3. Apply A -> C using the table.
-4. **Byte-compare against the real C image. Must be identical.**
+1. **Single-bank native workflow:** On FUZIX, assemble a program with `/bin/as`, link with `/bin/ld`, run it, and verify FUZIX syscalls (`write`/`_exit`) and stdout.
+2. **Multi-bank native workflow + `fork()` relocation test:** On FUZIX, assemble and link a 2-bank (`Bank 0` + `Bank 1`) program that calls `JSL` into Bank 1, reads far data via `LDA long,x` and `[dp],y`, copies a string across banks with `MVN`, and calls `fork()` so both parent and child execute the relocated Bank 1 code (`neo_reloc_user` + `neo_fork_reloc`) and print distinct verified outputs.
+3. **Diagnostic & robustness checks:** Symbol truncation collision error, invalid addressing mode error, `nm` / `osize` output sanity, and `Ctrl-C` clean exit.
 
-This single check catches misclassified fixups, false positives, missed bank bytes and size desync. Corpus must include `#<sym`, `#>sym`, a high-byte jump table, a 16-bit immediate at an odd offset, `MVN`/`MVP`, a far pointer, `.word sym` in data, and a symbol exactly on the 256 boundary.
+---
 
-### 8.3 Initial smoke test
+## 7. Phased Implementation Plan
 
-Run this against the unpatched assembler to confirm the work list:
-
-```text
-        .65c816
-        .a16
-        .i16
-        jsl $201234      ; expect: bad addressing mode
-        jml $201000      ; expect: bad addressing mode
-        lda $201234      ; expect: wrong size / bad mode
-        lda [$80]        ; expect: syntax error
-        lda [$80],y      ; expect: syntax error
-        lda 4,s          ; expect: syntax error
-        lda ($80,x)      ; works
-        rep #$30         ; works, but does not set .a16/.i16
-        rtl              ; works
-```
-
-### 8.4 Other tests
-
-- `nm` / `osize` / map-file sanity on every build.
-- Symbol truncation: two labels sharing the first 16 characters must be detected, not silently merged.
-- Branch relaxation at the 8192-entry `reltab` limit.
-- Library link order, given the disabled rescan.
-- Ctrl-C and out-of-memory behaviour inside a FUZIX process.
-
-## 9. Phased plan
-
-| Phase | Deliverable | Acceptance criteria | Est. |
+| Phase | Deliverable | Acceptance Criteria | Est. |
 |---|---|---|---|
-| 0 Baseline | Build `as`/`ld` for 65c816; measure with `osize`/`size`; check headroom with `chmem`; run the smoke test | Tool runs; footprint known; failures match section 8.3 | 0.5-1 d |
-| 1 Encoding trust | Verify/correct JMP; stand up the xa oracle harness | Golden comparison runs end to end; JMP question settled | 1 d |
-| 2 P0 modes | `s` register symbol; `[dp]`, `[dp],y`, `sr,s`, `(sr,s),y` | Stack-frame and indirect-long code assembles and matches xa | 2-3 d |
-| 3 Width / DP hygiene | rep/sep tracking; no-coercion mode; `base[ZP]=0` | Operand widths follow M/X; identical sizes at two bases | 1-2 d |
-| 4 Relocation | Normalise `-b` images; differ; typed fixup table; A,B->C test | Round-trip byte-identical, including across banks | 2-3 d |
-| 5 P1 quality | `.align`; `-L` getopt; library rescan | Alignment honoured; link order no longer load-bearing | 1 d |
-| 6 P2 far code (optional) | 3-byte emit; JML/JSL; `.long`; widen relocs | Far-call and far-pointer corpus matches xa | 2-4 d |
-| 7 Docs / packaging | Markdown man page for marksman; examples; install rule | `man as` renders at 40 columns; package installs | 1 d |
+| **0. Baseline bring-up** | Vendor `as`/`ld`/`nm`/`osize`/`dumprelocs` into `fuzix/userland/asm/`; rename `err` -> `as_err`; wire into `build_userland.py` & `fuzix/Makefile` | All binaries compile, link, and boot-run on 65816 FUZIX; exact Bank 0 / multibank footprints recorded | 0.5–1 d |
+| **1. Encoding trust & `xa` oracle** | Fix `TJMP` (`0x4C`/`0x6C`); fix `TCLASS1` `dp,y`; stand up host `xa -w` byte-compare test harness | 6502/65C02 baseline and `JMP` modes match `xa -w` byte-for-byte | 1 d |
+| **2. Full 65C816 addressing & ISA** | Add `S` register; parse `sr,s`, `(sr,s),y`, `[dp]`, `[dp],y`, `long`, `long,x`; implement `JSL`, `JML`, `JML [abs]`, `#^sym`, `.long`, width prefixes, `REP`/`SEP` tracking, `BRL` range/relaxation | Complete 65C816 corpus matches `xa -w` byte-for-byte on host and 65816 | 3–4 d |
+| **3. 24-bit `obj.h` & multi-bank `as`/`ld`** | Widen `obj.h`/`ld.h`/`ld.c` values to `uint32_t` (`bank<<16 \| off`); add `.bank N` / `.farbss N`, `REL_BANK`, `size==3` relocs; fix `-L` & library rescan; add truncation collision check | Multi-module, multi-bank `.o` files assemble, inspect cleanly with `nm`/`dumprelocs`, and link without error | 2–3 d |
+| **4. Direct NEO `0x80A8` / `MB81` emitter** | Implement single-pass `0x5243` (single-bank) and `0x424D` (`MB81`) output writer in `ld.c` | Host binary-format tests pass; single-bank and multi-bank programs assembled on FUZIX execute and survive `fork()` in `tests/test_fuzix_asm.py` | 2–3 d |
+| **5. Polish & ergonomics** | Add `.align` and `.include`; default `as` to `.65c816` with NEO defaults (`ENTRY_OFF = $1010`, `ZP = $0000`) | Self-contained multi-file assembly works on FUZIX without needing `cpp` for simple includes | 1–2 d |
+| **6. Docs, examples & packaging** | Write `fuzix/man/src/man1/as.1` and `ld.1`; add runnable single-bank & multi-bank examples; wire `test-asm` target in `Makefile` | `man as` / `man ld` render cleanly at 80x24; `make fuzix` and `pytest tests/test_fuzix_asm.py` pass | 1 d |
 
-Critical path 0 -> 1 -> 2 -> 4. Roughly **two weeks part-time** for P0 + P1; phase 6 is optional while multi-bank work stays in Calypsi.
+**Total estimate:** ~10–14 days part-time for the complete, banked, native 65C816 toolchain.
 
-## 10. Footprint and performance
+---
 
-Known static allocations, from the source:
+## 8. Risks & Mitigations
 
-| Item | Size |
-|---|---|
-| `as1-6502.c` `reltab[1024]` | 1 KB |
-| `ld.c` `iobuf[512]` | 512 B |
-| `ld.h` `symhash[NHASH=64]` | 128 B on a 16-bit target |
-| `struct symbol` (ld) | ~26 B each on a 16-bit target (2 ptrs + name[16] + value + number + type + flags) |
-
-**The symbol table is the memory risk.** 1000 symbols is roughly 26 KB before allocator overhead, which is significant in a 48 KB user space. Mitigations: keep `NAMELEN` at 16 (do not enable `OBJ_LONGNAME`), strip debug symbols (`-s`), and if necessary stream symbols rather than holding them all.
-
-Text size is **to be measured in phase 0** - do not assume. The design targets 8-bit hosts, so it should fit, but confirm before committing. `cpp` must also fit if used as the macro front end.
-
-Performance context: phi2 is 4 MHz maximum, and `in_reset` is asserted during any Teensy bus grant, so there is no transparent accelerator path. Assembly is file-based, which suits the FUZIX filesystem and the SD path.
-
-## 11. Risks and open questions
-
-| # | Item | Resolution |
+| # | Risk | Mitigation |
 |---|---|---|
-| 1 | Does `ld -b` at two bases produce identical instruction sizes? | Phase 4 round-trip test proves it empirically |
-| 2 | Actual text/data footprint of `as`, `ld`, `cpp` | Measure in phase 0; `chmem` to raise the heap |
-| 3 | Symbol-table memory on large programs | Measure; strip, shorten names, or stream |
-| 4 | JMP encoding - real bug or misreading? | Disassemble a two-instruction test in phase 1 |
-| 5 | Does cc65c816 build `as`/`ld` unmodified? | Phase 0; expect C89-compatible source |
-| 6 | NEO FUZIX process base and DP choice | Confirm `base[CODE]`; DP fixed at $0000 |
-| 7 | 16-char symbol collisions | Add a diagnostic rather than silent truncation |
-| 8 | Whether to accept ca65 `f:` / `a:` prefixes | Decide in phase 6; affects source portability |
-| 9 | `COPYRIGHT.MWC` terms | Verify before publishing a fork |
-| 10 | Branch relaxation not BRL-aware | Acceptable for single-bank code; revisit in phase 6 |
+| 1 | **`as` binary size + symbol-table heap in Bank 0** | Measure exact footprint in Phase 0; if `as` leaves < 20 KB heap in Bank 0, link `as` as `multibank(code+1)` (already supported by `build_userland.py`), freeing almost all of Bank 0 for symbols and buffers. Keep `NAMELEN = 16` by default. |
+| 2 | **16-bit `int` arithmetic bugs when adding 24-bit addresses to `as`/`ld`** | Use explicit `uint32_t` / `int32_t` for every address, displacement, and relocation calculation (`#include <stdint.h>`); compile host tests with `-Wall -Wextra` and verify Calypsi emits zero `-Wshift-count-overflow` warnings. |
+| 3 | **Exceeding `NEO_MB_RELOC_CAP` (1,344) in large multi-bank binaries** | `ld` prints relocation count (and warns if > 1,344); `fuzix/platform-neo/main.c` handles overflow safely, and keeping most code intra-bank keeps bank-byte relocations very small (only far calls/pointers/tables). |
+| 4 | **`MVN`/`MVP` operand order confusion** | Hardware opcode encodes `dst_bank, src_bank`, whereas WDC syntax writes `src_bank, dst_bank`. Document the exact convention clearly in `as.1` and test byte-for-byte against `xa -w`. |
+| 5 | **Silent 16-char symbol truncation** | Emit an error or warning in `as` when two distinct identifiers collide in their first `NAMELEN` characters. |
+| 6 | **16-bit `o_size` overflow if a single bank exceeds 64 KB** | Keep strict per-bank bounds check (`$1010..$EFFF` in Bank 0, `$0000..$FFEF` in extra banks) in `ld` with clear overflow diagnostics. |
 
-## 12. Licensing
+---
 
-| Component | Licence |
-|---|---|
-| FUZIX assembler / linker | carries `COPYRIGHT.MWC` (Mark Williams Company) - verify terms before redistributing a fork |
-| Surrounding FUZIX tree | follows the FUZIX licence |
-| xa (test oracle only) | GPLv2 - used as a separate host tool, not linked |
-| NEO-original additions | choose to match the surrounding tree |
+## 9. Quick Reference (Target NEO Syntax & Linker Options)
 
-Using xa purely to generate golden binaries on the host does not impose its licence on the assembler.
-
-## 13. Quick reference
-
-### 13.1 Directives available today
+### 9.1 Directives & addressing syntax (post-Phase 5)
 
 ```text
-defb / .byte      defw / .word      defs / .blkb / .ds
-defm / .ascii     org  / .org       equ  / .equ      export / .export
-.code .data .bss .zp .discard .common .literal .commondata .buffers
-.6502 .65c02 .65c816
-.a8 .a16 .i8 .i16
-@expr   force zero page / direct page
-#<expr  low byte        #>expr  high byte
+CPU & widths:     .65c816 (default)  .65c02  .6502  .a8  .a16  .i8  .i16
+                  (REP/SEP with constant immediate auto-tracks M/X)
+Segments/banks:   .code  .data  .bss  .zp  .literal  .bank N  .farbss N
+Data & layout:    .byte/defb  .word/defw  .long/defl  .ascii/defm  .ds/defs  .align  .org
+Symbols & files:  .equ/equ  .export/export  .include "file"
+Width prefixes:   @expr (DP 8-bit)   |expr (abs 16-bit)   f:expr (long 24-bit)
+Byte extractors:  #<expr (lo8)       #>expr (hi8)         #^expr (bank8 -> REL_BANK)
+65C816 modes:     sr,s   (sr,s),y   [dp]   [dp],y   long   long,x   (abs,x)   [abs]
 ```
 
-### 13.2 Linker options
+### 9.2 Target `ld` options
 
 ```text
--b            absolute flat image (required for the two-base diff)
--r            keep relocation records (typed-fixup alternative)
--o name       output          -m name   map file
--C -D -B -Z   CODE / DATA / BSS / ZP base   (-b only)
--S -X         COMMON / DISCARD base        (-b only)
--f CLDBX      segment order    -A n      alignment
--s            strip            -t        verbose
--u sym        force undefined  -i        split I/D (not with -b)
+-o file       output binary (default: NEO 0x80A8 single-bank or MB81 multi-bank)
+-b            raw flat binary output (no NEO header/reloc trailer)
+-r            relocatable object output
+-m file       link map (prints bank:offset %02X:%04X)
+-C / -D / -B / -Z addr   override Bank 0 CODE/DATA/BSS/ZP base
+-R n          reserve n extra pure-RAM heap banks in MB81 header
+-s            strip symbol table
+-t            verbose diagnostics (prints bank layout and relocation count)
 ```
-
-### 13.3 Segment map
-
-```text
-0 ABSOLUTE   1 CODE   2 DATA   3 BSS    4 ZP
-5 DISCARD    6 COMMON 7 LITERAL 8 COMMONDATA 9 BUFFERS
-14 PCREL (pseudo)   15 UNKNOWN/any    OSEG = 14
-```
-

@@ -90,6 +90,8 @@ When started interactively, uBASIC displays `READY.` and accepts either **number
 - **Math:** `ABS(x)`, `SGN(x)`, `INT(x)`, `SQR(x)` / `SQRT(x)`, `SIN(x)`, `COS(x)`, `TAN(x)`, `ATN(x)`, `EXP(x)`, `LOG(x)`, `RND[(x)]`, `PI`
 - **User-defined functions:** `DEF FNx(v) = expr` (for example, `DEF FNC(F) = (F - 32) * 5 / 9`)
 - **Strings:** `LEN(s$)`, `ASC(s$)` / `CODE(s$)`, `VAL(s$)`, `CHR$(n)`, `STR$(n)`, `HEX$(n)`, `LEFT$(s$, n)`, `RIGHT$(s$, n)`, `MID$(s$, start, len)`, `INSTR([start,] s$, sub$)`
+  - `HEX$(n)` returns an uppercase hexadecimal string with no prefix (e.g., `HEX$(255)` returns `"FF"`).
+  - `INSTR([start,] s$, sub$)` returns the 1-based character position of `sub$` inside `s$` (starting at optional 1-based `start`), or `0` if not found (e.g., `INSTR("AIM-65 NEO", "NEO")` returns `8`).
 - **System & I/O:** `PEEK(addr)`, `POKE addr, val`, `EOF(ch)`
 
 ### Core Statements
@@ -132,6 +134,11 @@ Pass a URI as `target$` to open a network socket through FUZIX `/dev/sock0..3` (
 - **`"tcp://host:port"`** — Plain TCP stream (supports both IPv4 addresses and DNS hostnames)
 - **`"tls://host:port"`** — Encrypted TLS/SSL stream with SNI (via `neo_tls_connect`)
 - **`"udp://host:port"`** — UDP datagram channel (up to 53 bytes per datagram on FUZIX NEO-MUX)
+
+**How NEO-MUX networking reaches hosts:** All network examples (Examples 3–6) require the host-side NEO-MUX terminal proxy (`neo_term`) to be active over USB-UART. Because sockets are opened by the proxy on your host computer:
+
+- **Public Internet addresses** (such as `wttr.in` or `example.com`) resolve via the host's DNS and connect using the host's Internet connection.
+- **`127.0.0.1` (or `localhost`)** connects directly to servers running on the attached host computer itself — ideal for local TCP/UDP testing.
 
 Pressing **`Ctrl-C`** cleanly interrupts blocking `INPUT #` or `LINE INPUT #` calls and returns to the `READY.` prompt. Calling `CLOSE` with no arguments flushes and closes all open channels.
 
@@ -181,7 +188,7 @@ Writes structured records to `/tmp/scores.txt`, appends a new entry, and reads t
 
 ### Example 3: Live Weather Report from BASIC (TCP)
 
-Connects to `wttr.in` over plain TCP port 80, sends an HTTP/1.0 request, skips the response headers, and prints the live weather for any city you type:
+Connects over the public Internet to `wttr.in` on TCP port 80 (no host-side server required; requires NEO-MUX with host Internet access), sends an HTTP/1.0 request, skips the response headers, and prints the live weather for any city you type:
 
     10 REM --- Live Weather Report via TCP ---
     20 LINE INPUT "City (e.g. Thun, Zurich, London): "; C$
@@ -216,39 +223,92 @@ Fetches a web page over **TLS** (`tls://`) directly from BASIC on the 65816, dis
     50 PRINT #1, "Connection: close"
     60 PRINT #1, ""
     70 N = 0
-    80 IF EOF(1) THEN GOTO 130
+    80 IF EOF(1) THEN GOTO 140
     90 LINE INPUT #1, L$
-    100 PRINT L$
-    110 N = N + 1
-    120 IF N < 15 THEN GOTO 80
-    130 CLOSE #1
-    140 PRINT "--- Done ("; N; " lines) ---"
-    150 END
+    100 IF EOF(1) AND LEN(L$) = 0 THEN GOTO 140
+    110 PRINT L$
+    120 N = N + 1
+    130 IF N < 15 THEN GOTO 80
+    140 CLOSE #1
+    150 PRINT "--- Done ("; N; " lines) ---"
+    160 END
+
+**Where it connects / what to run:**
+
+- **Public Internet (default — nothing to start on the host):** As written, this connects directly to `[https://example.com](https://example.com)` (`example.com:443`) using your host computer's Internet connection and system CA certificates (via NEO-MUX). You should see `HTTP/1.0 200 OK`, the response headers, and the start of the HTML page.
+- **Other public HTTPS targets to try:**
+  - `tls://httpbin.org:443` with `GET /ip HTTP/1.0` and `Host: httpbin.org` (returns your public IP in JSON).
+  - `tls://wttr.in:443` with `GET /Thun?format=3 HTTP/1.0`, `Host: wttr.in`, and `User-Agent: curl/7.0` (encrypted version of Example 3).
+- **Offline / local host test:** If testing without Internet access, you can start a local HTTPS server on the host with a self-signed certificate for `localhost`, point `NEO_TERM_TEST_CA=/path/to/localhost.crt` in the `neo_term` environment, and change line 20 to `OPEN #1, "tls://localhost:<port>"`.
 
 ---
 
 ### Example 5: Interactive TCP Chat / Echo Client
 
-Connects to any TCP echo server or netcat listener (for example, `nc -l 9000` on your host machine) and lets you send lines interactively until you type `quit`:
+Connects to a TCP echo server or netcat listener and lets you send lines interactively until you type `quit` (or the remote server closes the connection):
 
     10 REM --- Interactive TCP Client ---
     20 LINE INPUT "Server (host:port): "; H$
     30 OPEN #1, "tcp://" + H$
     40 PRINT "Connected! Type a message (or 'quit' to exit)."
     50 LINE INPUT "> "; M$
-    60 IF M$ = "quit" THEN GOTO 100
+    60 IF M$ = "quit" THEN GOTO 120
     70 PRINT #1, M$
-    80 IF NOT EOF(1) THEN LINE INPUT #1, R$ : PRINT "< "; R$
-    90 GOTO 50
-    100 CLOSE #1
-    110 PRINT "Disconnected."
-    120 END
+    80 LINE INPUT #1, R$
+    90 IF EOF(1) AND LEN(R$) = 0 THEN GOTO 120
+    100 PRINT "< "; R$
+    110 GOTO 50
+    120 CLOSE #1
+    130 PRINT "Disconnected."
+    140 END
+
+**What to start on the host (or where to connect on the Internet):**
+
+1. **Option A — Interactive two-way chat on your host (`nc`):**
+   Open a separate terminal window on your host computer and start a netcat listener on port `9000`:
+
+       # macOS / BSD netcat (also OpenBSD netcat on Linux):
+       nc -l 9000
+
+       # GNU / traditional Linux netcat (if -l requires -p):
+       nc -l -p 9000
+
+   In uBASIC, enter `127.0.0.1:9000` at the `Server (host:port):` prompt. Type a line at `> ` and press Enter; it appears in your host terminal. Because line 80 waits for a response line (`LINE INPUT #1, R$`), type a reply and press Enter in the host `nc` terminal so uBASIC prints `< ...` and returns to `> `.
+
+2. **Option B — Automated Python TCP echo server on your host (no typing on the host side):**
+   Run this in a host terminal, then enter `127.0.0.1:9000` in uBASIC:
+
+       python3 - <<'PY'
+       import socket
+       srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+       srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+       srv.bind(("127.0.0.1", 9000))
+       srv.listen(4)
+       print("TCP echo server listening on 127.0.0.1:9000 (Ctrl-C to stop)")
+       while True:
+           conn, addr = srv.accept()
+           print("Connected:", addr)
+           with conn, conn.makefile("rb") as f:
+               for line in f:
+                   print("RX:", line.decode("ascii", "replace").strip())
+                   conn.sendall(b"ECHO: " + line)
+           print("Disconnected:", addr)
+       PY
+
+   Every line you type in uBASIC is echoed right back as `< ECHO: ...`.
+
+3. **Option C — Public Internet TCP echo server (nothing to start on the host):**
+   At the `Server (host:port):` prompt, enter:
+
+       tcpbin.com:4242
+
+   `tcpbin.com:4242` is a public TCP echo service that echoes back every newline-terminated line you send.
 
 ---
 
 ### Example 6: UDP Ping / Sensor Messenger (UDP)
 
-Sends a short UDP datagram (keep messages under 53 bytes on FUZIX NEO-MUX) and prints the reply. You can test it against a tiny Python UDP echo server on your host:
+Sends three short UDP datagrams (keep messages under 53 bytes on FUZIX NEO-MUX) and prints each reply:
 
     10 REM --- UDP Ping Client ---
     20 LINE INPUT "UDP target (host:port): "; T$
@@ -261,11 +321,37 @@ Sends a short UDP datagram (keep messages under 53 bytes on FUZIX NEO-MUX) and p
     90 CLOSE #2
     100 END
 
+**What to start on the host:**
+
+Public Internet UDP echo servers (RFC 862 port 7) are rarely kept open because of UDP amplification abuse, so the standard way to run Example 6 is with a tiny Python UDP echo server on your host computer:
+
+    python3 - <<'PY'
+    import socket
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 9001))
+    print("UDP echo server listening on 127.0.0.1:9001 (Ctrl-C to stop)")
+    while True:
+        data, addr = sock.recvfrom(256)
+        msg = data.decode("ascii", "replace").strip()
+        print(f"RX from {addr}: {msg}")
+        sock.sendto(f"PONG: {msg}\n".encode("ascii"), addr)
+    PY
+
+Then run Example 6 in uBASIC and enter `127.0.0.1:9001` at the `UDP target (host:port):` prompt. You should see:
+
+    Reply 1: PONG: PING #1 FROM AIM-65 NEO
+    Reply 2: PONG: PING #2 FROM AIM-65 NEO
+    Reply 3: PONG: PING #3 FROM AIM-65 NEO
+
+*Note:* `LINE INPUT #2, R$` reads until a newline (`\n`), so any custom UDP responder you write must terminate its reply datagram with `\n` and keep the reply within 53 bytes.
+
 ---
 
 ## 6. Tips & Troubleshooting
 
 - **String variable names:** Remember that string variables are single-letter (`A$`–`Z$`), whereas numeric variables can be `A`–`Z` or `A0`–`Z9`.
 - **Stopping a runaway loop or blocked socket:** Press `Ctrl-C` to break cleanly back to `READY.`. You can inspect variables with `PRINT X` and resume with `CONT`.
+- **`Cannot open` on `tcp://`, `tls://`, or `udp://`:** Confirm that your session is connected through NEO-MUX (`neo_term`), that your host-side listener is running (for `127.0.0.1`), or that the host has DNS/Internet access (for public hostnames).
+- **Socket `EOF(ch)` behavior:** On regular files, `EOF(ch)` becomes `1` immediately after the last line is read. On network sockets, `EOF(ch)` does not block waiting for the peer; instead, when the remote peer closes the connection cleanly, `LINE INPUT #ch` returns `""` once and sets `EOF(ch)` to `1` so loops exit cleanly (as shown in Examples 4 and 5).
 - **UDP payload size:** On FUZIX NEO-MUX, each `udp://` datagram is limited to 53 payload bytes; longer writes are automatically split into 53-byte chunks.
 - **Socket slot limit:** FUZIX provides 4 simultaneous network sockets (`/dev/sock0`–`/dev/sock3`). Always `CLOSE #ch` when finished so slots are returned to the system.
