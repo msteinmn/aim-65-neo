@@ -175,7 +175,7 @@ TARGET_STAMP := $(ROM_DIR)/.build_complete
 # Top-Level Targets
 # ----------------------------------------------------------------------------
 .DEFAULT_GOAL := all
-.PHONY: all build-all parity neo math-rom flash-image calypsi cmd fort fort-host os-sd dual-sd fuzix fuzix-rom fuzix-python clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos go-vm test-go-vm python python-vm test-python-vm test-fuzix test-hw
+.PHONY: all build-all parity neo math-rom flash-image calypsi cmd fort fort-host os-sd dual-sd fuzix fuzix-rom fuzix-python clean distclean dirs checksum check-tools setup-deps test test-full test-calypsi test-sddos go-vm test-go-vm python python-vm test-python-vm test-fuzix test-ubasic test-hw
 
 PYTEST_XDIST = $(shell $(PYTHON) -c "import xdist; print('-n auto')" 2>/dev/null)
 PYTEST_FLAGS = $(PYTEST_XDIST) $(if $(K),-k "$(K)") $(if $(M),-m "$(M)") $(PYTEST_ARGS)
@@ -311,6 +311,9 @@ test-python-vm: setup-deps build-all
 
 test-fuzix: check-tools dirs neo fuzix
 	$(PYTHON) -m pytest tests/test_fuzix*.py $(PYTEST_FLAGS)
+
+test-ubasic: check-tools dirs neo fuzix
+	$(PYTHON) -m pytest tests/test_fuzix_ubasic.py tests/test_fuzix_ubasic_net.py $(PYTEST_FLAGS)
 
 # Real hardware tests over USB-UART (requires flashed SD card + board at Monitor '<' prompt)
 # Usage: make test-hw HW_PORT=/dev/cu.usbserial-XXXX [HW_BAUD=115200] [K="pattern"]

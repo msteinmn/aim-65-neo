@@ -265,7 +265,12 @@
       #content.pdf-mode { padding: 0; }
       .md-body table { display: block; overflow-x: auto; }
     }
-  </style>
+  
+/* nested-doc-sections */
+#doc-list details.doc-section details.doc-section{margin-left:.6rem;padding-left:.5rem;border-left:1px solid rgba(127,127,127,.35)}
+#doc-list details.doc-section>summary{cursor:pointer}
+#doc-list ul{list-style:none}
+</style>
   <link rel="stylesheet" href="assets/css/exo.css">
 </head>
 <body>
@@ -814,5 +819,78 @@
         </div>`;
     })();
   </script>
+<script id="nested-docs-sidebar">
+(function(){
+  var LIST='doc-list', MARK='nested-docs-marker';
+  var DIRS={'FORTRAN':'Fortran','Fuzix_UNIX':'FUZIX UNIX','uBASIC':'uBASIC'};
+  var M=null;
+  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function enc(p){return p.split('/').map(encodeURIComponent).join('/');}
+  function title(s){
+    return s.replace(/_/g,' ').split(/([ -])/).map(function(w){
+      if(!w || w===' ' || w==='-') return w;
+      return (w!==w.toLowerCase()) ? w : w.charAt(0).toUpperCase()+w.slice(1);
+    }).join('');
+  }
+  function dirLabel(p){var n=p.split('/').pop();return (M&&M.labels&&M.labels[p])||DIRS[n]||title(n);}
+  function fileLabel(p){
+    if(M&&M.labels&&M.labels[p])return M.labels[p];
+    var b=p.split('/').pop();
+    if(/^readme\.md$/i.test(b)&&p.indexOf('/')>=0)return dirLabel(p.split('/').slice(-2)[0]);
+    return title(b.replace(/\.(md|pdf)$/i,''));
+  }
+  function currentRel(){
+    var q=new URLSearchParams(location.search).get('file')||'';
+    return q.replace(/^\.?\/?docs\//,'').replace(/\.html$/i,'.md');
+  }
+  function ul(a){return a.length?'<ul>'+a.join('')+'</ul>':'';}
+  function mdLi(rel){
+    var act=(rel===currentRel())?' active':'';
+    return '<li><a class="doc-link'+act+'" href="docs/'+enc(rel.replace(/\.md$/i,'.html'))+'">'+esc(fileLabel(rel))+'</a></li>';
+  }
+  function pdfLi(rel){
+    return '<li><a class="doc-link pdf-link" href="docs.html?file=./docs/'+enc(rel)+'"><span>'+esc(fileLabel(rel))+'</span><span class="pdf-badge">PDF</span></a></li>';
+  }
+  function nodes(list){
+    return (list||[]).map(function(n){
+      var pre=n.path+'/';
+      var inner=(n.md||[]).map(function(f){return mdLi(pre+f);})
+        .concat((n.pdf||[]).map(function(f){return pdfLi(pre+f);}));
+      return '<details class="doc-section" data-path="'+esc(n.path)+'" open><summary>'+
+             esc(dirLabel(n.path))+'</summary>'+ul(inner)+nodes(n.dirs)+'</details>';
+    }).join('');
+  }
+  function apply(){
+    var list=document.getElementById(LIST);
+    if(!list||!M)return;
+    var bottom=list.querySelector('.sidebar-bottom');
+    var tree=M.tree||(M.sections||[]).map(function(s){
+      return {name:s.name,path:s.name,md:s.md,pdf:s.pdf,dirs:[]};
+    });
+    var top=(M.md||[]).map(mdLi).concat((M.pdf||[]).map(pdfLi));
+    list.innerHTML=ul(top)+nodes(tree)+'<span id="'+MARK+'" hidden></span>';
+    if(bottom)list.appendChild(bottom);
+  }
+  function boot(){
+    fetch('docs/manifest.json',{cache:'no-cache'})
+      .then(function(r){return r.json();})
+      .then(function(j){
+        M=j; apply();
+        var list=document.getElementById(LIST);
+        if(list&&window.MutationObserver){
+          var mo=new MutationObserver(function(){
+            if(!document.getElementById(MARK))apply();
+          });
+          mo.observe(list,{childList:true});
+          setTimeout(function(){mo.disconnect();},5000);
+        }
+      })
+      .catch(function(){});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);
+  else boot();
+  window.addEventListener('load',function(){if(M)apply();});
+})();
+</script>
 </body>
 </html>

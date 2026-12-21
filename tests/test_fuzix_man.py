@@ -45,7 +45,7 @@ def _build_fresh_man_sd(tmp_path: Path) -> Path:
     extra = {p.stem: p.read_bytes() for p in sorted(BIN_DIR.glob("*.bin"))}
 
     sd_img = tmp_path / "man_test_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra, include_man=True)
     return sd_img
 
 

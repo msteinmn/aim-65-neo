@@ -1,0 +1,92 @@
+UBASIC(1)
+## NAME
+ubasic - interactive IEEE-754 BASIC interpreter with file and socket I/O
+
+## SYNOPSIS
+    ubasic
+    ubasic [-i] program.bas
+    ubasic -e statement
+
+## DESCRIPTION
+*ubasic* is an extended Dartmouth/Microsoft-style BASIC interpreter for FUZIX
+on the AIM-65 NEO. It runs as a multi-bank (MB81) 65816 executable with
+single-precision IEEE-754 floating-point arithmetic, an interactive REPL,
+buffered file I/O, and TCP/TLS/UDP networking via the NEO-MUX socket stack.
+
+With no arguments, *ubasic* enters the interactive *READY.* prompt. Given a
+_program.bas_ file, it loads and runs the program non-interactively; pass *-i*
+to preload the file and enter the REPL, or *-e* to run an immediate statement.
+
+## REPL COMMANDS
+*line stmt* — Insert or replace program line _1..65534_. Entering a bare line
+number deletes that line.
+
+*LIST* — Display stored program lines in sorted order (supports _first_,
+_first-last_, _first-_, or _-last_).
+
+*DELETE* / *DEL* — Remove a single line or inclusive range of lines.
+
+*RUN* — Clear variables, close open channels, and run from the start or an
+optional starting line number.
+
+*CONT* — Resume execution after *STOP* or *Ctrl-C* (*BREAK*). Invalidated if
+the program is edited or cleared.
+
+*NEW* / *CLEAR* — *NEW* erases the program and resets all variables; *CLEAR*
+resets variables, arrays, and open channels while keeping the program.
+
+*LOAD* / *SAVE* — Load or save ASCII program source. If no filename is given,
+reuses the last loaded or saved filename.
+
+*MEM* — Display stored line count and program text bytes used.
+
+*BYE* (aliases *QUIT*, *EXIT*, *SYSTEM*) — Close open channels and exit.
+
+## LANGUAGE
+*Variables & Arrays* — Numeric variables *A*..*Z* and *A0*..*Z9* hold IEEE-754
+single-precision floats. String variables *A$*..*Z$* hold up to 255 bytes.
+*DIM* allocates 1D or 2D numeric or string arrays (up to 8192 elements),
+obeying *OPTION BASE 0|1*.
+
+*Operators* — Exponentiation *^* (right-associative), unary *+*/*-*,
+multiply/divide/MOD, add/subtract, relational *=*, *<>*, *<*, *<=*, *>*, *>=*,
+logical *NOT*, *AND*, *OR*, *XOR*, and bitwise *&*, *|*.
+
+*Functions* — Math: *ABS*, *SGN*, *INT*, *SQR*/*SQRT*, *SIN*, *COS*, *TAN*,
+*ATN*, *EXP*, *LOG*, *RND*, *PI*, and user-defined *DEF FNx(v) = expr*.
+Strings: *LEN*, *ASC*/*CODE*, *VAL*, *CHR$*, *STR$*, *HEX$*, *LEFT$*,
+*RIGHT$*, *MID$*, *INSTR*. System: *PEEK(addr)*, *POKE addr, val*, *EOF(ch)*.
+
+*Statements* — *LET*, *PRINT* (*?*), *TAB(n)*, *AT y, x*, *CLS*, *INPUT*,
+*LINE INPUT*, *IF ... THEN ... ELSE*, *FOR ... TO ... STEP / NEXT*, *GOTO*,
+*GOSUB / RETURN*, *ON expr GOTO|GOSUB*, *DATA / READ / RESTORE*, *REM*,
+*RANDOMIZE*, *STOP*, *END*.
+
+## STREAM I/O
+Eight buffered I/O channels (*#1*..*#8*) support both FUZIX files and network
+sockets:
+
+    OPEN #ch, target$ [, mode$]
+    OPEN mode$, #ch, target$
+    PRINT #ch, expr [; expr ...]
+    INPUT #ch, var [, var ...]
+    LINE INPUT #ch, strvar$
+    EOF(ch)
+    CLOSE [#ch [, #ch ...]]
+
+File modes are *"r"* (default), *"w"*, *"a"*, and *"r+"*. Network endpoints
+use *"tcp://host:port"*, *"tls://host:port"*, or *"udp://host:port"*. *Ctrl-C*
+interrupts blocking stream reads cleanly.
+
+## EXAMPLES
+    ubasic -e 'PRINT SQRT(2), INT(PI*100)'
+    ubasic /tmp/hello.bas
+    ubasic -i /tmp/hello.bas
+
+    10 OPEN #1, "tcp://127.0.0.1:8080"
+    20 PRINT #1, "GET / HTTP/1.0" : PRINT #1, ""
+    30 LINE INPUT #1, L$ : PRINT L$
+    40 CLOSE #1
+
+## SEE ALSO
+fuzix-neo(7), man(1), httpget(1)

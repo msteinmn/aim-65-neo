@@ -1,9 +1,9 @@
 {
   "md": [
     "README.md",
-    "AIM_65_NEO_Build_and_Test.md",
-    "AIM_65_NEO_monitor_API_guide.md",
-    "AIM_65_NEO_user_guide.md",
+    "AIM-65_NEO_Build_and_Test.md",
+    "AIM-65_NEO_monitor_API_guide.md",
+    "AIM-65_NEO_user_guide.md",
     "License.md",
     "Original_AIM-65_ROM_languages.md",
     "Sim_and_Test_Dev_Guide.md"
@@ -40,11 +40,11 @@
     {
       "name": "Fortran",
       "md": [
-        "Fortran 77 Compliance.md",
-        "Fortran Technical Reference.md",
-        "Fortran User Guide.md",
-        "Fortran-Specification.md",
-        "fortran_test_environment.md"
+        "Fortran_77_Compliance.md",
+        "Fortran_Specification.md",
+        "Fortran_Technical_Reference.md",
+        "fortran_test_environment.md",
+        "Fortran_User_Guide.md"
       ],
       "pdf": []
     },
@@ -52,23 +52,43 @@
       "name": "Fuzix_UNIX",
       "md": [
         "AIM-65_NEO_Man_Pages.md",
-        "AIM-65_NEO_UBasic.md",
-        "Fuzix-65816-ABI-architecture.md",
-        "Fuzix-AIM-65-NEO.md",
-        "Fuzix-Math-ROM-Integration-Spec.md",
-        "Fuzix-Programmers-Manual.md",
-        "Fuzix-shell-manual.md",
-        "Fuzix-userland.md",
+        "Fuzix-AIM_65_NEO.md",
+        "Fuzix_65816_ABI_architecture.md",
         "fuzix_console_and_networking_architecture.md",
+        "Fuzix_Math_ROM_Integration_Spec.md",
+        "Fuzix_Programmers_Manual.md",
+        "Fuzix_shell_manual.md",
+        "Fuzix_userland.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Fuzix_UNIX/Assembler",
+      "md": [
+        "AIM-65_NEO_Assembler.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Fuzix_UNIX/Python",
+      "md": [
         "micropython_on_fuzix_implementation_plan.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Fuzix_UNIX/uBasic",
+      "md": [
+        "AIM-65_NEO_UBasic.md",
+        "uBasic_user_manual.md"
       ],
       "pdf": []
     },
     {
       "name": "Go",
       "md": [
-        "Go-Specification.md",
-        "Go-User-Guide.md"
+        "Go_Specification.md",
+        "Go_User_Guide.md"
       ],
       "pdf": []
     },
@@ -83,7 +103,7 @@
     {
       "name": "Math_ROM_&_FPU",
       "md": [
-        "Math-ROM Dev Guide.md",
+        "Math_ROM Dev Guide.md",
         "Math_ROM_Specification.md",
         "MathROM_Improvements.md",
         "Teensy_FPU_CoProcessor_Spec.md"
@@ -124,5 +144,237 @@
       ],
       "pdf": []
     }
-  ]
+  ],
+  "tree": [
+    {
+      "name": "C_Runtime",
+      "path": "C_Runtime",
+      "md": [
+        "C_headers_API_reference.md",
+        "C_runtime_and_drivers.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "CPLD",
+      "path": "CPLD",
+      "md": [
+        "AIM_65_NEO_CPLD_Specification.md",
+        "RP2040_CPLD_Programmer_Spec.md",
+        "SD_card_performance_spec.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Display_Keyboard",
+      "path": "Display_Keyboard",
+      "md": [
+        "CH9350_USB_Keyboard_Spec.md",
+        "RP2040_SPI_Display_Spec.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Fortran",
+      "path": "Fortran",
+      "md": [
+        "Fortran_77_Compliance.md",
+        "Fortran_Specification.md",
+        "Fortran_Technical_Reference.md",
+        "fortran_test_environment.md",
+        "Fortran_User_Guide.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Fuzix_UNIX",
+      "path": "Fuzix_UNIX",
+      "md": [
+        "AIM-65_NEO_Man_Pages.md",
+        "Fuzix-AIM_65_NEO.md",
+        "Fuzix_65816_ABI_architecture.md",
+        "fuzix_console_and_networking_architecture.md",
+        "Fuzix_Math_ROM_Integration_Spec.md",
+        "Fuzix_Programmers_Manual.md",
+        "Fuzix_shell_manual.md",
+        "Fuzix_userland.md"
+      ],
+      "pdf": [],
+      "dirs": [
+        {
+          "name": "Assembler",
+          "path": "Fuzix_UNIX/Assembler",
+          "md": [
+            "AIM-65_NEO_Assembler.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
+        {
+          "name": "Python",
+          "path": "Fuzix_UNIX/Python",
+          "md": [
+            "micropython_on_fuzix_implementation_plan.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
+        {
+          "name": "uBasic",
+          "path": "Fuzix_UNIX/uBasic",
+          "md": [
+            "AIM-65_NEO_UBasic.md",
+            "uBasic_user_manual.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        }
+      ]
+    },
+    {
+      "name": "Go",
+      "path": "Go",
+      "md": [
+        "Go_Specification.md",
+        "Go_User_Guide.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Logic_Analyzer",
+      "path": "Logic_Analyzer",
+      "md": [
+        "Teensy_Bus_Tracer_Spec.md",
+        "Teensy_Firmware_Spec.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Math_ROM_&_FPU",
+      "path": "Math_ROM_&_FPU",
+      "md": [
+        "Math_ROM Dev Guide.md",
+        "Math_ROM_Specification.md",
+        "MathROM_Improvements.md",
+        "Teensy_FPU_CoProcessor_Spec.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Python",
+      "path": "Python",
+      "md": [
+        "MachineModule.md",
+        "NEO_Module.md",
+        "Python_Developer_and_API_Guide.md",
+        "Python_Student_Programmers_Guide.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "SD-Card_Explorer",
+      "path": "SD-Card_Explorer",
+      "md": [
+        "SD-Card_explorer_manual.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "SD_DOS",
+      "path": "SD_DOS",
+      "md": [
+        "IRQ_Handler.md",
+        "SD-DOS User and API Guide.md",
+        "UART_file_transfer_specification.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    },
+    {
+      "name": "Web-Terminal",
+      "path": "Web-Terminal",
+      "md": [
+        "AIM-65_NEO_Web_Terminal.md",
+        "AIM-65_NEO_Web_Terminal_User_Manual.md"
+      ],
+      "pdf": [],
+      "dirs": []
+    }
+  ],
+  "labels": {
+    "README.md": "Overview",
+    "AIM-65_NEO_Build_and_Test.md": "AIM-65 NEO Build And Test",
+    "AIM-65_NEO_monitor_API_guide.md": "AIM-65 NEO Monitor API Guide",
+    "AIM-65_NEO_user_guide.md": "AIM-65 NEO User Guide",
+    "License.md": "License",
+    "Original_AIM-65_ROM_languages.md": "Original AIM-65 ROM Languages",
+    "Sim_and_Test_Dev_Guide.md": "Sim And Test Dev Guide",
+    "Calypsi65816Guide.pdf": "Calypsi65816Guide",
+    "C_Runtime": "C Runtime",
+    "C_Runtime/C_headers_API_reference.md": "C Headers API Reference",
+    "C_Runtime/C_runtime_and_drivers.md": "C Runtime And Drivers",
+    "CPLD": "CPLD",
+    "CPLD/AIM_65_NEO_CPLD_Specification.md": "AIM 65 NEO CPLD Specification",
+    "CPLD/RP2040_CPLD_Programmer_Spec.md": "RP2040 CPLD Programmer Spec",
+    "CPLD/SD_card_performance_spec.md": "SD Card Performance Spec",
+    "Display_Keyboard": "Display Keyboard",
+    "Display_Keyboard/CH9350_USB_Keyboard_Spec.md": "CH9350 USB Keyboard Spec",
+    "Display_Keyboard/RP2040_SPI_Display_Spec.md": "RP2040 SPI Display Spec",
+    "Fortran": "Fortran",
+    "Fortran/Fortran_77_Compliance.md": "Fortran 77 Compliance",
+    "Fortran/Fortran_Specification.md": "Fortran Specification",
+    "Fortran/Fortran_Technical_Reference.md": "Fortran Technical Reference",
+    "Fortran/fortran_test_environment.md": "Fortran Test Environment",
+    "Fortran/Fortran_User_Guide.md": "Fortran User Guide",
+    "Fuzix_UNIX": "FUZIX UNIX",
+    "Fuzix_UNIX/AIM-65_NEO_Man_Pages.md": "AIM-65 NEO Man Pages",
+    "Fuzix_UNIX/Fuzix-AIM_65_NEO.md": "Fuzix-AIM 65 NEO",
+    "Fuzix_UNIX/Fuzix_65816_ABI_architecture.md": "Fuzix 65816 ABI Architecture",
+    "Fuzix_UNIX/fuzix_console_and_networking_architecture.md": "Fuzix Console And Networking Architecture",
+    "Fuzix_UNIX/Fuzix_Math_ROM_Integration_Spec.md": "Fuzix Math ROM Integration Spec",
+    "Fuzix_UNIX/Fuzix_Programmers_Manual.md": "Fuzix Programmers Manual",
+    "Fuzix_UNIX/Fuzix_shell_manual.md": "Fuzix Shell Manual",
+    "Fuzix_UNIX/Fuzix_userland.md": "Fuzix Userland",
+    "Fuzix_UNIX/Assembler": "Assembler",
+    "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler.md": "AIM-65 NEO Assembler",
+    "Fuzix_UNIX/Python": "Python",
+    "Fuzix_UNIX/Python/micropython_on_fuzix_implementation_plan.md": "Micropython On Fuzix Implementation Plan",
+    "Fuzix_UNIX/uBasic": "uBasic",
+    "Fuzix_UNIX/uBasic/AIM-65_NEO_UBasic.md": "AIM-65 NEO UBasic",
+    "Fuzix_UNIX/uBasic/uBasic_user_manual.md": "uBasic User Manual",
+    "Go": "Go",
+    "Go/Go_Specification.md": "Go Specification",
+    "Go/Go_User_Guide.md": "Go User Guide",
+    "Logic_Analyzer": "Logic Analyzer",
+    "Logic_Analyzer/Teensy_Bus_Tracer_Spec.md": "Teensy Bus Tracer Spec",
+    "Logic_Analyzer/Teensy_Firmware_Spec.md": "Teensy Firmware Spec",
+    "Math_ROM_&_FPU": "Math ROM & FPU",
+    "Math_ROM_&_FPU/Math_ROM Dev Guide.md": "Math ROM Dev Guide",
+    "Math_ROM_&_FPU/Math_ROM_Specification.md": "Math ROM Specification",
+    "Math_ROM_&_FPU/MathROM_Improvements.md": "MathROM Improvements",
+    "Math_ROM_&_FPU/Teensy_FPU_CoProcessor_Spec.md": "Teensy FPU CoProcessor Spec",
+    "Python": "Python",
+    "Python/MachineModule.md": "MachineModule",
+    "Python/NEO_Module.md": "NEO Module",
+    "Python/Python_Developer_and_API_Guide.md": "Python Developer And API Guide",
+    "Python/Python_Student_Programmers_Guide.md": "Python Student Programmers Guide",
+    "SD-Card_Explorer": "SD-Card Explorer",
+    "SD-Card_Explorer/SD-Card_explorer_manual.md": "SD-Card Explorer Manual",
+    "SD_DOS": "SD DOS",
+    "SD_DOS/IRQ_Handler.md": "IRQ Handler",
+    "SD_DOS/SD-DOS User and API Guide.md": "SD-DOS User And API Guide",
+    "SD_DOS/UART_file_transfer_specification.md": "UART File Transfer Specification",
+    "Web-Terminal": "Web-Terminal",
+    "Web-Terminal/AIM-65_NEO_Web_Terminal.md": "AIM-65 NEO Web Terminal",
+    "Web-Terminal/AIM-65_NEO_Web_Terminal_User_Manual.md": "AIM-65 NEO Web Terminal User Manual"
+  }
 }

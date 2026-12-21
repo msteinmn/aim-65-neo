@@ -29,6 +29,8 @@ DISPLAY_NAMES = {
 
 DIR_DISPLAY_NAMES = {
     "FORTRAN": "Fortran",
+    "Fuzix_UNIX": "FUZIX UNIX",
+    "uBASIC": "uBASIC",
 }
 
 PROJECT_LINKS = [
@@ -46,20 +48,32 @@ def sort_files(files: list[str]) -> list[str]:
     return sorted(files, key=lambda f: (0 if f.lower() == "readme.md" else 1, f.lower()))
 
 
+def _pretty_case(s: str) -> str:
+    """'_' becomes a space; '-' is kept literally. Words that already contain
+    an uppercase letter are left untouched; all-lowercase words get an initial
+    capital. Space and hyphen are both word boundaries for that decision."""
+    s = s.replace("_", " ")
+    return "".join(
+        w if (not w or w in (" ", "-") or w != w.lower()) else w[0].upper() + w[1:]
+        for w in re.split(r"([ -])", s)
+    )
+
 def format_name(rel_path: str) -> str:
     if rel_path in DISPLAY_NAMES:
         return DISPLAY_NAMES[rel_path]
     base = rel_path.split("/")[-1]
+    # A nested README takes its parent directory's display name.
+    if base.lower() == "readme.md" and "/" in rel_path:
+        return format_dir_name(rel_path.split("/")[-2])
     base = re.sub(r"\.(md|pdf)$", "", base, flags=re.I)
-    return re.sub(r"[-_]", " ", base).title()
-
-
+    return _pretty_case(base)
 def format_dir_name(name: str) -> str:
     if name in DIR_DISPLAY_NAMES:
         return DIR_DISPLAY_NAMES[name]
-    return re.sub(r"[-_]", " ", name).title()
-
-
+    leaf = name.split("/")[-1]
+    if leaf in DIR_DISPLAY_NAMES:
+        return DIR_DISPLAY_NAMES[leaf]
+    return _pretty_case(leaf)
 def md_to_html_rel(rel_md: str) -> str:
     return re.sub(r"\.md$", ".html", rel_md, flags=re.I)
 
@@ -88,21 +102,92 @@ def extract_title_and_desc(md_text: str, fallback_title: str) -> tuple[str, str]
     return title, desc
 
 
+# --- two-level docs support -----------------------------------------------------
+# Number of directory levels scanned below web/docs/.
+# 2 gives docs/Fuzix_UNIX/uBASIC/*.md ; raise it for deeper trees.
+MAX_DIR_DEPTH = 2
+
+
+def _doc_files(d: Path) -> tuple[list[str], list[str]]:
+    md, pdf = [], []
+    for p in d.iterdir():
+        if not p.is_file():
+            continue
+        s = p.suffix.lower()
+        if s == ".md":
+            md.append(p.name)
+        elif s == ".pdf":
+            pdf.append(p.name)
+    return sort_files(md), sort_files(pdf)
+
+
+def _subdirs(d: Path) -> list[Path]:
+    return sorted(
+        [p for p in d.iterdir() if p.is_dir() and not p.name.startswith(".")],
+        key=lambda p: p.name.lower(),
+    )
+
+
+def _scan_tree(d: Path, rel: str, depth: int) -> list[dict]:
+    nodes: list[dict] = []
+    for sub in _subdirs(d):
+        sub_rel = f"{rel}/{sub.name}" if rel else sub.name
+        md, pdf = _doc_files(sub)
+        kids = _scan_tree(sub, sub_rel, depth + 1) if depth < MAX_DIR_DEPTH else []
+        if md or pdf or kids:
+            nodes.append(
+                {"name": sub.name, "path": sub_rel, "md": md, "pdf": pdf, "dirs": kids}
+            )
+    return nodes
+
+
+def _flatten_tree(nodes: list[dict]) -> list[dict]:
+    """Legacy one-level 'sections' view; nested names keep their full path."""
+    flat: list[dict] = []
+    for n in nodes:
+        if n["md"] or n["pdf"]:
+            flat.append({"name": n["path"], "md": n["md"], "pdf": n["pdf"]})
+        flat.extend(_flatten_tree(n["dirs"]))
+    return flat
+
+
+def _tree_md(nodes: list[dict]) -> list[str]:
+    out: list[str] = []
+    for n in nodes:
+        out.extend(f"{n['path']}/{f}" for f in n["md"])
+        out.extend(_tree_md(n["dirs"]))
+    return out
+
+
+def _build_labels(manifest: dict) -> dict:
+    lab: dict = {}
+    for f in manifest["md"] + manifest["pdf"]:
+        lab[f] = format_name(f)
+
+    def walk(nodes: list[dict]) -> None:
+        for n in nodes:
+            lab[n["path"]] = format_dir_name(n["name"])
+            for f in n["md"] + n["pdf"]:
+                rel = f"{n['path']}/{f}"
+                lab[rel] = format_name(rel)
+            walk(n["dirs"])
+
+    walk(manifest["tree"])
+    return lab
+
+
 def scan_docs() -> dict:
-    top_md = sort_files([p.name for p in DOCS_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".md"])
-    top_pdf = sort_files([p.name for p in DOCS_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"])
-    sections = []
-    for sub in sorted([p for p in DOCS_DIR.iterdir() if p.is_dir()], key=lambda p: p.name.lower()):
-        s_md = sort_files([p.name for p in sub.iterdir() if p.is_file() and p.suffix.lower() == ".md"])
-        s_pdf = sort_files([p.name for p in sub.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"])
-        if s_md or s_pdf:
-            sections.append({"name": sub.name, "md": s_md, "pdf": s_pdf})
-    return {"md": top_md, "pdf": top_pdf, "sections": sections}
-
-
+    top_md, top_pdf = _doc_files(DOCS_DIR)
+    tree = _scan_tree(DOCS_DIR, "", 1)
+    manifest = {
+        "md": top_md,
+        "pdf": top_pdf,
+        "sections": _flatten_tree(tree),
+        "tree": tree,
+    }
+    manifest["labels"] = _build_labels(manifest)
+    return manifest
 def render_sidebar_html(manifest: dict, current_rel_md: str, rel_root: str) -> str:
-    parts: list[str] = []
-
     def md_li(rel_md: str) -> str:
         active = " active" if rel_md == current_rel_md else ""
         href = f"{rel_root}docs/{url_encode_path(md_to_html_rel(rel_md))}"
@@ -116,25 +201,43 @@ def render_sidebar_html(manifest: dict, current_rel_md: str, rel_root: str) -> s
             f'<span class="pdf-badge">PDF</span></a></li>'
         )
 
-    if manifest["md"] or manifest["pdf"]:
-        items = [md_li(f) for f in manifest["md"]] + [pdf_li(f) for f in manifest["pdf"]]
-        parts.append("<ul>" + "".join(items) + "</ul>")
+    def items_for(prefix: str, md: list, pdf: list) -> str:
+        def j(f: str) -> str:
+            return f"{prefix}/{f}" if prefix else f
+        return "".join([md_li(j(f)) for f in md] + [pdf_li(j(f)) for f in pdf])
 
-    for sec in manifest["sections"]:
-        name = sec["name"]
-        items = [md_li(f"{name}/{f}") for f in sec["md"]] + [pdf_li(f"{name}/{f}") for f in sec["pdf"]]
-        parts.append(
-            f'<details class="doc-section" open>'
-            f'<summary>{html.escape(format_dir_name(name))}</summary>'
-            f'<ul>{"".join(items)}</ul></details>'
-        )
+    def render_nodes(nodes: list) -> str:
+        out: list[str] = []
+        for n in nodes:
+            inner = items_for(n["path"], n.get("md", []), n.get("pdf", []))
+            kids = render_nodes(n.get("dirs", []))
+            body = (f"<ul>{inner}</ul>" if inner else "") + kids
+            out.append(
+                f'<details class="doc-section" data-path="{html.escape(n["path"])}" open>'
+                f'<summary>{html.escape(format_dir_name(n["name"]))}</summary>'
+                f"{body}</details>"
+            )
+        return "".join(out)
 
-    def link_sec(heading: str, links: list[tuple[str, str]]) -> str:
+    def link_sec(heading: str, links: list) -> str:
         lis = "".join(
             f'<li><a class="ext-link" href="{u}" target="_blank" rel="noopener noreferrer">{html.escape(t)}</a></li>'
             for u, t in links
         )
         return f'<div class="link-section"><h3>{html.escape(heading)}</h3><ul>{lis}</ul></div>'
+
+    parts: list[str] = []
+    top = items_for("", manifest.get("md", []), manifest.get("pdf", []))
+    if top:
+        parts.append(f"<ul>{top}</ul>")
+
+    tree = manifest.get("tree")
+    if tree is None:
+        tree = [
+            {"name": s["name"], "path": s["name"], "md": s["md"], "pdf": s["pdf"], "dirs": []}
+            for s in manifest.get("sections", [])
+        ]
+    parts.append(render_nodes(tree))
 
     parts.append(
         '<div class="sidebar-bottom">'
@@ -143,8 +246,6 @@ def render_sidebar_html(manifest: dict, current_rel_md: str, rel_root: str) -> s
         + "</div>"
     )
     return "".join(parts)
-
-
 def extract_docs_css() -> str:
     docs_html = (WEB_DIR / "docs.html").read_text(encoding="utf-8")
     m = re.search(r"<style>(.*?)</style>", docs_html, flags=re.S)
@@ -317,30 +418,34 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
 
 def main() -> None:
     manifest = scan_docs()
-    (DOCS_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
+    (DOCS_DIR / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
     docs_css = extract_docs_css()
-    all_md = list(manifest["md"]) + [
-        f"{sec['name']}/{f}" for sec in manifest["sections"] for f in sec["md"]
-    ]
+    if "nested-doc-sections" not in docs_css:
+        docs_css += NEST_CSS_FALLBACK
 
+    all_md = list(manifest["md"]) + _tree_md(manifest["tree"])
     today = datetime.date.today().isoformat()
     sitemap_urls = [
         (f"{BASE_URL}/", "1.0"),
         (f"{BASE_URL}/technical.html", "0.9"),
         (f"{BASE_URL}/docs.html", "0.8"),
     ]
-
     for rel_md in all_md:
         out_html = DOCS_DIR / md_to_html_rel(rel_md)
-        out_html.write_text(render_static_doc(rel_md, manifest, docs_css), encoding="utf-8")
-        sitemap_urls.append((f"{BASE_URL}/docs/{url_encode_path(md_to_html_rel(rel_md))}", "0.7"))
+        out_html.parent.mkdir(parents=True, exist_ok=True)
+        out_html.write_text(
+            render_static_doc(rel_md, manifest, docs_css), encoding="utf-8"
+        )
+        sitemap_urls.append(
+            (f"{BASE_URL}/docs/{url_encode_path(md_to_html_rel(rel_md))}", "0.7")
+        )
 
     (WEB_DIR / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /\n\nSitemap: {BASE_URL}/sitemap.xml\n",
+        f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}/sitemap.xml\n",
         encoding="utf-8",
     )
-
     url_entries = "\n".join(
         f"  <url><loc>{u}</loc><lastmod>{today}</lastmod><priority>{p}</priority></url>"
         for u, p in sitemap_urls
@@ -352,8 +457,20 @@ def main() -> None:
         "</urlset>\n",
         encoding="utf-8",
     )
-    print(f"[OK] Generated manifest.json, {len(all_md)} static doc HTML pages, robots.txt, and sitemap.xml")
+    depth2 = sum(
+        1 for sec in manifest["sections"] if "/" in sec["name"]
+    )
+    print(
+        f"[OK] Generated manifest.json, {len(all_md)} static doc HTML pages "
+        f"({depth2} second-level sections), robots.txt, and sitemap.xml"
+    )
 
 
+NEST_CSS_FALLBACK = """
+/* nested-doc-sections */
+#doc-list details.doc-section details.doc-section{margin-left:.6rem;padding-left:.5rem;border-left:1px solid rgba(127,127,127,.35)}
+#doc-list details.doc-section>summary{cursor:pointer}
+#doc-list ul{list-style:none}
+"""
 if __name__ == "__main__":
     main()

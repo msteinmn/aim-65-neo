@@ -41,7 +41,7 @@ ASM_OBJS  := $(patsubst %.s,$(BLD_DIR)/asm_%.o,$(notdir $(ASM_SRCS)))
 ALL_OBJS  := $(CORE_OBJS) $(PLT_OBJS) $(ASM_OBJS)
 PLT_HDRS  := $(wildcard $(PLT_DIR)/*.h $(CPU_DIR)/*.h)
 SOCK_SRCS := $(wildcard libsocket/*.c libsocket/include/*.h libsocket/include/sys/*.h)
-USER_SRCS := $(wildcard userland/*.c userland/*.h)
+USER_SRCS := $(wildcard userland/*.c userland/*.h) $(wildcard userland/ubasic/*.c userland/ubasic/*.h)
 
 LIBC_A         := $(BLD_DIR)/libc/libc.a
 LIBREADLINE_A  := $(BLD_DIR)/libc/libreadline.a

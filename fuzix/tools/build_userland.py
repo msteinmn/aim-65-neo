@@ -549,6 +549,7 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("marksman",  ["Applications/util/marksman.c"], ["-O0"]),
     ("apropos",   ["LOCAL:apropos.c"]),
     ("whatis",    ["LOCAL:whatis.c"]),
+    ("ubasic",    ["LOCAL:ubasic/ubx.c", "LOCAL:ubasic/ubasic.c", "LOCAL:ubasic/tokenizer.c", "LOCAL:ubasic/store.c", "LOCAL:ubasic/stream.c"], None, ["libm.a", "libsocket.a"], (1, 0, 0)),
     ("dd",        ["Applications/util/dd.c"]),
     ("tar",       ["Applications/util/tar.c"]),
     ("which",     ["Applications/util/which.c"]),
@@ -599,16 +600,31 @@ def build_batch(selected: list[str] | None = None) -> int:
         name, rel_srcs = entry[0], entry[1]
         extra_cflags = entry[2] if len(entry) > 2 else None
         extra_libs = [LIBC_DIR / l for l in entry[3]] if len(entry) > 3 and entry[3] else None
+        mb_cfg = entry[4] if len(entry) > 4 else None
         if selected and name not in selected:
             continue
         srcs = [(UDIR / s[len("LOCAL:"):]) if s.startswith("LOCAL:") else (UPSTREAM / s) for s in rel_srcs]
         out = bin_dir / f"{name}.bin"
         try:
-            info = build_app(name, srcs, out, extra_libs=extra_libs, extra_cflags=extra_cflags)
-            print(
-                f"[OK]   {name:10s} {info['file_bytes']:6d}B "
-                f"bss={info['bss_size']:5d}B relocs={info['relocs']}"
-            )
+            if mb_cfg:
+                nc, nb, nr = mb_cfg
+                info = build_app_multibank(
+                    name, srcs, out,
+                    num_code_extra=nc, num_bss_extra=nb, num_ram_extra=nr,
+                    extra_libs=extra_libs, extra_cflags=extra_cflags,
+                )
+                print(
+                    f"[OK]   {name:10s} {info.get('file_bytes', out.stat().st_size):6d}B "
+                    f"multibank(code+{nc},bss+{nb},ram+{nr}) "
+                    f"bss={info.get('bss_size', info.get('b0_bss_size', 0)):5d}B "
+                    f"relocs={info.get('relocs', 0)}"
+                )
+            else:
+                info = build_app(name, srcs, out, extra_libs=extra_libs, extra_cflags=extra_cflags)
+                print(
+                    f"[OK]   {name:10s} {info['file_bytes']:6d}B "
+                    f"bss={info['bss_size']:5d}B relocs={info['relocs']}"
+                )
             ok.append(name)
         except Exception as exc:
             print(f"[FAIL] {name:10s} -> {exc}")
