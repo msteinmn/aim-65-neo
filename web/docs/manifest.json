@@ -81,6 +81,7 @@
     {
       "name": "Fuzix_UNIX/Fortran",
       "md": [
+        "Fortran_FUZIX_Programmer_Manual.md",
         "fuzix_fortran_77_compiler_spec.md"
       ],
       "pdf": []
@@ -245,6 +246,7 @@
           "name": "Fortran",
           "path": "Fuzix_UNIX/Fortran",
           "md": [
+            "Fortran_FUZIX_Programmer_Manual.md",
             "fuzix_fortran_77_compiler_spec.md"
           ],
           "pdf": [],
@@ -387,6 +389,7 @@
     "Fuzix_UNIX/Editor/Fuzix-Nano_Editor_Spec.md": "Fuzix-Nano Editor Spec",
     "Fuzix_UNIX/Editor/Fuzix-Nano_User_Guide.md": "Fuzix-Nano User Guide",
     "Fuzix_UNIX/Fortran": "Fortran",
+    "Fuzix_UNIX/Fortran/Fortran_FUZIX_Programmer_Manual.md": "Fortran FUZIX Programmer Manual",
     "Fuzix_UNIX/Fortran/fuzix_fortran_77_compiler_spec.md": "Fuzix Fortran 77 Compiler Spec",
     "Fuzix_UNIX/Python": "Python",
     "Fuzix_UNIX/Python/micropython_on_fuzix_implementation_plan.md": "Micropython On Fuzix Implementation Plan",
