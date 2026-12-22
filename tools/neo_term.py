@@ -414,12 +414,36 @@ class MuxController:
         else:
             self._enqueue_raw(b"\x03")
 
+    async def _send_raw_paced(self, data: bytes):
+        """Drip-feed multi-byte pastes in Raw mode so Monitor/SD-DOS/non-MUX never drop bytes."""
+        i = 0
+        n = len(data)
+        while i < n and self.connected and not self.mux_active:
+            end = min(n, i + 16)
+            nl = -1
+            for sep in (b"\r", b"\n"):
+                pos = data.find(sep, i, end)
+                if pos != -1 and (nl == -1 or pos < nl):
+                    nl = pos
+            if nl != -1:
+                end = nl + 1
+                self._enqueue_raw(data[i:end])
+                i = end
+                await asyncio.sleep(0.035)
+            else:
+                self._enqueue_raw(data[i:end])
+                i = end
+                await asyncio.sleep(0.005)
+
     async def send_data(self, chan: int, data: bytes):
         if not self.connected or not data:
             return
         if not self.mux_active:
             if chan == 1:
-                self._enqueue_raw(data)
+                if len(data) > 16:
+                    await self._send_raw_paced(data)
+                else:
+                    self._enqueue_raw(data)
             return
         self.tx_pending[chan].extend(data)
         self._drain_chan_tx(chan)

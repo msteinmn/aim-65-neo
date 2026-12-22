@@ -191,4 +191,114 @@ def test_neo_mux_v1_concurrent_ttys_and_close_respawn(tmp_path: Path):
     assert len(mem_free) >= 3, f"Expected 3 free readings, got {mem_free} from:\n{ch_text[1]}"
     free_base, free_open2, free_closed2 = mem_free[0], mem_free[1], mem_free[2]
     assert free_base - free_open2 >= 60, f"Expected tty2 to consume a 64 KiB bank: {mem_free}"
-    assert free_closed2 == free_base, f"Expected tty2 bank reclaimed after MUX_CLOSE: {mem_free}" 
+    assert free_closed2 == free_base, f"Expected tty2 bank reclaimed after MUX_CLOSE: {mem_free}"
+def test_neo_mux_v1_multiline_paste_backpressure(tmp_path: Path):
+    """Verify NEO-MUX v1 MUX_CREDIT backpressure preserves a 400-byte 10-line paste without drops."""
+    img = tmp_path / "fuzix_sd.img"
+    shutil.copy2(FUZIX_SD_IMAGE, img)
+
+    bus = MemoryBus(system="neo")
+    for fname, addr in [
+        ("aim65_neo.raw", 0x200000),
+        ("Bank20_Editor.raw", 0x205000),
+        ("Bank20_MonitorAPI.raw", 0x208000),
+        ("Bank20_Disasm.raw", 0x209000),
+        ("Bank20_Mnemonic.raw", 0x20A000),
+        ("Bank20_LineEditor.raw", 0x20B000),
+        ("Bank20_Monitor.raw", 0x20E000),
+        ("Math_ROM.raw", 0x250000),
+        ("Fuzix_ROM.raw", 0x270000),
+    ]:
+        p = ROM_DIR / fname
+        if p.is_file():
+            bus.load_binary(p.read_bytes(), addr)
+
+    con = _RawByteConsole()
+    devs = setup_neo(bus, sd_image=str(img), console=con)
+    via, kbd = devs["via"], devs.get("kbd")
+    cpu = CPU65C816(bus)
+    bus.set_cpu(cpu)
+    cpu.irq_check = lambda: bool(via.irq_active or (kbd is not None and kbd.irq_active))
+    cpu.reset()
+
+    mux_started = False
+    mux_rx_pos = 0
+    cobs_buf = bytearray()
+    got_hello = False
+    ch1 = ""
+    tx_credit = 96
+    tx_pending = bytearray()
+
+    # 10 lines x 40 bytes = 400 bytes (> 256-byte kernel TTY_SIZ!)
+    lines = [f"L{i:02d}_0123456789abcdef0123456789abcde\r" for i in range(1, 11)]
+    paste_payload = "".join(lines).encode("ascii")
+    assert len(paste_payload) == 360
+
+    stage = 0
+
+    def drain_tx() -> None:
+        nonlocal tx_credit
+        while tx_pending and tx_credit > 0:
+            n = min(len(tx_pending), 64, tx_credit)
+            chunk = bytes(tx_pending[:n])
+            del tx_pending[:n]
+            tx_credit -= n
+            con.send_bytes(_mux_frame(0x02, 1, chunk))
+
+    for step in range(85_000_000):
+        cycles = cpu.step()
+        via.tick(cycles if cycles > 0 else 4)
+        if step & 0x1FF:
+            continue
+
+        if not mux_started:
+            if b"\x1b_NEO-MUX 1\x1b\\" in con.tx and b"login: " in con.tx:
+                mux_rx_pos = len(con.tx)
+                con.send_bytes(b"\x00" + _mux_frame(0x01, 0, b"NM\x01\x04\x40\x00"))
+                mux_started = True
+            continue
+
+        while mux_rx_pos < len(con.tx):
+            b = con.tx[mux_rx_pos]
+            mux_rx_pos += 1
+            if b == 0:
+                if cobs_buf:
+                    dec = _cobs_decode(bytes(cobs_buf))
+                    cobs_buf.clear()
+                    vt, ch, pl = dec[0], dec[1], dec[2:]
+                    ft = vt & 0x3F
+                    if ft == 0x01 and ch == 0 and pl[:3] == b"NM\x01":
+                        got_hello = True
+                    elif ft == 0x03 and ch == 1 and len(pl) == 2:
+                        tx_credit = min(256, tx_credit + struct.unpack("<H", pl)[0])
+                        drain_tx()
+                    elif ft == 0x02 and ch == 1:
+                        ch1 += pl.decode("latin-1", errors="replace")
+            else:
+                cobs_buf.append(b)
+
+        if stage == 0 and got_hello:
+            tx_pending.extend(b"root\r")
+            drain_tx()
+            stage = 1
+        elif stage == 1 and "# " in ch1:
+            tx_pending.extend(b"cat > /tmp/paste.txt\r")
+            drain_tx()
+            stage = 2
+        elif stage == 2 and "cat > /tmp/paste.txt" in ch1:
+            tx_pending.extend(paste_payload)
+            tx_pending.extend(b"\x04")  # EOF
+            drain_tx()
+            stage = 3
+        elif stage == 3 and not tx_pending and ch1.count("# ") >= 2:
+            tx_pending.extend(b"wc -l /tmp/paste.txt && cat /tmp/paste.txt && echo PASTE_''OK\r")
+            drain_tx()
+            stage = 4
+        elif stage == 4 and "PASTE_OK" in ch1:
+            stage = 5
+            break
+
+    assert stage == 5, f"Paste regression test stopped at stage={stage}:\n{ch1[-1000:]}"
+    for i in range(1, 11):
+        tag = f"L{i:02d}_0123456789abcdef0123456789abcde"
+        assert tag in ch1, f"Missing pasted line {tag} in:\n{ch1[-1200:]}"

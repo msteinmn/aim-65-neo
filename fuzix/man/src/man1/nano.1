@@ -1,0 +1,62 @@
+NANO(1)
+## NAME
+nano - modeless full-screen text editor with dynamic terminal sizing
+
+## SYNOPSIS
+*nano* [-T] [-i] [-D] [+line] [file]
+
+## DESCRIPTION
+*nano* is a compact, modeless full-screen text editor for FUZIX on the
+AIM-65 NEO. It shares keybindings and incremental screen updates with
+the AIM-65 NEO Monitor/SD-DOS screen editor while running as a standard
+POSIX process with dynamic terminal sizing.
+
+On startup and whenever *Ctrl-L* is pressed, *nano* queries the active
+terminal for its live row and column dimensions using an ANSI Cursor
+Position Report (*ESC[6n*). This works in standard serial terminal
+emulators and in the Web Terminal Concentrator (*xterm.js* over
+NEO-MUX v1). If the terminal does not answer *ESC[6n* (such as the
+standalone RP2040 LCD on */dev/tty5*), *nano* falls back cleanly to
+*TIOCGWINSZ*, *$LINES*/*$COLUMNS*, and finally 24x80.
+
+Lines wider than the terminal scroll horizontally with reverse-video
+*<* and *$* overflow indicators.
+
+## OPTIONS
+- *-T* - Insert literal tab characters instead of expanding to 4-column spaces.
+- *-i* - Enable auto-indent (preserve leading spaces/tabs on Enter; toggle with *Alt-i*).
+- *-D* - Save in DOS *CRLF* format (auto-enabled when loading a CRLF file; toggle with *Alt-d*).
+- *+line* - Start with the cursor positioned on 1-based *line*.
+
+## KEYBINDINGS
+- *Arrows* / *Ctrl-B* *Ctrl-F* *Ctrl-P* *Ctrl-N* - Move cursor
+- *Ctrl-A* / *Home*, *Ctrl-E* / *End* - Beginning / end of line
+- *Ctrl-Y* / *PgUp*, *Ctrl-V* / *PgDn* - Previous / next page
+- *Alt-<* / *Alt->* - Jump to start / end of file
+- *Ctrl-_* / *Alt-g* - Go to line number
+- *Ctrl-D* / *Delete* - Delete character under cursor (joins at EOL)
+- *Ctrl-K* - Cut current line (consecutive *Ctrl-K* appends to cut buffer)
+- *Alt-6* - Copy current line to cut buffer
+- *Ctrl-U* - Paste (uncut) cut buffer
+- *Ctrl-W* / *Alt-w* - Where Is (forward search with wrap-around) / repeat search
+- *Ctrl-C* - Show cursor line/column/byte position and buffer capacity
+- *Ctrl-G* - Show built-in keybinding help overlay
+- *Alt-i* / *Alt-d* - Toggle auto-indent / DOS (*CRLF*) save format
+- *Ctrl-\* - Search and replace (*[Y]es*, *[N]o*, *[A]ll*, *[Esc]* cancel)
+- *Ctrl-O* - WriteOut (save file to disk)
+- *Ctrl-R* - Read File (insert file at cursor, or load into empty buffer)
+- *Ctrl-L* - Re-detect terminal rows/columns and redraw screen
+- *Ctrl-X* - Exit (prompts to save if modified)
+
+## ENVIRONMENT
+- *LINES*, *COLUMNS* - Fallback dimensions if *ESC[6n]* and *TIOCGWINSZ* fail.
+
+## LIMITS
+Built as a multi-bank *MB81* executable with 8 extra 64 KiB RAM banks,
+*nano* provides a 512 KiB bank-paged gap buffer (automatically falling
+back to a 10 KiB heap buffer if run as a single-bank binary) and
+supports paths up to 127 bytes and up to 65,535 lines.
+CRLF line endings are normalized to Unix LF on load.
+
+## SEE ALSO
+vile(1), fleamacs(1), ed(1), less(1), stty(1)

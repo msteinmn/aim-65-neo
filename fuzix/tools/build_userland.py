@@ -590,6 +590,13 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     # Milestone 2 interactive, system & FAT16 bridge toolkit
     ("vile",      ["Applications/util/vile.c"]),
     ("fleamacs",  ["Applications/util/fleamacs.c"]),
+    ("nano", [
+        "../../userland/nano/main.c",
+        "../../userland/nano/gapbuf.c",
+        "../../userland/nano/term.c",
+        "../../userland/nano/view.c",
+        "../../userland/nano/file_io.c",
+    ], [f"-I{UPSTREAM.parent.parent / 'userland' / 'nano'}"], None, (0, 0, 8)),
     ("less",      ["Applications/util/less.c"]),
     ("clear",     ["Applications/V7/cmd/clear.c"]),
     ("diff",      ["Applications/V7/cmd/diff.c"]),

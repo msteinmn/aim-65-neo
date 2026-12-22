@@ -37,7 +37,7 @@ All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware
 `ls`, `cat`, `cp`, `mv` (link to `cp`), `ln` (link to `cp`), `rm`, `mkdir`, `rmdir`, `chmod`, `touch`, `pwd`, `df`, `du`, `sync`, `dd`, `tar`, `tree`, `find`, `mount`, `umount`, `mkfs`, `fsck`, `fsck-fuzix`, `dosread`
 
 ### Editors, Pagers & Text Utilities
-`ed`, `vile`, `fleamacs`, `more`, `less`, `clear`, `diff`, `echo`, `wc`, `grep`, `fgrep`, `sed`, `sort`, `uniq`, `tr`, `head`, `tail`, `tee`, `cut`, `cmp`, `od`, `sum`, `cksum`, `seq`, `cal`
+`nano`, `ed`, `vile`, `fleamacs`, `more`, `less`, `clear`, `diff`, `echo`, `wc`, `grep`, `fgrep`, `sed`, `sort`, `uniq`, `tr`, `head`, `tail`, `tee`, `cut`, `cmp`, `od`, `sum`, `cksum`, `seq`, `cal`
 
 ### Shell, Auth & System Utilities
 `test`, `[` (link to `test`), `true`, `false`, `expr`, `fpu`, `sleep`, `uname`, `env`, `basename`, `dirname`, `which`, `xargs`, `ps`, `kill`, `free`, `uptime`, `stty`, `chmem`, `date`, `setdate`, `reboot`, `id`, `whoami`, `who`, `passwd`, `su`, `sudo`
@@ -56,7 +56,7 @@ All commands below are built against `libc.a` (250 modules, 80 far-pointer-aware
 
 ## Multi-Bank Executables (>56 KiB)
 
-Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0, Go VM, Fortran, `cpm`) are supported by the multi-bank `0x80A8` loader and relocator (`a_hints` bit 7 set, `"MB"` header `0x424D`, 3-byte `(src_lb, dst_lb, offset)` relocation records):
+Large applications exceeding the 56 KiB single-bank window (MicroPython v1.29.0, `/bin/nano` with 512 KiB / 8-bank RAM buffer, Go VM, Fortran, `cpm`) are supported by the multi-bank `0x80A8` loader and relocator (`a_hints` bit 7 set, `"MB"` header `0x424D`, 3-byte `(src_lb, dst_lb, offset)` relocation records):
 
 - **Kernel relocation:** `neo_exec_load_extra()` allocates up to 16 logical 64 KiB banks, loads/zeroes extra code and RAM banks, patches all relocations on load, and caches up to 1,344 entries in `u_page:$0040..$0FFF` for `fork()`. `neo_fork_reloc()` copies all banks and rewrites static relocations plus dynamic far pointers / `JSL` returns in base BSS/heap, User DP, and Bank 0 stack (`vfork()` uses standard `fork()` semantics).
 - **Far-pointer syscalls:** `gen_syscalls.py` wraps POSIX syscalls so paths and `read`/`write` buffers located in extra banks bounce transparently through Bank 0 stack buffers.

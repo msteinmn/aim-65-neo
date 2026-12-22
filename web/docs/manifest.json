@@ -71,6 +71,21 @@
       "pdf": []
     },
     {
+      "name": "Fuzix_UNIX/Editor",
+      "md": [
+        "Fuzix-Nano_Editor_Spec.md",
+        "Fuzix-Nano_User_Guide.md"
+      ],
+      "pdf": []
+    },
+    {
+      "name": "Fuzix_UNIX/Fortran",
+      "md": [
+        "fuzix_fortran_77_compiler_spec.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Fuzix_UNIX/Python",
       "md": [
         "micropython_on_fuzix_implementation_plan.md"
@@ -217,6 +232,25 @@
           "dirs": []
         },
         {
+          "name": "Editor",
+          "path": "Fuzix_UNIX/Editor",
+          "md": [
+            "Fuzix-Nano_Editor_Spec.md",
+            "Fuzix-Nano_User_Guide.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
+        {
+          "name": "Fortran",
+          "path": "Fuzix_UNIX/Fortran",
+          "md": [
+            "fuzix_fortran_77_compiler_spec.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
+        {
           "name": "Python",
           "path": "Fuzix_UNIX/Python",
           "md": [
@@ -349,6 +383,11 @@
     "Fuzix_UNIX/Assembler": "Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler.md": "AIM-65 NEO Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler_Programmers_Guide.md": "AIM-65 NEO Assembler Programmers Guide",
+    "Fuzix_UNIX/Editor": "Editor",
+    "Fuzix_UNIX/Editor/Fuzix-Nano_Editor_Spec.md": "Fuzix-Nano Editor Spec",
+    "Fuzix_UNIX/Editor/Fuzix-Nano_User_Guide.md": "Fuzix-Nano User Guide",
+    "Fuzix_UNIX/Fortran": "Fortran",
+    "Fuzix_UNIX/Fortran/fuzix_fortran_77_compiler_spec.md": "Fuzix Fortran 77 Compiler Spec",
     "Fuzix_UNIX/Python": "Python",
     "Fuzix_UNIX/Python/micropython_on_fuzix_implementation_plan.md": "Micropython On Fuzix Implementation Plan",
     "Fuzix_UNIX/uBasic": "uBasic",

@@ -104,6 +104,22 @@ static void uart_tx_raw(uint8_t c)
     neo_kbd_poll_fast();
 }
 
+/* Burst up to 64 bytes into XR68M752 TX FIFO per LSR THR-empty check */
+static void uart_tx_burst(const uint8_t *buf, uint8_t len)
+{
+    while (len > 0U) {
+        uint8_t n = (len > 64U) ? 64U : len;
+        while ((uart_a[REG_LSR] & 0x20U) == 0U) {
+            neo_kbd_poll_fast();
+        }
+        len = (uint8_t)(len - n);
+        while (n--) {
+            uart_a[REG_RHR_THR] = *buf++;
+        }
+        neo_kbd_poll_fast();
+    }
+}
+
 static void uart_a_enable_hw_flow(void)
 {
     uint8_t saved_lcr;
@@ -180,8 +196,8 @@ static void mux_send_frame(uint8_t type, uint8_t chan, const uint8_t *pl, uint8_
     if (plen)
         memcpy(&m->tx_raw[2], pl, plen);
     elen = cobs_encode(m->tx_raw, (uint8_t)(2U + plen), m->tx_cobs);
-    for (i = 0U; i < elen; i++)
-        uart_tx_raw(m->tx_cobs[i]);
+    (void)i;
+    uart_tx_burst(m->tx_cobs, elen);
     uart_tx_raw(0x00U);
     irqrestore(irq);
 }
@@ -207,8 +223,11 @@ static void mux_send_credit(uint8_t chan)
     uint8_t p[2];
     if (!mux_active || chan < 1U || chan > NEO_MUX_CHANS)
         return;
+    /* Backpressure: hold credits while ttyinq has < 96 B free (MUX_INIT_CREDIT) */
+    if (ttyinq[chan].q_count >= (TTY_SIZ - 96U))
+        return;
     n = m->rx_unacked[chan];
-    if (!n || (n < MUX_CREDIT_THRESH && ttyinq[chan].q_count != 0))
+    if (!n)
         return;
     m->rx_unacked[chan] = 0U;
     p[0] = (uint8_t)n;
