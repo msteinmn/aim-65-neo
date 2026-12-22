@@ -74,7 +74,8 @@ a{color:inherit}
 @media(max-width:940px){.nav-links a:not(.cta):not(.keep){display:none}}
 
 /* hero */
-.hero{position:relative;z-index:1;min-height:100svh;display:flex;align-items:flex-end;padding:calc(var(--nav-h) + 44px) 0 58px;overflow:hidden}
+.fold{position:relative;z-index:1;min-height:100svh;display:flex;flex-direction:column}
+.hero{position:relative;z-index:1;flex:1 0 auto;min-height:0;display:flex;align-items:center;padding:calc(var(--nav-h) + 32px) 0 40px;overflow:hidden}
 .hero-media{position:absolute;inset:0;z-index:-1;overflow:hidden}
 .hero-media img{width:100%;height:116%;object-fit:cover;object-position:center 44%;filter:contrast(1.06) brightness(.60) saturate(.96);transform:translate3d(0,var(--py,0),0);will-change:transform}
 .hero-media::after{content:'';position:absolute;inset:0;
@@ -102,7 +103,7 @@ a{color:inherit}
 .hud{position:absolute;right:26px;top:calc(var(--nav-h) + 32px);display:grid;gap:7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--faint);text-align:right}
 .hud b{color:var(--phos);font-weight:600}
 @media(max-width:940px){.hud{display:none}}
-.cue{margin-top:44px;display:flex;align-items:center;gap:11px;font-family:var(--mono);font-size:10.5px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
+.cue{margin-top:28px;display:flex;align-items:center;gap:11px;font-family:var(--mono);font-size:10.5px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
 .cue i{display:block;width:1px;height:34px;background:linear-gradient(var(--phos),transparent);animation:cue 2s ease-in-out infinite}
 @keyframes cue{0%,100%{opacity:.3;transform:scaleY(.6)}50%{opacity:1;transform:scaleY(1)}}
 
@@ -335,6 +336,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
 
 <main>
   <!-- HERO -->
+  <div class="fold">
   <section class="hero" id="top">
     <div class="hero-media">
       <div class="hero-fb" id="heroFb">
@@ -379,6 +381,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
   </section>
 
   <div class="ticker" aria-hidden="true"><div class="ticker-row" id="ticker"></div></div>
+  </div>
 
   <!-- MACHINE -->
   <section class="sec machine" id="machine">
@@ -821,7 +824,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
             <span>FUZIX · FAT16 · READ-ONLY TOOLING</span>
           </div>
           <div class="sd-pills" aria-hidden="true">
-            <span class="sd-pill">dual_sd.img · 48.0 MB</span>
+            <span class="sd-pill">dual_sd.img · 64.0 MB</span>
             <span class="sd-pill fs">FUZIX</span>
             <span class="sd-pill">MBR #2 · LBA 65536</span>
             <span class="sd-pill ro">READ-ONLY</span>
@@ -835,7 +838,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
             <button class="sd-tab" id="sdTabSuperblock" role="tab" type="button" aria-selected="false" aria-controls="sdPaneSuperblock" data-sd-view="superblock">Superblock</button>
             <button class="sd-tab" id="sdTabPartitions" role="tab" type="button" aria-selected="false" aria-controls="sdPanePartitions" data-sd-view="partitions">Partitions</button>
           </div>
-          <span class="sd-meta" aria-hidden="true">Fuzix · 32768 blocks × 512 B · 89 files · 5 dirs</span>
+          <span class="sd-meta" aria-hidden="true">Fuzix · 65535 blocks × 512 B · 32 MiB · MBR/EBR</span>
         </div>
 
         <div class="sd-shot" id="sdShot" title="Click to view full size">
@@ -843,7 +846,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
             <img src="assets/img/sd-explorer-browser.png" alt="AIM-65 NEO SD-Card Explorer — Browser view showing the FUZIX /bin directory tree, POSIX file metadata, inode numbers, and per-file direct block list">
           </div>
           <div class="sd-pane" id="sdPaneDiskmap" role="tabpanel" aria-labelledby="sdTabDiskmap" data-sd-pane="diskmap">
-            <img src="assets/img/sd-explorer-diskmap.png" alt="AIM-65 NEO SD-Card Explorer — Disk map view showing the 32,768-block allocation bitmap, highlighted file extents, indirect blocks, and live hex block inspector">
+            <img src="assets/img/sd-explorer-diskmap.png" alt="AIM-65 NEO SD-Card Explorer — Disk map view showing the 65,535-block allocation bitmap, highlighted file extents, indirect blocks, and live hex block inspector">
           </div>
           <div class="sd-pane" id="sdPaneSuperblock" role="tabpanel" aria-labelledby="sdTabSuperblock" data-sd-pane="superblock">
             <img src="assets/img/sd-explorer-superblock.png" alt="AIM-65 NEO SD-Card Explorer — Superblock view decoding struct filesys fields, free-block stack s_free[], free-inode cache s_inode[], and raw superblock hex dump">
@@ -868,7 +871,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </button>
         <button class="la-feat sd-card rv" type="button" style="--c:var(--blue)" data-sd-card="diskmap">
           <b>DISK MAP</b>
-          <h3>32,768-block allocation bitmap</h3>
+          <h3>65,535-block allocation bitmap</h3>
           <p>Visualizes boot, superblock, inode table, file extents, indirect blocks, and free-list chains with a live per-block hex and text inspector.</p>
         </button>
         <button class="la-feat sd-card rv" type="button" style="--c:var(--violet)" data-sd-card="superblock">
@@ -878,8 +881,8 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </button>
         <button class="la-feat sd-card rv" type="button" style="--c:var(--amber)" data-sd-card="partitions">
           <b>PARTITIONS</b>
-          <h3>Dual-boot MBR partition table</h3>
-          <p>Decodes LBA 0 (0x55AA) to show both the FAT16 SD-DOS (0x06) and FUZIX (0x7F) partitions side by side with one-click volume switching.</p>
+          <h3>MBR &amp; EBR partition tables</h3>
+          <p>Decodes LBA 0 (0x55AA) and EBR chains for FAT16 SD-DOS (0x06), up to 4 primary FUZIX (0x7F) partitions (hda1–hda4), and logical volumes (hda5+) with one-click switching.</p>
         </button>
       </div>
     </div>
@@ -1053,9 +1056,9 @@ document.addEventListener("keydown",function(e){if(e.key==="Escape") closeLb();}
 (function(){
   var SD_META={
     browser:{title:"Browser",meta:"DIRECTORY TREE · POSIX METADATA · DIRECT BLOCKS · PREVIEW & DOWNLOAD"},
-    diskmap:{title:"Disk map",meta:"32,768-BLOCK BITMAP · FILE EXTENTS · INDIRECT BLOCKS · LIVE HEX INSPECTOR"},
+    diskmap:{title:"Disk map",meta:"65,535-BLOCK BITMAP · FILE EXTENTS · INDIRECT BLOCKS · LIVE HEX INSPECTOR"},
     superblock:{title:"Superblock",meta:"STRUCT FILESYS (MAGIC 12742) · FREE-BLOCK STACK · FREE-INODE CACHE · RAW HEX"},
-    partitions:{title:"Partitions",meta:"MASTER BOOT RECORD (LBA 0 · 0x55AA) · FAT16 SD-DOS + FUZIX DUAL-BOOT"}
+    partitions:{title:"Partitions",meta:"MBR (LBA 0 · 0x55AA) + EBR CHAINS · FAT16 + MULTI-PARTITION FUZIX (hda1–hda15)"}
   };
   var tabs=[].slice.call(document.querySelectorAll(".sd-tab"));
   var panes=[].slice.call(document.querySelectorAll(".sd-pane"));

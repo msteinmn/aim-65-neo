@@ -1,6 +1,6 @@
 # AIM-65 NEO SD-Card Explorer — User Manual
 
-Applies to build 2026-12-18.1 and later (MB-tiles patch + live view patch).
+Applies to build 2026-12-22.1 and later (multi-partition MBR/EBR, MB-tiles, and live view).
 A single-file, pure-standard-library, **read-only** web viewer for SD-card
 images containing Fuzix (blk512) and/or FAT16 filesystems.
 
@@ -10,9 +10,10 @@ images containing Fuzix (blk512) and/or FAT16 filesystems.
 
 - Opens an image file strictly read-only (mmap ACCESS_READ). It never writes
   to the image — safe to use on your only copy.
-- Finds volumes automatically: whole-image filesystems, MBR primary
-  partitions, extended (EBR) chains, and — as a fallback — scans the first
-  8 MB of the image for the Fuzix magic.
+- Finds volumes automatically: whole-image filesystems, all 4 MBR primary
+  partitions (`hda1`–`hda4`), chained extended/logical (EBR) partitions
+  (`hda5`–`hda15`), and — as a fallback — scans the first 8 MB of the image
+  for the Fuzix magic (deduplicated by byte offset).
 - Decodes Fuzix blk512 (little- and big-endian) and FAT16 (including long
   file names and deleted directory entries).
 - Serves a local web UI with five tabs: Browser, Disk map, Treemap,
@@ -41,11 +42,12 @@ Fixed port, no browser launch:
 
     python3 tools/SD-Card_explorer.py fuzix_sd.img --port 9000 --no-browser
 
-Headless check (no server): prints the volume structure, walks every path
-and replays all viewer operations — useful in scripts or to validate an
-image quickly:
+Headless check (no server): prints the MBR table and every decoded Fuzix
+and FAT16 volume, walks every path, and replays all viewer operations —
+useful in scripts or to validate single-OS, dual-boot, or multi-partition
+images quickly:
 
-    python3 tools/SD-Card_explorer.py fuzix_sd.img --dump
+    python3 tools/SD-Card_explorer.py build/dual_sd.img --dump
 
 ## 4. Command-line options
 
@@ -60,10 +62,11 @@ image quickly:
 
 ## 5. Startup output
 
-The terminal lists every decoded volume (label, blocks × block size,
-endianness, inode count) plus any warnings, then prints a line like:
+The terminal lists every decoded volume (including its Fuzix device name
+`hda1`–`hda4` or EBR `hda5`+, MBR/EBR slot, blocks × block size, endianness,
+and inode/entry count) plus any warnings, then prints a line like:
 
-    ➜  OPEN http://127.0.0.1:8765/   (build 2026-12-18.1 — shown in the page footer)
+    ➜  OPEN http://127.0.0.1:8765/   (build 2026-12-22.1 — shown in the page footer)
 
 Every failed click or request prints the real exception here — when in
 doubt, look at the terminal.
@@ -214,10 +217,19 @@ FAT copies, root entries, FAT size, totals — with its own hex dump.
 
 ## 12. Partitions tab
 
-The MBR at LBA 0: signature check (55 AA), the four entries with type name,
-boot flag, LBA start, length and size. Decoded Fuzix/FAT16 volumes get an
-**Open** button that switches the whole UI to that volume. Extended
-partitions are marked, and their EBR chain is followed automatically.
+Decodes the MBR at LBA 0 (signature check `55 AA`) and any chained Extended
+Boot Records (EBRs):
+
+- Shows every primary slot (`hda1`–`hda4`) plus all logical partitions
+  (`hda5`–`hda15`) discovered along an extended (`0x05`/`0x0F`/`0x85`) chain,
+  with columns for partition `#`, Fuzix device (`dev`), boot flag, type name,
+  LBA start, block count, size, and detected filesystem.
+- Supports up to all 4 primary Fuzix partitions (up to 65,535 blocks / ~32 MiB
+  each), mixed FAT16 + Fuzix dual-boot cards (such as `build/dual_sd.img`),
+  and logical Fuzix/FAT16 volumes in extended containers.
+- Every decoded Fuzix or FAT16 partition gets an **Open** button that switches
+  the whole UI to that volume, and the currently selected volume row is
+  highlighted.
 
 ## 13. Warnings reference
 
@@ -271,7 +283,7 @@ All GET unless noted. vol=N selects the volume, path=/… the object.
 |---------------------------|--------------------------------------|
 | /api/info                 | Image info + volume list + gen       |
 | /api/watch?gen=N          | Long-poll: blocks ≤20 s, returns on change |
-| /api/mbr                  | Partition table                      |
+| /api/mbr                  | MBR + EBR partitions (`dev`, `fstype`, `vol_id`) |
 | /api/tree?files=1         | Directory tree JSON                  |
 | /api/list?path=           | One directory                        |
 | /api/search?q=            | Name search (≤500 hits)              |
@@ -289,6 +301,9 @@ All GET unless noted. vol=N selects the volume, path=/… the object.
 
 - Superblock: block 1, magic 12742 (0x31C6) little-endian / 0xC631 big-endian.
 - Block 0 reserved for boot; block 1 superblock; blocks 2..s_isize-1 inode table.
+- Maximum Fuzix blk512 volume size: 65,535 blocks (~32 MiB at 512 B/block;
+  `s_fsize` and `blkno_t` are 16-bit and `0xFFFF` is `NULLBLK`). Default
+  `build/fuzix_sd.img` uses 65,535 blocks (`build/dual_sd.img` = 64 MiB total).
 - Inode: 64 bytes, 8 per 512-byte block. i_addr: 18 direct pointers +
   single-indirect (256 pointers) + double-indirect → max file ≈ 32 MB at
   512-byte blocks. Pointer 0 = hole (reads as zeros).

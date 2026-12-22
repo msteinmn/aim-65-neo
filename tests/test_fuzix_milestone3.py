@@ -280,7 +280,7 @@ def test_m3_multibank_exec_double_indirect_far_syscalls_and_fork(tmp_path: Path)
     extra_bins["mbtest"] = out_bin.read_bytes()
 
     sd_img = tmp_path / "m3_mbtest_sd.img"
-    mk_sdcard.build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra_bins)
+    mk_sdcard.build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra_bins)
 
     # Verify offline fsck accepts the newly written double-indirect inode
     raw = sd_img.read_bytes()

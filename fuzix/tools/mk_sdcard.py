@@ -4,7 +4,6 @@
 Compiles all C userland binaries via Calypsi (init, sh, echo, cat, ls) and
 formats an MBR + FUZIX v1 root filesystem on partition 1 (hda1) containing:
   /init
-  /tty1, /hda1
   /dev/tty1, /dev/hda1
   /bin/sh, /bin/echo, /bin/cat, /bin/ls
   /etc/motd, /README.txt
@@ -125,11 +124,13 @@ S_IFBLK = 0x6000
 
 def build_sd_image(
     out_path: Path,
-    fs_blocks: int = 4096,
+    fs_blocks: int = 8192,
     extra_bins: dict[str, bytes] | None = None,
     extra_files: dict[str, bytes] | None = None,
     include_man: bool | None = None,
 ) -> None:
+    if not (64 <= fs_blocks <= 65535):
+        raise ValueError(f"fs_blocks={fs_blocks} out of FUZIX 16-bit blk512 range (64..65535)")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     print("[1/3] Compiling FUZIX C userland binaries with Calypsi...")
@@ -236,8 +237,6 @@ def build_sd_image(
 
     # Populate files and devices
     init_ino = make_reg_file(bins["init"], S_IFREG | 0o755)
-    tty1_root_ino = make_dev_node(S_IFCHR | 0o666, BOOT_TTY)
-    hda1_root_ino = make_dev_node(S_IFBLK | 0o660, HDA1_DEV)
 
     dev_tty_ino  = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 0)
     dev_tty1_ino = make_dev_node(S_IFCHR | 0o666, (2 << 8) | 1)
@@ -250,6 +249,7 @@ def build_sd_image(
     dev_hda2_ino = make_dev_node(S_IFBLK | 0o660, HDA2_DEV)
     dev_hda3_ino = make_dev_node(S_IFBLK | 0o660, HDA3_DEV)
     dev_hda4_ino = make_dev_node(S_IFBLK | 0o660, HDA4_DEV)
+    dev_hda_logical = [(make_dev_node(S_IFBLK | 0o660, (0 << 8) | m), f"hda{m}") for m in range(5, 16)]
     dev_null_ino = make_dev_node(S_IFCHR | 0o666, 0x0400)
     dev_zero_ino = make_dev_node(S_IFCHR | 0o666, 0x0402)
     dev_proc_ino = make_dev_node(S_IFCHR | 0o444, 0x0403)
@@ -332,6 +332,7 @@ def build_sd_image(
         (dev_hda2_ino, "hda2"),
         (dev_hda3_ino, "hda3"),
         (dev_hda4_ino, "hda4"),
+        *dev_hda_logical,
         (dev_null_ino, "null"),
         (dev_zero_ino, "zero"),
         (dev_proc_ino, "proc"),
@@ -611,8 +612,6 @@ def build_sd_image(
     for dname, dino in root_sub_inos.items():
         root_entries.append((dino, dname))
     root_entries.extend([
-        (tty1_root_ino, "tty1"),
-        (hda1_root_ino, "hda1"),
         (readme_ino, "README.txt"),
     ])
     root_entries.extend(root_extra_entries)
@@ -652,7 +651,9 @@ def build_sd_image(
     struct.pack_into("<h", sb, 108, len(sb_free_inos))
     for k, ino in enumerate(sb_free_inos):
         struct.pack_into("<H", sb, 110 + k * 2, ino)
-    struct.pack_into("<I", sb, 210, int(time.time()))
+    now = int(time.time())
+    # offset 210: s_fmod (2 = FMOD_CLEAN), 211: s_timeh, 212..215: s_time
+    struct.pack_into("<BBI", sb, 210, 2, (now >> 32) & 0xFF, now & 0xFFFFFFFF)
     struct.pack_into("<HH", sb, 216, total_free_blks, len(all_free_inos))
 
     print(f"[3/3] Writing SD card image -> {out_path} ...")
@@ -684,8 +685,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Build bootable AIM-65 NEO FUZIX SD card image.")
     ap.add_argument("-o", "--output", type=Path, default=REPO_ROOT / "build" / "fuzix_sd.img",
                     help="Output SD image path (default: build/fuzix_sd.img)")
-    ap.add_argument("--blocks", type=int, default=32768,
-                    help="Filesystem size in 512-byte blocks (default: 32768 = 16 MiB partition)")
+    ap.add_argument("--blocks", type=int, default=65535,
+                    help="Filesystem size in 512-byte blocks (default: 65535 = 32 MiB max FUZIX blk512 partition)")
     args = ap.parse_args()
     extra: dict[str, bytes] = {}
     bin_dir = UDIR / "bin"

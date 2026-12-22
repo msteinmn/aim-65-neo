@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-BUILD      = '2026-12-18.1'
+BUILD      = '2026-12-22.1'
 MAGIC      = 12742
 MAGIC_BE   = 0xC631
 MAGIC_400  = 12743
@@ -667,45 +667,90 @@ class Fat16:
                 'user': self.label_info(), 'warnings': self.warnings, 'fmod': 0}
 
 
+def parse_mbr_entries(mm):
+    """Return (has_mbr, sig_hex, entries) covering all 4 primary MBR slots plus any EBR logical partitions."""
+    if len(mm) < 512:
+        return False, None, []
+    sig = bytes(mm[510:512])
+    if sig != b'\x55\xAA':
+        return False, sig.hex(), []
+    entries = []
+    ep_offset = 0
+    for i in range(4):
+        e = bytes(mm[446 + 16 * i:462 + 16 * i])
+        t = e[4]
+        start, count = struct.unpack_from('<II', e, 8)
+        ext = t in (0x05, 0x0F, 0x85)
+        if ext and start and not ep_offset:
+            ep_offset = start
+        entries.append({
+            'index': i, 'dev': f'hda{i + 1}', 'source': f'MBR #{i + 1}',
+            'boot': e[0], 'type': t,
+            'type_name': PART_NAMES.get(t, f'type 0x{t:02X}'),
+            'lba_start': start, 'lba_count': count, 'size_bytes': count * 512,
+            'extended': ext, 'logical': False,
+        })
+    if ep_offset:
+        br_offset, seen_ebrs, log_num = ep_offset, set(), 5
+        while br_offset and br_offset not in seen_ebrs and len(seen_ebrs) < 50:
+            seen_ebrs.add(br_offset)
+            off = br_offset * 512
+            if off + 512 > len(mm):
+                break
+            br = bytes(mm[off:off + 512])
+            if br[510:512] != b'\x55\xAA':
+                break
+            next_ebr = 0
+            for i in range(4):
+                e = br[446 + 16 * i:462 + 16 * i]
+                t = e[4]
+                start, count = struct.unpack_from('<II', e, 8)
+                if t == 0 or start == 0:
+                    continue
+                if t in (0x05, 0x0F, 0x85):
+                    next_ebr = ep_offset + start
+                    continue
+                abs_lba = br_offset + start
+                entries.append({
+                    'index': log_num - 1, 'dev': f'hda{log_num}', 'source': f'EBR #{log_num}',
+                    'boot': e[0], 'type': t,
+                    'type_name': PART_NAMES.get(t, f'type 0x{t:02X}'),
+                    'lba_start': abs_lba, 'lba_count': count, 'size_bytes': count * 512,
+                    'extended': False, 'logical': True,
+                })
+                log_num += 1
+            br_offset = next_ebr
+    return True, sig.hex(), entries
+
+
 def scan_volumes(mm, forced=None):
     cands = []
     if forced is not None:
         cands.append((forced, f'manual offset {forced}'))
     else:
         cands.append((0, 'whole image'))
-        if len(mm) >= 512 and mm[510:512] == b'\x55\xAA':
-            ep_offset, br_offset, seen = 0, 0, 0
-            while seen < 50:
-                br = bytes(mm[br_offset * 512:br_offset * 512 + 512])
-                if len(br) < 512 or br[510:512] != b'\x55\xAA':
-                    break
-                next_ebr = 0
-                for i in range(4):
-                    e = br[446 + 16 * i:462 + 16 * i]
-                    t = e[4]
-                    start, count = struct.unpack_from('<II', e, 8)
-                    if t == 0 or start == 0:
-                        continue
-                    if t in (0x05, 0x0F, 0x85):
-                        if seen == 0:
-                            ep_offset = start
-                        next_ebr = ep_offset + start
-                        continue
-                    abs_lba = br_offset + start
-                    tn = PART_NAMES.get(t, f'type 0x{t:02X}')
-                    cands.append((abs_lba * 512, f'MBR #{i+1} · {tn} · LBA {abs_lba}'))
-                seen += 1
-                if not next_ebr:
-                    break
-                br_offset = next_ebr
-    vols = []
+        has_mbr, _sig, entries = parse_mbr_entries(mm)
+        if has_mbr:
+            for p in entries:
+                if p['type'] == 0 or p['lba_start'] == 0 or p['extended']:
+                    continue
+                cands.append((
+                    p['lba_start'] * 512,
+                    f"{p['dev']} · {p['source']} · {p['type_name']} · LBA {p['lba_start']}",
+                ))
+    vols, seen_bases = [], set()
     for base, label in cands:
+        if base in seen_bases:
+            continue
         try:
-            vols.append(Fuzix(mm, base, label)); continue
+            vols.append(Fuzix(mm, base, label))
+            seen_bases.add(base)
+            continue
         except FSError:
             pass
         try:
             vols.append(Fat16(mm, base, label))
+            seen_bases.add(base)
         except FSError:
             continue
     if not vols and forced is None:
@@ -900,31 +945,24 @@ def inodeblock_payload(fs, b):
 
 def mbr_payload():
     mm = IMG.mm
-    out = {'has_mbr': False, 'signature': None, 'image_size': len(mm), 'partitions': []}
-    if len(mm) >= 512:
-        sig = bytes(mm[510:512])
-        out['signature'] = sig.hex()
-        out['has_mbr'] = (sig == b'\x55\xAA')
-        for i in range(4):
-            e = bytes(mm[446 + 16 * i:462 + 16 * i])
-            t = e[4]
-            start, count = struct.unpack_from('<II', e, 8)
-            p = {'index': i, 'boot': e[0], 'type': t,
-                 'type_name': PART_NAMES.get(t, f'type 0x{t:02X}'),
-                 'lba_start': start, 'lba_count': count, 'size_bytes': count * 512,
-                 'is_fuzix': False, 'vol_id': None, 'extended': t in (0x05, 0x0F, 0x85)}
-            if t != 0 and start != 0 and not p['extended']:
-                off = start * 512 + 512
-                if off + 2 <= len(mm):
-                    mg = struct.unpack_from('<H', mm, off)[0]
-                    if mg in (MAGIC, MAGIC_BE):
-                        p['is_fuzix'] = True
-                        for vi, v in enumerate(IMG.vols):
-                            if v.base == start * 512:
-                                p['vol_id'] = vi
-                                break
-            out['partitions'].append(p)
-    return out
+    has_mbr, sig_hex, entries = parse_mbr_entries(mm)
+    vol_by_base = {v.base: (vi, v) for vi, v in enumerate(IMG.vols)}
+    parts = []
+    for e in entries:
+        p = dict(e, is_fuzix=False, fstype=None, vol_id=None)
+        if p['type'] != 0 and p['lba_start'] != 0 and not p['extended']:
+            hit = vol_by_base.get(p['lba_start'] * 512)
+            if hit is not None:
+                vi, v = hit
+                p['vol_id'] = vi
+                p['fstype'] = getattr(v, 'fstype', 'fuzix')
+                p['is_fuzix'] = (p['fstype'] == 'fuzix')
+            else:
+                off = p['lba_start'] * 512 + 512
+                if off + 2 <= len(mm) and struct.unpack_from('<H', mm, off)[0] in (MAGIC, MAGIC_BE):
+                    p['is_fuzix'] = True
+        parts.append(p)
+    return {'has_mbr': has_mbr, 'signature': sig_hex, 'image_size': len(mm), 'partitions': parts}
 
 def treemap_payload(fs, path):
     lp = list_payload(fs, path)
@@ -1068,10 +1106,14 @@ def do_dump(path, forced):
     img = Image(path, forced)
     print('volumes:', len(img.vols))
     for i, fs in enumerate(img.vols):
-        print(f'\n[{i}] {fs.label} base={fs.base} endian={"LE" if fs.endian == "<" else "BE"} '
-              f'bs={fs.bs} isize={fs.isize} fsize={fs.fsize} shift={fs.shift} '
-              f'n_inodes={fs.n_inodes} fmod={fs.fmod}')
-        print(f'    nfree={fs.nfree} ninode={fs.ninode} tfree={fs.tfree} tinode={fs.tinode}')
+        if getattr(fs, 'fstype', 'fuzix') == 'fuzix':
+            print(f'\n[{i}] {fs.label} base={fs.base} endian={"LE" if fs.endian == "<" else "BE"} '
+                  f'bs={fs.bs} isize={fs.isize} fsize={fs.fsize} shift={fs.shift} '
+                  f'n_inodes={fs.n_inodes} fmod={fs.fmod}')
+            print(f'    nfree={fs.nfree} ninode={fs.ninode} tfree={fs.tfree} tinode={fs.tinode}')
+        else:
+            print(f'\n[{i}] {fs.label} base={fs.base} fstype=fat16 bs={fs.bs} '
+                  f'totsec={fs.totsec} clusters={fs.count_clusters} entries={fs.n_inodes}')
         w = fs.walk()
         print('    paths:', len(w))
         for p, ino, m in w:
@@ -2153,18 +2195,18 @@ async function loadPart(){
     $('#mbrnote').innerHTML=d.has_mbr?'Partition table at byte 446 (4 × 16 bytes). Both Fuzix and FAT16 partitions are decoded and browseable.':
       'No MBR partition table — whole image treated as one filesystem.';
     const th=$('#parttable thead'),tb=$('#parttable tbody');
-    th.innerHTML='<tr><th>#</th><th>boot</th><th>type</th><th class="num">LBA start</th><th class="num">blocks</th><th class="num">size</th><th>filesystem</th></tr>';
+    th.innerHTML='<tr><th>#</th><th>dev</th><th>boot</th><th>type</th><th class="num">LBA start</th><th class="num">blocks</th><th class="num">size</th><th>filesystem</th></tr>';
     tb.innerHTML='';
     d.partitions.forEach(p=>{
       const tr=document.createElement('tr');
-      const vol=state.info.volumes.find(v=>v.base===p.lba_start*512);
+      const vol=(p.vol_id!==null&&p.vol_id!==undefined)?state.info.volumes[p.vol_id]:state.info.volumes.find(v=>v.base===p.lba_start*512);
       if(vol&&vol.id===state.vol)tr.classList.add('active');
       let fs;
       if(p.type===0)fs='<span class="dim">empty</span>';
       else if(p.extended)fs='<span class="dim">extended (EBR)</span>';
       else if(vol)fs=`<span style="color:var(--phos)">${vol.fstype==='fat16'?'FAT16':'Fuzix'} ✓</span> <button class="btn partopen" data-v="${vol.id}">Open</button>`;
       else fs=`<span class="dim">${esc(p.type_name)} — not decoded</span>`;
-      tr.innerHTML=`<td class="num">${p.index+1}</td><td class="dim">${p.boot===0x80?'yes':'—'}</td>
+      tr.innerHTML=`<td class="num">${p.index+1}</td><td class="dim">${esc(p.dev||('hda'+(p.index+1)))}</td><td class="dim">${p.boot===0x80?'yes':'—'}</td>
         <td class="dim">0x${p.type.toString(16).padStart(2,'0')} · ${esc(p.type_name)}</td>
         <td class="num">${p.lba_start.toLocaleString()}</td><td class="num">${p.lba_count.toLocaleString()}</td>
         <td class="num">${p.size_bytes?human(p.size_bytes):'—'}</td><td>${fs}</td>`;

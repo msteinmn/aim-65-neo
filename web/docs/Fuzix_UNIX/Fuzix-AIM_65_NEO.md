@@ -17,7 +17,7 @@ This document describes *what FUZIX on the AIM-65 NEO gives you*—its architect
 | **Floating Point & RTC** | Preemption-safe Flash Bank `$25` Shared Math ROM (`Math_ROM.raw`) with Math Direct Page context switching, runtime-switchable Teensy 4.1 HW FPU acceleration (`/bin/fpu`, `<math.h>`, `<neo_math.h>`), and DS3231M hardware RTC sync. |
 | **Consoles & Multi-User** | Multi-user `init`/`getty`/`login` (`root` + `neo`), on-demand `SIGUSR1` TTY spawning, in-kernel **NEO-MUX v1** 4-TTY multiplexing over UART A (`/dev/tty1`–`/dev/tty4`), and standalone local console `/dev/tty5` (RP2040 80x24 LCD + CH9350 USB keyboard). |
 | **Userland & Native Dev** | 92 userland binaries (+ 3 hard links): MicroPython v1.29.0 (`/bin/python`), native 65C816 toolchain (`as`, `ld`, `ar`, `make`, `nm`, `osize`, `dumprelocs`), V7 `/bin/sh`, line-editing `/bin/fsh`, `vile`, `fleamacs`, `less`, `dosread`, `fpu`, and 161 on-target `man` pages. |
-| **Storage & Verification** | Automated 16 MiB single-OS (`build/fuzix_sd.img` via `make fuzix`) and macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD images; **50 system tests + 11 native toolchain tests** passing across `test_fuzix_{boot,userland,flash_boot,hardening,milestone2,milestone3,math_rom,login,mux,asm_toolchain}.py`. |
+| **Storage & Verification** | Automated 32 MiB (`65,535`-block) single-OS (`build/fuzix_sd.img` via `make fuzix`) and 64 MiB macOS-mountable dual-boot (`build/dual_sd.img` via `make dual-sd`) SD images; **50 system tests + 11 native toolchain tests** passing across `test_fuzix_{boot,userland,flash_boot,hardening,milestone2,milestone3,math_rom,login,mux,asm_toolchain}.py`. |
 
 ---
 
@@ -28,7 +28,7 @@ This document describes *what FUZIX on the AIM-65 NEO gives you*—its architect
 | 65C816 native mode | The CPU's own bank registers act as the MMU — each process gets a private 64 K map with no external mapper |
 | 2 MB RAM | 32 x 64 K physical banks (`MAX_MAPS = 31` / 1,984 KiB user RAM available to processes), supporting both single-bank processes and multi-bank executables (>56 KiB, up to 16 logical banks). **Swapping is unnecessary** — the port's least-finished area simply does not apply |
 | 512 KB shared Flash | Bank `$27` XIP FUZIX kernel (`build/rom/Fuzix_ROM.raw` at `$270000–$27FFFF`): 48.7 KiB (`49,820 B`) of 16-bit `--code-model=compact` kernel code executes directly in place from Flash (`$27:1000..$27:D29B`, `11,620 B` free, including the `/dev/tty5` CH9350 + RP2040 LCD driver), while only **1,914 bytes** of Bank `$00` trampolines, `cdata`, `switch`, and vectors (CRC16-CCITT verified) are unpacked via `MVN` on cold boot or `SD> FUZIX [1-4]` (hold ESC at reset to stay in Monitor) — freeing Bank `$00` SRAM for a 48-block (24 KiB) disk buffer cache (`NBUFS = 48`). Shared 16 KiB `Math_ROM.raw` lives in Bank `$25` (`$250000–$253FFF`); Bank `$26` remains free for `FLASHRAW` |
-| SD card | Pre-populated 32,768-block (16 MiB) FUZIX root filesystem (`build/fuzix_sd.img` via `make fuzix`, `hda1`), or macOS-mountable dual-boot card (`build/dual_sd.img` via `make dual-sd`: Partition 1 = FAT16 SD-DOS, Partition 2 = FUZIX `hda2`, preserved across `SD> INIT` and Monitor `8`) |
+| SD card | Pre-populated 65,535-block (~32 MiB, maximum `blk512` volume size) FUZIX root filesystem (`build/fuzix_sd.img` via `make fuzix`, `hda1`), or 64 MiB macOS-mountable dual-boot card (`build/dual_sd.img` via `make dual-sd`: Partition 1 = FAT16 SD-DOS, Partition 2 = 32 MiB FUZIX `hda2`, preserved across `SD> INIT` and Monitor `8`) |
 | DUART channel A | Primary serial console (`/dev/tty1`) + in-kernel **NEO-MUX v1** COBS multiplexer supporting 4 concurrent virtual terminals (`/dev/tty1`–`/dev/tty4`, `NEO_MUX_CHANS = 4`, with `tty2`–`tty4` spawned on demand via `SIGUSR1`) over the single USB bridge |
 | DUART channel B | Committed to the SC18IM704 I2C bridge — shared atomically (`di()`/`irqrestore()`) between the DS3231M hardware RTC (`$68`) and the RP2040 80x24 VT100 SPI LCD display (`$42`), paired with the CH9350L USB keyboard (`$00:A080` / `IRQ4B`) as on-demand standalone console `/dev/tty5` (`NUM_DEV_TTY = 5`); not free for SLIP |
 | VIA 65C22 | System tick (`100 Hz`, implemented) |
@@ -221,40 +221,137 @@ What it does not give you, and why:
 ## 9. Storage and file handling
 
 - **Filesystem limits:** UZI-derived v1 filesystem with **30-character filenames**, hard links, permissions, 16-bit block numbers (**up to 65,535 blocks / 32 MiB per filesystem** at 512 B/block), **4 concurrent mounts** (`NMOUNTS = 4`), and a **48-buffer (24 KiB) block cache** (`NBUFS = 48` in Bank `$00`, enabled by Bank `$27` kernel XIP)
-- **Partition table & device nodes:** `fuzix/tools/mk_sdcard.py` pre-creates `/dev/hda` (whole disk, major 0 minor 0) and `/dev/hda1`–`/dev/hda4` (minors 1–4). `Kernel/dev/blkdev.h` parses up to `MAX_PARTITIONS = 15` (MBR primary + EBR extended partitions), while `fuzix/platform-neo/config.h` sets `SD_DRIVE_COUNT = 1` and `MAX_BLKDEV = 1`
-- **On-target & FAT interop utilities:** `mkfs` (`mkfs [-f] device isize fsize`), `fsck`, `fsck-fuzix`, `mount`, `umount`, `df`, `du`, `dd`, and FAT16 read/list access via `dosread`/`dosdir` (with `doswrite`/`dosdel` available upstream for SD-DOS card exchange)
-- **Build-time card population:** `make fuzix` invokes `fuzix/tools/mk_sdcard.py` (default `--blocks 32768`, 16 MiB `hda1` at LBA 2048) to write `/init`, `/bin` (92 binaries + 3 hard links), `/dev`, `/etc`, `/tmp`, `/usr/include` (`math.h`, `neo_math.h`, `math_syms.inc`), `/usr/lib` (`makemacros`, `makeactions`, `python`), and `/usr/man` (`161` manual pages + `whatis` index) into `build/fuzix_sd.img`; `make dual-sd` (`tools/build_dual_sd.py`) builds a dual-boot MBR image with Partition 1 = FAT16 (SD-DOS / macOS Finder) and Partition 2 = FUZIX (`/dev/hda2`)
+- **Partition table & device nodes:** `fuzix/tools/mk_sdcard.py` pre-creates `/dev/hda` (whole disk, major 0 minor 0), `/dev/hda1`–`/dev/hda15` (minors 1–15, covering primary MBR slots `hda1`–`hda4` and EBR logical partitions `hda5`–`hda15`), and `/dev/dosA`–`/dev/dosB` (aliases to `hda1`/`hda2` for the FAT16 `dos*` tools). `Kernel/dev/mbr.c` parses up to `MAX_PARTITIONS = 15`, while `fuzix/platform-neo/config.h` sets `SD_DRIVE_COUNT = 1` and `MAX_BLKDEV = 1`
+- **On-target & FAT interop utilities:** `mkfs` (`mkfs device isize fsize`), `fsck`, `fsck-fuzix`, `mount`, `umount`, `sync`, `df`, `du`, `dd`, and full FAT16 read/write/list/delete access via `dosdir`, `dosread`, `doswrite`, and `dosdel` (drive letters `A` -> `/dev/dosA` = `hda1`, `B` -> `/dev/dosB` = `hda2`)
+- **Build-time card population & host inspection:** `make fuzix` invokes `fuzix/tools/mk_sdcard.py` (default `--blocks 65535`, ~32 MiB `hda1` at LBA 2048) to write `/init`, `/bin` (92 binaries + 3 hard links), `/dev`, `/etc`, `/tmp`, `/usr/include` (`math.h`, `neo_math.h`, `math_syms.inc`), `/usr/lib` (`makemacros`, `makeactions`, `python`), and `/usr/man` (`161` manual pages + `whatis` index) into `build/fuzix_sd.img`; `make dual-sd` (`tools/build_dual_sd.py`) builds a 64 MiB dual-boot MBR image with Partition 1 = FAT16 (SD-DOS / macOS Finder) and Partition 2 = 32 MiB FUZIX (`/dev/hda2`). On the host, `tools/SD-Card_explorer.py` opens images read-only and decodes FAT16, all 4 primary FUZIX partitions (`hda1`–`hda4`), and chained EBR logical partitions (`hda5`+)
 
-### 9.1 Enlarging `hda1` (up to the 32 MiB FUZIX volume ceiling)
+### Partition limits and card layouts (why each limit exists)
 
-Because FUZIX uses 16-bit block indices (`uint16_t`), a single FUZIX filesystem scales up to **65,535 blocks (~32 MiB)**:
+Three independent limits govern how much storage you can put on one SD card:
 
-1. Generate an enlarged root SD image on the host:
+1. **Single-filesystem ceiling — 65,535 blocks (~32 MiB):** FUZIX `blk512` stores `s_fsize` and `blkno_t` as 16-bit unsigned integers (`uint16_t`) with `NULLBLK = 0xFFFF`, so valid block indices are `0..65534` (`65,535 × 512 B = 32,767.5 KiB`).
+2. **MBR primary slots — 4 (`hda1`–`hda4`):** Standard MBR partition tables hold 4 primary entries. On a dual-boot card, `hda1` (FAT16) leaves 3 primary slots (`hda2`–`hda4`) for FUZIX; a FUZIX-only card can use all 4 (`hda1`–`hda4`).
+3. **Total partitions vs. concurrent mounts — 15 (`MAX_PARTITIONS`) vs. 4 (`NMOUNTS`):** Placing an extended container (`0x05`/`0x0F`) in MBR slot 4 unlocks logical partitions `hda5`–`hda15` via chained Extended Boot Records (EBRs). Up to **4 FUZIX filesystems** can be mounted simultaneously (`NMOUNTS = 4`); additional partitions are swapped in and out with `umount`/`mount`. Because FAT16 is accessed with `dosdir`/`dosread` rather than `mount`, a FAT16 partition does **not** consume any of the 4 mount slots.
+
+| Card layout | Partition slots | Max FUZIX partitions | Max FUZIX capacity | Max mounted at once |
+|---|---|---|---|---|
+| **Dual-boot (primary only)** | `hda1` FAT16 + `hda2`–`hda4` FUZIX | 3 | 96 MiB | 3 |
+| **FUZIX-only (primary only)** | `hda1`–`hda4` FUZIX | 4 | 128 MiB | 4 |
+| **Dual-boot + Extended (EBR)** | `hda1` FAT16 + `hda2`–`hda3` FUZIX + `hda4` Ext (`hda5`–`hda15`) | 13 | 416 MiB | 4 (swap via `mount`/`umount`) |
+| **FUZIX-only + Extended (EBR)** | `hda1`–`hda3` FUZIX + `hda4` Ext (`hda5`–`hda15`) | 14 | 448 MiB | 4 (swap via `mount`/`umount`) |
+
+### 9.1 Default 32 MiB `hda1` sizing and custom partition sizes
+
+Because FUZIX `blk512` stores `s_fsize` and `blkno_t` as 16-bit unsigned integers (`uint16_t`, with `NULLBLK = 0xFFFF`), **65,535 blocks (`32,767.5 KiB` ≈ 32 MiB)** is the hard single-filesystem ceiling (valid block indices `0..65534`; `65536` overflows 16 bits):
+
+1. `make fuzix` and `fuzix/tools/mk_sdcard.py` now default to **`--blocks 65535`** (~32 MiB, leaving ~29.6 MiB / ~60,580 blocks free after staging userland and man pages). Override `--blocks` if you want a smaller image:
    ```sh
-   .venv/bin/python3 fuzix/tools/mk_sdcard.py --blocks 65535
+   .venv/bin/python3 fuzix/tools/mk_sdcard.py                  # default: 65535 blocks (~32 MiB)
+   .venv/bin/python3 fuzix/tools/mk_sdcard.py --blocks 16384   # custom: 8 MiB rootfs
    ```
 2. Boot or flash `build/fuzix_sd.img` (`./run_sim.sh --sd-image build/fuzix_sd.img`) and verify free space and metadata integrity on target:
    ```sh
    df
    echo n | fsck -a /dev/hda1
    ```
-3. For dual-boot cards (`make dual-sd`), Partition 1 stays FAT16 (`0x06`) for SD-DOS/macOS Finder while Partition 2 (`0x7F`, mounted as `/dev/hda2`) can likewise be sized up to 65,535 blocks.
+3. For dual-boot cards (`make dual-sd`), Partition 1 stays FAT16 (`0x06`) for SD-DOS/macOS Finder while Partition 2 (`0x7F`, mounted as `/dev/hda2`) inherits the 65,535-block (~32 MiB) FUZIX image, giving a 64 MiB dual-boot image (`build/dual_sd.img`).
 
-### 9.2 Adding, formatting, and mounting extra partitions (`hda2`–`hda4`) or additional disks
+### 9.2 Adding, formatting, and mounting primary partitions (`hda2`–`hda4`) or additional disks
 
-To grow total FUZIX storage past 32 MiB on a single SD card, add primary MBR partitions (`hda2`–`hda4`, up to 32 MiB each, within the `NMOUNTS = 4` active mount limit):
+To grow total FUZIX storage past 32 MiB on a single SD card, add primary MBR partitions (`hda2`–`hda4`, up to 32 MiB each, up to 128 MiB across 4 primary slots, within the `NMOUNTS = 4` concurrent mount limit):
 
-1. **Allocate MBR partition entries** (`0x7F` for FUZIX, `0x06` for FAT16) after the end of `hda1` (aligned to 2,048-sector boundaries) using host `fdisk`/`sfdisk` or a small Python MBR packer.
-2. **Format, verify, and mount on FUZIX** (note `mkfs` takes `isize` inode blocks *before* `fsize` total 512-byte blocks — e.g. `1024` inode blocks = 8,174 inodes on a `65535`-block / 32 MiB partition):
+1. **Allocate MBR partition entries** (`0x7F` for FUZIX, `0x06` for FAT16) after the end of `hda1` (aligned to 2,048-sector boundaries) using host `fdisk`/`sfdisk` or a Python MBR packer.
+2. **Format, verify, mount, and unmount on FUZIX** (note `mkfs` takes `isize` inode blocks *before* `fsize` total 512-byte blocks — e.g. `1024` inode blocks = 8,174 inodes on a `65535`-block / 32 MiB partition):
    ```sh
    mkfs /dev/hda2 1024 65535
    fsck -a /dev/hda2
    mkdir /mnt
    mount /dev/hda2 /mnt
    df
+
+   # Flush dirty buffers and unmount cleanly before swapping volumes or powering off
+   cd /
+   sync
+   umount /dev/hda2          # or: umount /mnt
    ```
-3. **Auto-mount or inspect:** Add `/dev/hda2 /mnt fuzix rw 0 0` to `/etc/fstab` for persistent mounts, or inspect a FAT16 partition without mounting via `dosdir /dev/hda2`.
+3. **Auto-mount or inspect:** Add `/dev/hda2 /mnt fuzix rw 0 0` to `/etc/fstab` for persistent mounts, see Section 9.4 for accessing FAT16 partitions with `dosdir`/`dosread`, or inspect all primary partitions read-only on the host with `.venv/bin/python3 tools/SD-Card_explorer.py <image>`.
 4. **Additional physical disks (`hdb`):** Because `SD_DRIVE_COUNT = 1` and `MAX_BLKDEV = 1` in `fuzix/platform-neo/config.h` (and the CPLD exposes one hardware SPI SD chip-select), adding a second physical drive is not a runtime `mount` step alone—it requires a second chip-select path (e.g. VIA bit-banged SPI CS), raising `SD_DRIVE_COUNT`/`MAX_BLKDEV`, creating `/dev/hdb*` nodes (`mknod`), and rebuilding the Bank `$27` kernel.
+
+### 9.3 Creating and using logical partitions (`hda5`–`hda15`) via Extended Boot Records (EBR)
+
+If you need more than 4 partitions on a single SD card (for example, FAT16 SD-DOS + FUZIX root + several 32 MiB data/project volumes), `Kernel/dev/mbr.c` supports **one MBR extended partition** (`0x05` or `0x0F`, typically in MBR slot 4) containing a linked chain of **logical partitions numbered `hda5` through `hda15`** (`MAX_PARTITIONS = 15`, up to 32 MiB each):
+
+* **Boot numbering:** When `mbr.c` enters the extended partition chain, logical partition numbering always starts at **`hda5`** (even if primary slots `hda2`–`hda3` are unused) and prints each discovered partition (`hda1 hda2 ... hda5 hda6`) during kernel boot.
+* **Concurrent mount limit:** Up to 4 filesystems can be mounted at the same time (`NMOUNTS = 4` — e.g. `/` plus 3 extra volumes); additional logical partitions remain available to `mount`/`umount` on demand.
+
+#### Step 1: Create the extended + logical partitions on the host
+
+Extend the SD image file (or partition a physical SD card) so there is room after the existing partitions, then add an extended container (`type 0x05`) in MBR slot 4 plus one or more logical partitions (`type 0x7F`, each `<= 65535` sectors).
+
+On Linux (or Docker) with `sfdisk` appending to an existing image (example: `hda1` FAT16 + `hda2` FUZIX root ending at LBA 131070, adding an extended container at LBA 133120 with two 32 MiB logical partitions `hda5` and `hda6`):
+
+```sh
+# Grow dual_sd.img from 64 MiB to 132 MiB (enough for two extra 32 MiB logical volumes)
+truncate -s 132M build/dual_sd.img
+
+# Inspect existing primary table, then append MBR slot 4 (extended) + logical hda5 & hda6
+sfdisk --append build/dual_sd.img <<'EOF'
+133120,135168,5
+135168,65535,7f
+202752,65535,7f
+EOF
+```
+
+On macOS (where `sfdisk` is not installed by default), you can write the MBR slot 4 extended entry and EBR chain directly with Python: each EBR sector ends with `0x55AA`, its first 16-byte entry (`+0x1BE`) gives the logical partition's **offset relative to that EBR sector** (e.g. `2048` sectors) and size (`<= 65535`), and its second entry (`+0x1CE`, type `0x05`) gives the next EBR's **offset relative to the start of the extended container** (`0` on the last EBR).
+
+#### Step 2: Format, mount, and swap `/dev/hda5`–`/dev/hda15` in FUZIX
+
+`mk_sdcard.py` pre-creates `/dev/hda` and `/dev/hda1`–`/dev/hda15` (block major `0`, minors `0..15`), so logical partitions discovered by `mbr.c` at boot are ready to format and mount immediately:
+
+```sh
+# Verify logical partition device nodes exist
+ls -l /dev/hda5 /dev/hda6
+
+# Format (isize=1024 inode blocks, fsize=65535 total blocks = ~32 MiB), check, and mount
+mkfs /dev/hda5 1024 65535
+fsck -a /dev/hda5
+mkdir /data
+mount /dev/hda5 /data
+df
+
+# Swap to another logical partition without exceeding NMOUNTS = 4
+cd /
+sync
+umount /dev/hda5
+mount /dev/hda6 /data
+```
+
+To inspect primary (`hda1`–`hda4`) and logical (`hda5`+) partitions together on the host without booting FUZIX, open the image in `tools/SD-Card_explorer.py`:
+
+```sh
+.venv/bin/python3 tools/SD-Card_explorer.py build/dual_sd.img
+```
+
+### 9.4 Accessing FAT16 partitions from FUZIX (`dosdir` / `dosread` / `doswrite` / `dosdel`)
+
+FUZIX does not mount FAT16 into the VFS tree with `mount`; instead, FAT16 volumes (such as Partition 1 `/dev/hda1` on `build/dual_sd.img`, shared with SD-DOS and macOS Finder) are accessed via the pre-installed `dos*` utilities using drive letters mapped to `/dev/dosA` (`hda1`) and `/dev/dosB` (`hda2`). Because FAT16 volumes are never mounted by the kernel, **they do not consume any of the 4 `NMOUNTS` slots**:
+
+```sh
+# List the root directory and a subdirectory on Drive A (/dev/dosA -> /dev/hda1)
+dosdir A
+dosdir A EXAMPLES
+
+# Copy a file from FAT16 into FUZIX
+dosread A EXAMPLES/GAUSS.FOR > /tmp/gauss.for
+
+# Write a FUZIX file to FAT16 and delete it again
+echo hello > /tmp/hello.txt
+doswrite A HELLO.TXT /tmp/hello.txt
+dosread A HELLO.TXT
+dosdel A HELLO.TXT
+```
+
+* **Drive letter mapping:** `mk_sdcard.py` creates `/dev/dosA` (major 0, minor 1 = `hda1`, the default dual-boot FAT16 partition) and `/dev/dosB` (major 0, minor 2 = `hda2`). All four tools (`dosdir`, `dosread`, `doswrite`, `dosdel`) are hard-linked to `/bin/dosread` and pre-installed on `build/fuzix_sd.img`.
 
 ---
 
@@ -269,20 +366,7 @@ Upstream builds 6502/65C816 with cc65, which has **no float and no 64-bit long l
 
 ---
 
-## 11. Applications, games and emulation
-
-- **`cpm` — a CP/M emulator running as a FUZIX user process**, plus `cpmfs` (CP/M filesystem shell) and `cpnet`
-- **ZX80 and ZX81 emulators** as ordinary processes
-- `dw` (DriveWire), `plato`, `db`
-- `cave` (Colossal Cave), Scott Adams `adv01`–`adv14`, Brian Howarth `myst01`–`myst11`
-- `fweep` (Z-machine, z1–z8), `l9x` (Level 9), `qrun` (Quill)
-- `startrek` `hamurabi` `dopewars` `sok` `2048` `sudoku` `yuk` `cent` `invaders` `moo` `ttt` `fortune` `cowsay`
-
-On the NEO this means the machine can host an emulated CP/M box, an emulated ZX81 and a native C program **at the same time**, in separate 64 K banks, scheduled by a Unix kernel.
-
----
-
-## 12. What makes FUZIX special — especially here
+## 11. What makes FUZIX special — especially here
 
 - **Real Unix on a 6502-family CPU.** `fork`, pipes, setuid, cron and the authentic Bourne shell on hardware the world assumes is CP/M-only.
 - **No MMU required.** On the 65C816 the bank registers *are* the memory manager. The NEO's flat 2 MB is directly usable as 32 banks.
@@ -298,13 +382,13 @@ On the NEO this means the machine can host an emulated CP/M box, an emulated ZX8
 
 ---
 
-## 13. FUZIX API vs Linux API
+## 12. FUZIX API vs Linux API
 
 **Rule of thumb:** if a C program runs on a strict POSIX-1990 system (classic BSD, MINIX 2, SysV), it runs on FUZIX. If it *requires* Linux, it does not — you rewrite the Linux-specific parts, not the POSIX parts.
 
 FUZIX deliberately implements the 1979–1990 Unix surface. Linux implements that same surface plus thirty years of accretion. The gap is a design choice, not a defect.
 
-### 13.1 Identical or near-identical
+### 12.1 Identical or near-identical
 
 | Area | Shared surface |
 |---|---|
@@ -319,7 +403,7 @@ FUZIX deliberately implements the 1979–1990 Unix surface. Linux implements tha
 | IPC | `pipe`, `dup`/`dup2`, FIFOs |
 | Sockets | BSD socket API via `netd`: `socket`, `bind`, `connect`, `send`, `recv` |
 
-### 13.2 Linux-only facilities — what they're for, and how hard they'd be to add
+### 12.2 Linux-only facilities — what they're for, and how hard they'd be to add
 
 Effort: **S** = days, **M** = weeks, **L** = months/architectural, **XL** = effectively out of scope. "→ poll" means it mostly waits on `select`/`poll`, which is already moving upstream.
 
@@ -358,7 +442,7 @@ The honest grouping:
 - **Architecture-blocked:** `mmap` and `clone`/pthreads fight the 64 KB bank model itself.
 - **Deliberately out of scope:** kernel TCP/IP, namespaces, seccomp — wrong trade for an 8-bit Unix.
 
-### 13.3 Practical consequences on the NEO
+### 12.3 Practical consequences on the NEO
 
 - **Portable C89/C99 plus POSIX.1-1990** builds with a matching crt0 and libc. This is the sweet spot for Calypsi-generated code.
 - **Event loops using `select`** — track the upstream work; until it lands, poll with `O_NDELAY`.
@@ -367,7 +451,7 @@ The honest grouping:
 - **`mmap`-heavy designs** — `open`/`read` into buffers.
 - **Socket code** — works, but throughput is bounded by user-space uIP and there are no zero-copy paths.
 
-### 13.4 What would be most valuable to add
+### 12.4 What would be most valuable to add
 
 Ranked by value **to the NEO specifically**, not by generality.
 
@@ -396,7 +480,7 @@ Ranked by value **to the NEO specifically**, not by generality.
 
 ---
 
-## 14. Honest limits
+## 13. Honest limits
 
 - No `ptrace`, most of `ulimit`, no symbolic links
 - Multi-bank executables are capped at 16 logical banks per binary (31 physical banks system-wide), `sbrk()` heap grows only within logical bank 0 (`$1000..$EFFF`), `fork()` caches up to 1,344 static relocations and does not scan dynamically written far pointers inside extra RAM banks (`lb > 0`)
@@ -408,7 +492,7 @@ Ranked by value **to the NEO specifically**, not by generality.
 
 ---
 
-## 15. First session quick reference
+## 14. First session quick reference
 
 ### Building and cold-booting from Flash Bank `$27`
 
@@ -465,7 +549,7 @@ At the `login: ` prompt, sign in as `root` (UID 0, full hardware/system access) 
 
 ---
 
-## 16. Package sets
+## 15. Package sets
 
 FUZIX ships selectable package manifests so a target takes only what it needs:
 
@@ -483,7 +567,7 @@ With 2 MB of RAM and an SD card, the NEO has no reason to trim: take the full se
 
 ---
 
-## 17. Sources
+## 16. Sources
 
 - `ReleaseNotes-0.5.md`, `README.md` — FUZIX 0.5 status, processor and platform lists
 - `Kernel/cpu-65c816/README` — bank-register MMU model and application-space rules

@@ -1,0 +1,18 @@
+diff --git a/Applications/util/umount.c b/Applications/util/umount.c
+index 1d973e6a..d37797ee 100644
+--- a/Applications/util/umount.c
++++ b/Applications/util/umount.c
+@@ -124,9 +124,11 @@ int main(int argc, char *argv[])
+ 		if (umount(dev) == 0) {
+ 			queue_rm_mtab(dev);
+ 			rewrite_mtab();
+-		} else
++		} else {
+ 			perror("umount");
+-		return 1;
++			err = 1;
++		}
++		return err;
+ 	}
+ 	return err;
+ }

@@ -38,7 +38,7 @@ def test_m2_31bank_concurrency_16mib_fs_and_toolkit(tmp_path: Path) -> None:
     out = _run_userland_session(tmp_path, cmds, max_steps=65_000_000)
     assert "2048KiB total RAM, 1984KiB available to processes (31 processes max)" in out, out
     assert "TERM=vt100" in out, out
-    assert "32254" in out or "30433" in out, out
+    assert "65021" in out or "32254" in out or "30433" in out, out
     assert "/tmp/m2_a" in out and "/tmp/m2_b" in out, out
     assert "50" in out, out
     assert "CLEAR_OK" in out, out
