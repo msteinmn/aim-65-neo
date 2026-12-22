@@ -115,6 +115,10 @@ typedef struct {
     uint16_t  rt_line_getc;
     uint16_t  used_mask;
     uint8_t   use_math_rom;
+#ifdef FORT_TARGET_FUZIX
+    uint16_t rt_mrom_in;
+    uint16_t rt_mrom_out;
+#endif
 
     /* Emitted 32-bit runtime entry points (16-bit Bank $02 offsets) */
     uint16_t  rt_neg32_a;

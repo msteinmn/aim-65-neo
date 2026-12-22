@@ -41,8 +41,19 @@ static void em24(Num32Ctx *c, uint32_t v) {
 static void op_jsr(Num32Ctx *c, uint16_t addr)  { em8(c, 0x20); em16(c, addr); }
 static void op_jsl(Num32Ctx *c, uint32_t vec)   { em8(c, 0x22); em24(c, vec); }
 static void op_call_math(Num32Ctx *c, uint16_t local_addr, uint32_t rom_vec) {
-    if (c->rt->use_math_rom) op_jsl(c, rom_vec);
-    else op_jsr(c, local_addr);
+    if (c->rt->use_math_rom) {
+#ifdef FORT_TARGET_FUZIX
+        if (c->rt->rt_mrom_in != 0u) {
+            op_jsr(c, c->rt->rt_mrom_in);
+            op_jsl(c, rom_vec);
+            op_jsr(c, c->rt->rt_mrom_out);
+            return;
+        }
+#endif
+        op_jsl(c, rom_vec);
+    } else {
+        op_jsr(c, local_addr);
+    }
 }
 static void op_jmp(Num32Ctx *c, uint16_t addr)  { em8(c, 0x4C); em16(c, addr); }
 static void op_rts(Num32Ctx *c)                 { em8(c, 0x60); }
@@ -93,6 +104,7 @@ static uint16_t lbr_begin(Num32Ctx *c, uint8_t cond_op) {
 /* =========================================================================
  * 1. 32-bit Integer Math: neg32_a, mul32, divmod32, cmp32, pow32
  * ========================================================================= */
+#ifndef FORT_ON_FUZIX
 static void emit_int32_math(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3;
 
@@ -274,6 +286,8 @@ static void emit_int32_math(Num32Ctx *c) {
 /* =========================================================================
  * 2. 32-bit Integer I/O: print_i32, print_i32_w, read_i32, read_i32_w
  * ========================================================================= */
+#endif /* !FORT_ON_FUZIX */
+
 static void emit_int32_io(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3, p4;
 
@@ -440,6 +454,7 @@ static void emit_int32_io(Num32Ctx *c) {
 /* =========================================================================
  * 3. IEEE-754 Conversions & Comparisons: i32_to_f32, f32_to_i32, fcmp
  * ========================================================================= */
+#ifndef FORT_ON_FUZIX
 static void emit_f32_conv_cmp(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3;
 
@@ -1054,6 +1069,8 @@ static void emit_f32_sqrt_pow(Num32Ctx *c) {
 /* =========================================================================
  * 7. Float Output (Fw.d + List-Directed) & Input (READ * + Fw.d)
  * ========================================================================= */
+#endif /* !FORT_ON_FUZIX */
+
 static void emit_f32_print(Num32Ctx *c) {
     uint16_t p_loop, p1, p2, p3;
 
@@ -1655,6 +1672,7 @@ static void emit_f32_read(Num32Ctx *c) {
  *     All IEEE-754 constants are exact 32-bit hex bit patterns for 100%
  *     bit-identical host/native codegen.
  * ========================================================================= */
+#ifndef FORT_ON_FUZIX
 static void op_pha16(Num32Ctx *c) { em8(c, 0x48); }
 static void op_pla16(Num32Ctx *c) { em8(c, 0x68); }
 
@@ -2241,6 +2259,8 @@ static void emit_f32_transcendentals(Num32Ctx *c) {
     }
 }
 
+#endif /* !FORT_ON_FUZIX */
+
 void cg_num32_emit_runtime(CompilerState *cs, CgNum32RT *rt) {
     Num32Ctx ctx;
     uint16_t m = rt->used_mask;
@@ -2259,6 +2279,7 @@ void cg_num32_emit_runtime(CompilerState *cs, CgNum32RT *rt) {
         return;
     }
 
+#ifndef FORT_ON_FUZIX
     /* Standalone / Math ROM build: expand transitive dependencies */
     if (m & (N32_F32_SQRT | N32_F32_TRIG | N32_F32_EXP | N32_F32_LOG |
              N32_F32_ATAN | N32_F32_PRINT | N32_F32_READ)) {
@@ -2282,4 +2303,5 @@ void cg_num32_emit_runtime(CompilerState *cs, CgNum32RT *rt) {
     }
     if (m & N32_F32_PRINT) emit_f32_print(&ctx);
     if (m & N32_F32_READ)  emit_f32_read(&ctx);
+#endif /* !FORT_ON_FUZIX */
 }

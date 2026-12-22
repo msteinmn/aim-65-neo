@@ -1,0 +1,34 @@
+FORT(1)
+## NAME
+fort - AIM-65 NEO Fortran 77 Subset compiler (FOR-NEO)
+
+## SYNOPSIS
+*fort* [-c|--check] [-v] [-o out] [--target=fuzix|pgz] input.for [output]
+
+## DESCRIPTION
+*fort* compiles fixed-form ANSI Fortran 77 Subset source files directly to
+native 65C816 FUZIX *0x80A8* executables. Output files are automatically
+marked executable (*chmod 0755*).
+
+Compiled programs use Flash Bank *$25* (*Math_ROM.raw*) for 32-bit integer
+and IEEE-754 *REAL* arithmetic and transcendental intrinsics (*SQRT*, *SIN*,
+*COS*, *TAN*, *EXP*, *LOG*, *LOG10*, *ATAN*, *ATAN2*), automatically using
+the Teensy 4.1 HW FPU when enabled via *fpu(1)*.
+
+Sequential Fortran file I/O (*OPEN*, *CLOSE*, *READ*, *WRITE*, *REWIND*,
+*BACKSPACE*, *ENDFILE*, *INQUIRE*) maps directly to FUZIX POSIX system calls.
+
+## OPTIONS
+- *-c*, *--check* - Parse and type-check only; do not write an executable
+- *-v*, *--verbose* - Print compilation unit and symbol summary
+- *-o out* - Write executable to *out* (default strips *.for* extension)
+- *--target=fuzix* - Emit FUZIX *0x80A8* executable (default on FUZIX)
+- *--target=pgz* - Emit Monitor/SD-DOS *.PGZ* binary
+
+## EXAMPLES
+- *fort hello.for* - Compile *hello.for* to *./hello*
+- *fort sieve.for -o /tmp/sieve* - Compile to */tmp/sieve*
+- *fpu run hw /tmp/sieve* - Execute with Teensy 4.1 HW FPU enabled
+
+## SEE ALSO
+fpu(1), neofpu(4), python(1), fuzix-neo(7)

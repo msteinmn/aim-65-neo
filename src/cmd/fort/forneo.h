@@ -451,6 +451,9 @@ typedef struct {
     uint8_t    check_only;
     uint8_t    verbose;
     uint8_t    standalone;
+#ifdef FORT_TARGET_FUZIX
+    uint8_t    target_fuzix;
+#endif
 
     /* Statement buffer & tokens */
     char       stmt_buf[FN_LINE_BUF_SZ];
@@ -562,5 +565,9 @@ int      cg_finalize_and_write(CompilerState *cs, const char *out_path);
 int      pgz_write_file(CompilerState *cs, const char *path,
                         uint32_t load_addr, const uint8_t *code, uint32_t code_len,
                         uint32_t entry_addr);
+#ifdef FORT_TARGET_FUZIX
+int      fuzix_write_file(CompilerState *cs, const char *path,
+                          const uint8_t *code, uint32_t code_len);
+#endif
 
 #endif /* FORNEO_H */

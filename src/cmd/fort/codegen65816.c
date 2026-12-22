@@ -11,15 +11,59 @@
  *   $02:8000 .. $02:FFFF  Static Unit Data (Dummy Ptr Tables + Locals + Arrays)
  * ========================================================================= */
 
-#define CG_CODE_MAX        18432
-#define CG_DATA_BASE      0x8000u
-#define CG_DATA_LIMIT     0xFD00u
-#define CG_IO_LINE_BUF    0xFD00u
-#define CG_STR_TMP        0xFE00u
+#ifdef FORT_TARGET_FUZIX
+#ifdef FORT_ON_FUZIX
+#define CG_CODE_MAX         18432
+#else
+#define CG_CODE_MAX         24576
+#endif
+#define CG_IS_FUZIX(cs)     ((cs)->target_fuzix)
+#define CG_EFF_LINE_BUF(cs) (CG_IS_FUZIX(cs) ? CG_FUZIX_LINE_BUF : CG_IO_LINE_BUF)
+#define CG_EFF_STR_TMP(cs)  (CG_IS_FUZIX(cs) ? CG_FUZIX_STR_TMP  : CG_STR_TMP)
+#else
+#define CG_CODE_MAX         18432
+#define CG_IS_FUZIX(cs)     (0)
+#define CG_EFF_LINE_BUF(cs) (CG_IO_LINE_BUF)
+#define CG_EFF_STR_TMP(cs)  (CG_STR_TMP)
+#endif
+#define CG_DATA_BASE        0x8000u
+#define CG_DATA_LIMIT       0xFD00u
+#define CG_IO_LINE_BUF      0xFD00u
+#define CG_STR_TMP          0xFE00u
+#define CG_FUZIX_CODE_BASE  0x1010u
+#define CG_FUZIX_DATA_BASE  0x7000u
+#define CG_FUZIX_DATA_LIM   0xE600u
+#define CG_FUZIX_UNIT_TBL   0xE600u
+#define CG_FUZIX_UNIT_SZ    64u
+#define CG_FUZIX_UNIT_SLOTS 8u
+#define CG_FUZIX_LINE_BUF   0xEA00u
+#define CG_FUZIX_STR_TMP    0xEC00u
+#define CG_FUZIX_PATH_BUF   0xED00u
+#define CG_FUZIX_SEEK_OFF   0xEE00u
+#define CG_FUZIX_IO_CH      0xEE04u
+#define CG_FUZIX_CUR_FD     0xEE06u
+#define FUZIX_SYS_EXIT      0u
+#define FUZIX_SYS_OPEN      1u
+#define FUZIX_SYS_CLOSE     2u
+#define FUZIX_SYS_UNLINK    6u
+#define FUZIX_SYS_READ      7u
+#define FUZIX_SYS_WRITE     8u
+#define FUZIX_SYS_LSEEK     9u
+#define FUZIX_O_RDONLY      0x0000u
+#define FUZIX_O_WRONLY      0x0001u
+#define FUZIX_O_RDWR        0x0002u
+#define FUZIX_O_CREAT       0x0100u
+#define FUZIX_O_TRUNC       0x0400u
+
 #define CG_MAX_DO_FRAMES      16
 #define CG_MAX_CALL_FIXUPS    128
+#ifdef FORT_ON_FUZIX
+#define CG_MAX_COMMON_FIXUPS  256
+#define CG_MAX_N32_FIXUPS     128
+#else
 #define CG_MAX_COMMON_FIXUPS  512
 #define CG_MAX_N32_FIXUPS     512
+#endif
 #define CG_MAX_BASE_FIXUPS    128
 
 #define RT_BASE_CHAR_OPS      0x0001u
@@ -131,6 +175,10 @@ typedef struct {
     uint16_t rt_unit_getc;
     uint16_t unit_tbl_off;
     uint16_t rt_io_flush_to_in;
+#ifdef FORT_TARGET_FUZIX
+    uint16_t rt_mrom_in;
+    uint16_t rt_mrom_out;
+#endif
     uint16_t rt_io_seek_zero;
     uint16_t rt_io_seek_end;
     uint16_t rt_io_backspace;
@@ -229,9 +277,10 @@ static void br_back(CompilerState *cs, uint8_t opcode, uint16_t target) {
 
 static uint16_t alloc_data(CompilerState *cs, uint16_t bytes) {
     uint16_t addr = g_cg.data_ptr;
-    if ((uint32_t)addr + bytes > CG_DATA_LIMIT) {
-        fn_error(cs, DIAG_LIMIT, 0, "Static Fortran data exceeds Bank $02 limit");
-        return CG_DATA_BASE;
+    uint16_t lim = CG_IS_FUZIX(cs) ? CG_FUZIX_DATA_LIM : CG_DATA_LIMIT;
+    if ((uint32_t)addr + bytes > lim) {
+        fn_error(cs, DIAG_LIMIT, 0, "Static Fortran data exceeds bank limit");
+        return CG_IS_FUZIX(cs) ? CG_FUZIX_DATA_BASE : CG_DATA_BASE;
     }
     g_cg.data_ptr = (uint16_t)(addr + bytes);
     return addr;
@@ -239,6 +288,7 @@ static uint16_t alloc_data(CompilerState *cs, uint16_t bytes) {
 
 /* Common 65C816 opcode helpers (16-bit M/X mode) */
 static void op_lda_imm(CompilerState *cs, uint16_t v) { em8(cs, 0xA9); em16(cs, v); }
+
 static void op_lda_abs(CompilerState *cs, uint16_t a) { em8(cs, 0xAD); em16(cs, a); }
 static void op_lda_dp(CompilerState *cs, uint8_t d)   { em8(cs, 0xA5); em8(cs, d); }
 static void op_lda_ind(CompilerState *cs, uint8_t d)  { em8(cs, 0xB2); em8(cs, d); }
@@ -408,9 +458,17 @@ static uint32_t n32_math_rom_vec(uint8_t rt_id) {
 }
 
 static void op_jsr_n32(CompilerState *cs, uint8_t rt_id) {
-    if (!cs->standalone) {
+    if (g_cg.num32.use_math_rom) {
         uint32_t rom_vec = n32_math_rom_vec(rt_id);
         if (rom_vec != 0UL) {
+#ifdef FORT_TARGET_FUZIX
+            if (g_cg.num32.rt_mrom_in != 0u) {
+                op_jsr(cs, g_cg.num32.rt_mrom_in);
+                op_jsl(cs, rom_vec);
+                op_jsr(cs, g_cg.num32.rt_mrom_out);
+                return;
+            }
+#endif
             op_jsl(cs, rom_vec);
             return;
         }
@@ -468,6 +526,39 @@ static uint16_t emit_jmp_if_zero(CompilerState *cs) {
 static void cg_init_prologue(CompilerState *cs) {
     uint16_t p_loop = 0, p1 = 0;
     (void)p_loop; (void)p1;
+
+    if (CG_IS_FUZIX(cs)) {
+        /* FUZIX 0x80A8 entry at $1010: E=0, DP=$0600, SP=$0FFF, PBR=u_page */
+        em8(cs, 0xC2); em8(cs, 0x38);       /* REP #$38 (16-bit A/X/Y, binary) */
+        em8(cs, 0x4B); em8(cs, 0xAB);       /* PHK ; PLB (DBR = u_page) */
+        em8(cs, 0x64); em8(cs, DP_LAST_CR);
+        em8(cs, 0x64); em8(cs, DP_IO_MODE);
+        em8(cs, 0x64); em8(cs, DP_IO_EOF);
+        em8(cs, 0x64); em8(cs, DP_IO_ERR);
+        em8(cs, 0xA2);
+        g_cg.bss_len_patch = g_cg.pc;
+        em16(cs, 0);
+        p1 = br_begin(cs, 0xF0);
+        p_loop = g_cg.pc;
+        em8(cs, 0xCA); em8(cs, 0xCA);
+        em8(cs, 0x9E); em16(cs, CG_FUZIX_DATA_BASE);
+        br_back(cs, 0xD0, p_loop);
+        br_end(p1);
+        /* Zero 8-slot FUZIX unit table ($E600..$E7FF) */
+        em8(cs, 0xA2); em16(cs, CG_FUZIX_UNIT_SZ * CG_FUZIX_UNIT_SLOTS);
+        p_loop = g_cg.pc;
+        em8(cs, 0xCA); em8(cs, 0xCA);
+        em8(cs, 0x9E); em16(cs, CG_FUZIX_UNIT_TBL);
+        br_back(cs, 0xD0, p_loop);
+        em8(cs, 0x20); g_cg.data_init_jsr_patch = g_cg.pc; em16(cs, 0);
+        em8(cs, 0x20); g_cg.main_jsr_patch = g_cg.pc; em16(cs, 0);
+        /* rt_exit: _exit(0) via FUZIX BRK #$00 */
+        g_cg.rt_exit = g_cg.pc;
+        em8(cs, 0xA2); em16(cs, 0x0000);    /* LDX #0 (status) */
+        op_lda_imm(cs, FUZIX_SYS_EXIT);     /* LDA #0 (_exit)  */
+        em8(cs, 0x00); em8(cs, 0x00);       /* BRK #$00        */
+        return;
+    }
 
     /* ---- 1. Entry Prologue ($02:0000) ---- */
     em8(cs, 0x18); em8(cs, 0xFB);       /* CLC ; XCE (native mode) */
@@ -530,6 +621,210 @@ static void cg_init_prologue(CompilerState *cs) {
 static void cg_init_math(CompilerState *cs) {
     uint16_t p_loop = 0, p1 = 0, p2 = 0;
     (void)p_loop; (void)p1; (void)p2;
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) {
+        /* ---- 2b. FUZIX rt_unit_putc (console fd=1, file CG_FUZIX_CUR_FD, or internal mode=3) ---- */
+        g_cg.rt_unit_putc = g_cg.pc;
+        {
+            uint16_t br_not_if, br_cr, br_lf, br_clmp, br_nomax;
+            uint16_t br_file_fd, br_do_wr, br_wr_ok;
+            em8(cs, 0x48);                      /* PHA (save char) */
+            op_lda_dp(cs, DP_IO_MODE);
+            em8(cs, 0xC9); em16(cs, 0x0003u);
+            br_not_if = br_begin(cs, 0xD0);     /* BNE not_internal */
+            em8(cs, 0x68);                      /* PLA */
+            em8(cs, 0x29); em16(cs, 0x00FFu);
+            em8(cs, 0xC9); em16(cs, 0x000Du);
+            br_cr = br_begin(cs, 0xF0);
+            em8(cs, 0xC9); em16(cs, 0x000Au);
+            br_lf = br_begin(cs, 0xF0);
+            em8(cs, 0x5A);                      /* PHY */
+            em8(cs, 0xA4); em8(cs, DP_IF_POS);
+            em8(cs, 0xC4); em8(cs, DP_IF_LEN);
+            br_clmp = br_begin(cs, 0xB0);
+            em8(cs, 0xE2); em8(cs, 0x20);
+            em8(cs, 0x91); em8(cs, DP_IF_PTR);
+            em8(cs, 0xC2); em8(cs, 0x20);
+            em8(cs, 0xE6); em8(cs, DP_IF_POS);
+            op_lda_dp(cs, DP_IF_POS);
+            op_cmp_dp(cs, DP_OUT_MAX);
+            br_nomax = br_begin(cs, 0x90);
+            op_sta_dp(cs, DP_OUT_MAX);
+            br_end(br_nomax);
+            br_end(br_clmp);
+            em8(cs, 0x7A);                      /* PLY */
+            br_end(br_cr);
+            br_end(br_lf);
+            em8(cs, 0x60);                      /* RTS */
+
+            br_end(br_not_if);
+            em8(cs, 0x68);                      /* PLA (char) */
+            em8(cs, 0xDA); em8(cs, 0x5A);       /* PHX ; PHY */
+            em8(cs, 0xE2); em8(cs, 0x20);       /* SEP #$20 */
+            em8(cs, 0x8D); em16(cs, CG_FUZIX_IO_CH);
+            em8(cs, 0xC2); em8(cs, 0x30);       /* REP #$30 */
+            op_lda_dp(cs, DP_IO_MODE);
+            br_file_fd = br_begin(cs, 0xD0);    /* BNE use_file_fd */
+            em8(cs, 0xA2); em16(cs, 0x0001u);   /* LDX #1 (stdout) */
+            br_do_wr = br_begin(cs, 0x80);
+            br_end(br_file_fd);
+            em8(cs, 0xAE); em16(cs, CG_FUZIX_CUR_FD); /* LDX abs:CUR_FD */
+            br_end(br_do_wr);
+            em8(cs, 0xF4); em16(cs, 0x0001u);   /* PEA #1 (len) */
+            em8(cs, 0xA0); em16(cs, CG_FUZIX_IO_CH);
+            op_lda_imm(cs, FUZIX_SYS_WRITE);
+            em8(cs, 0x00); em8(cs, 0x00);       /* BRK #$00 */
+            em8(cs, 0x7A);                      /* PLY (drop len) */
+            em8(cs, 0xC2); em8(cs, 0x30);       /* REP #$30 */
+            em8(cs, 0xE0); em16(cs, 0x0000u);   /* CPX #0 */
+            br_wr_ok = br_begin(cs, 0xF0);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, DP_IO_ERR);
+            br_end(br_wr_ok);
+            em8(cs, 0x7A); em8(cs, 0xFA);       /* PLY ; PLX */
+            em8(cs, 0x60);                      /* RTS */
+        }
+
+        /* ---- 2c. FUZIX rt_unit_getc (console fd=0, file CG_FUZIX_CUR_FD, or internal mode=3) ---- */
+        g_cg.rt_unit_getc = g_cg.pc;
+        {
+            uint16_t br_not_if, br_eof_if, br_first_cr;
+            uint16_t br_do_rd, br_ret_cr, br_file_fd, br_call_rd;
+            uint16_t br_rd_err, br_rd_eof;
+            op_lda_dp(cs, DP_IO_MODE);
+            em8(cs, 0xC9); em16(cs, 0x0003u);
+            br_not_if = br_begin(cs, 0xD0);     /* BNE not_internal */
+            em8(cs, 0x5A);                      /* PHY */
+            em8(cs, 0xA4); em8(cs, DP_IF_POS);
+            em8(cs, 0xC4); em8(cs, DP_IF_LEN);
+            br_eof_if = br_begin(cs, 0xB0);
+            em8(cs, 0xE6); em8(cs, DP_IF_POS);
+            em8(cs, 0xB1); em8(cs, DP_IF_PTR);
+            em8(cs, 0x29); em16(cs, 0x00FFu);
+            em8(cs, 0x7A);
+            em8(cs, 0x60);
+            br_end(br_eof_if);
+            br_first_cr = br_begin(cs, 0xF0);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, DP_IO_EOF);
+            br_end(br_first_cr);
+            em8(cs, 0xE6); em8(cs, DP_IF_POS);
+            op_lda_imm(cs, 0x000Du);
+            em8(cs, 0x7A);
+            em8(cs, 0x60);
+
+            br_end(br_not_if);
+            op_lda_dp(cs, DP_IO_EOF);
+            br_do_rd = br_begin(cs, 0xF0);      /* BEQ do_read */
+            em8(cs, 0xE6); em8(cs, DP_IO_EOF);
+            op_lda_dp(cs, DP_IO_EOF);
+            em8(cs, 0x29); em16(cs, 0x0001u);
+            br_ret_cr = br_begin(cs, 0xF0);
+            op_lda_imm(cs, 0x0030u);            /* '0' */
+            em8(cs, 0x60);
+            br_end(br_ret_cr);
+            op_lda_imm(cs, 0x000Du);            /* CR */
+            em8(cs, 0x60);
+
+            br_end(br_do_rd);
+            em8(cs, 0xDA); em8(cs, 0x5A);       /* PHX ; PHY */
+            op_lda_dp(cs, DP_IO_MODE);
+            br_file_fd = br_begin(cs, 0xD0);    /* BNE use_file_fd */
+            em8(cs, 0xA2); em16(cs, 0x0000u);   /* LDX #0 (stdin) */
+            br_call_rd = br_begin(cs, 0x80);
+            br_end(br_file_fd);
+            em8(cs, 0xAE); em16(cs, CG_FUZIX_CUR_FD);
+            br_end(br_call_rd);
+            em8(cs, 0xF4); em16(cs, 0x0001u);   /* PEA #1 (len) */
+            em8(cs, 0xA0); em16(cs, CG_FUZIX_IO_CH);
+            op_lda_imm(cs, FUZIX_SYS_READ);
+            em8(cs, 0x00); em8(cs, 0x00);       /* BRK #$00 */
+            em8(cs, 0x7A);                      /* PLY (drop len) */
+            em8(cs, 0xC2); em8(cs, 0x30);       /* REP #$30 */
+            em8(cs, 0xE0); em16(cs, 0x0000u);   /* CPX #0 */
+            br_rd_err = br_begin(cs, 0xD0);     /* BNE read_err */
+            em8(cs, 0xC9); em16(cs, 0x0000u);   /* CMP #0 (bytes read) */
+            br_rd_eof = br_begin(cs, 0xF0);     /* BEQ read_eof */
+            em8(cs, 0x7A); em8(cs, 0xFA);       /* PLY ; PLX */
+            op_lda_abs(cs, CG_FUZIX_IO_CH);
+            em8(cs, 0x29); em16(cs, 0x00FFu);
+            em8(cs, 0x60);
+
+            br_end(br_rd_err);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, DP_IO_ERR);
+            br_end(br_rd_eof);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, DP_IO_EOF);
+            em8(cs, 0x7A); em8(cs, 0xFA);       /* PLY ; PLX */
+            op_lda_imm(cs, 0x0030u);
+            em8(cs, 0x60);
+        }
+
+        /* ---- 2d. FUZIX rt_fuzix_lookup_unit (stored in g_cg.rt_io_flush_to_in) ----
+         * Input:  DP_T0 = unit_num + 1
+         * Output: C=0 found (Y=DP_T3=slot offset 0..448); C=1 not found (Y=DP_T3=free or 0xFFFF) */
+        g_cg.rt_io_flush_to_in = g_cg.pc;
+        {
+            uint16_t lp, br_hit, br_nz, br_have_free;
+            op_lda_imm(cs, 0xFFFFu);
+            op_sta_dp(cs, DP_T2);
+            em8(cs, 0xA0); em16(cs, 0x0000u);   /* LDY #0 */
+            lp = g_cg.pc;
+            em8(cs, 0xB9); em16(cs, CG_FUZIX_UNIT_TBL);
+            op_cmp_dp(cs, DP_T0);
+            br_hit = br_begin(cs, 0xF0);        /* BEQ found */
+            em8(cs, 0xC9); em16(cs, 0x0000u);
+            br_nz = br_begin(cs, 0xD0);         /* BNE next */
+            op_lda_dp(cs, DP_T2);
+            em8(cs, 0xC9); em16(cs, 0xFFFFu);
+            br_have_free = br_begin(cs, 0xD0);
+            em8(cs, 0x84); em8(cs, DP_T2);      /* STY dp:T2 */
+            br_end(br_have_free);
+            br_end(br_nz);
+            em8(cs, 0x98);                      /* TYA */
+            em8(cs, 0x18);
+            em8(cs, 0x69); em16(cs, CG_FUZIX_UNIT_SZ);
+            em8(cs, 0xA8);                      /* TAY */
+            em8(cs, 0xC0); em16(cs, CG_FUZIX_UNIT_SZ * CG_FUZIX_UNIT_SLOTS);
+            br_back(cs, 0x90, lp);              /* BCC lp */
+            op_lda_dp(cs, DP_T2);
+            op_sta_dp(cs, DP_T3);
+            em8(cs, 0xA8);                      /* TAY */
+            em8(cs, 0x38);                      /* SEC */
+            em8(cs, 0x60);                      /* RTS */
+            br_end(br_hit);
+            em8(cs, 0x84); em8(cs, DP_T3);      /* STY dp:T3 */
+            em8(cs, 0x18);                      /* CLC */
+            em8(cs, 0x60);                      /* RTS */
+        }
+
+        /* ---- 2e. FUZIX Bank $25 Math ROM register bridge (DP=$0600 <-> $00:1020..$00:102B) ----
+         * Preemption-safe: FUZIX tricks.s saves/restores $00:1000..$00:105E per process,
+         * and Bank $25 Math ROM runs Teensy HW FPU trampolines atomically under SEI/PLP. */
+        g_cg.rt_mrom_in = g_cg.pc;
+        em8(cs, 0x48);                                          /* PHA */
+        op_lda_dp(cs, DP_A32_LO); em8(cs, 0x8F); em24(cs, 0x001020UL);
+        op_lda_dp(cs, DP_A32_HI); em8(cs, 0x8F); em24(cs, 0x001022UL);
+        op_lda_dp(cs, DP_B32_LO); em8(cs, 0x8F); em24(cs, 0x001024UL);
+        op_lda_dp(cs, DP_B32_HI); em8(cs, 0x8F); em24(cs, 0x001026UL);
+        em8(cs, 0x68);                                          /* PLA */
+        em8(cs, 0x60);                                          /* RTS */
+
+        g_cg.rt_mrom_out = g_cg.pc;
+        em8(cs, 0x08);                                          /* PHP (preserve CMP flags) */
+        em8(cs, 0x48);                                          /* PHA (preserve CMP A) */
+        em8(cs, 0xC2); em8(cs, 0x30);                           /* REP #$30 */
+        em8(cs, 0xAF); em24(cs, 0x001020UL); op_sta_dp(cs, DP_A32_LO);
+        em8(cs, 0xAF); em24(cs, 0x001022UL); op_sta_dp(cs, DP_A32_HI);
+        em8(cs, 0xAF); em24(cs, 0x001028UL); op_sta_dp(cs, DP_R32_LO);
+        em8(cs, 0xAF); em24(cs, 0x00102AUL); op_sta_dp(cs, DP_R32_HI);
+        em8(cs, 0x68);                                          /* PLA */
+        em8(cs, 0x28);                                          /* PLP */
+        em8(cs, 0x60);                                          /* RTS */
+    } else
+#endif /* FORT_TARGET_FUZIX */
+    {
     /* ---- 2b. rt_unit_putc: Write byte in A to UART (DP_IO_MODE==0) or SD slot (1..2) ----
      * Preserves X and Y; guarantees M=0, X=0 on exit; latches C=1 errors in DP_IO_ERR. */
     g_cg.rt_unit_putc = g_cg.pc;
@@ -701,6 +996,8 @@ static void cg_init_math(CompilerState *cs) {
         op_jsl_sddos(cs, VEC_SD_SEEK);
         em8(cs, 0xC2); em8(cs, 0x30);       /* REP #$30 (preserves C!) */
         em8(cs, 0x60);                      /* RTS */
+    }
+
     }
 
     /* ---- 3. rt_mul16: A = DP_T1 * DP_T0 (16x16->16) ---- */
@@ -960,7 +1257,7 @@ static void cg_init_char_ops(CompilerState *cs) {
     em8(cs, 0xC4); em8(cs, DP_SLEN1);      /* CPY dp:SLEN1 */
     p2 = br_begin(cs, 0xB0);               /* BCS copy_p2 */
     em8(cs, 0xB1); em8(cs, DP_SPTR1);      /* LDA (dp:SPTR1),Y */
-    em8(cs, 0x99); em16(cs, CG_STR_TMP);   /* STA CG_STR_TMP,Y */
+    em8(cs, 0x99); em16(cs, CG_EFF_STR_TMP(cs));   /* STA CG_EFF_STR_TMP(cs),Y */
     em8(cs, 0xC8);                         /* INY */
     br_back(cs, 0x80, p_loop);
     br_end(p1);
@@ -972,7 +1269,7 @@ static void cg_init_char_ops(CompilerState *cs) {
     p1 = br_begin(cs, 0xB0);               /* BCS copy_done */
     em8(cs, 0xC4); em8(cs, DP_SLEN1);      /* CPY dp:SLEN1 */
     p2 = br_begin(cs, 0xB0);               /* BCS pad_sp */
-    em8(cs, 0xB9); em16(cs, CG_STR_TMP);   /* LDA CG_STR_TMP,Y */
+    em8(cs, 0xB9); em16(cs, CG_EFF_STR_TMP(cs));   /* LDA CG_EFF_STR_TMP(cs),Y */
     p3 = br_begin(cs, 0x80);               /* BRA store_ch */
     br_end(p2);
     em8(cs, 0xA9); em8(cs, ' ');           /* LDA #' ' */
@@ -1132,7 +1429,7 @@ static void cg_init_char_ops(CompilerState *cs) {
 static void cg_init_fmt_io(CompilerState *cs) {
     uint16_t p_loop = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0;
     (void)p_loop; (void)p1; (void)p2; (void)p3; (void)p4;
-    /* ---- 16. rt_read_line: Buffer one UART record into CG_IO_LINE_BUF ---- */
+    /* ---- 16. rt_read_line: Buffer one UART record into CG_EFF_LINE_BUF(cs) ---- */
     g_cg.rt_read_line = g_cg.pc;
     em8(cs, 0x64); em8(cs, DP_FLEN);
     em8(cs, 0x64); em8(cs, DP_FCOL);
@@ -1163,7 +1460,7 @@ static void cg_init_fmt_io(CompilerState *cs) {
     em8(cs, 0xC0); em16(cs, 250);
     p1 = br_begin(cs, 0xB0);
     em8(cs, 0xE2); em8(cs, 0x20);
-    em8(cs, 0x99); em16(cs, CG_IO_LINE_BUF);
+    em8(cs, 0x99); em16(cs, CG_EFF_LINE_BUF(cs));
     em8(cs, 0xC2); em8(cs, 0x20);
     em8(cs, 0xE6); em8(cs, DP_FLEN);
     br_end(p1);
@@ -1178,7 +1475,7 @@ static void cg_init_fmt_io(CompilerState *cs) {
     em8(cs, 0xC4); em8(cs, DP_FLEN);
     p1 = br_begin(cs, 0xB0);
     em8(cs, 0xE6); em8(cs, DP_FCOL);
-    em8(cs, 0xB9); em16(cs, CG_IO_LINE_BUF);
+    em8(cs, 0xB9); em16(cs, CG_EFF_LINE_BUF(cs));
     em8(cs, 0x29); em16(cs, 0x00FF);
     op_rts(cs);
     br_end(p1);
@@ -1491,7 +1788,7 @@ static void cg_init_fmt_io(CompilerState *cs) {
     op_sta_dp(cs, DP_OUT_SAV);
     em8(cs, 0xC9); em16(cs, 0x0003);
     p1 = br_begin(cs, 0xF0);                /* BEQ already internal file */
-    op_lda_imm(cs, CG_IO_LINE_BUF); op_sta_dp(cs, DP_IF_PTR);
+    op_lda_imm(cs, CG_EFF_LINE_BUF(cs)); op_sta_dp(cs, DP_IF_PTR);
     op_lda_imm(cs, 250);            op_sta_dp(cs, DP_IF_LEN);
     em8(cs, 0x64); em8(cs, DP_IF_POS);
     em8(cs, 0x64); em8(cs, DP_OUT_MAX);
@@ -1512,14 +1809,14 @@ static void cg_init_fmt_io(CompilerState *cs) {
     p_loop = g_cg.pc;
     em8(cs, 0xC4); em8(cs, DP_OUT_MAX);
     p2 = br_begin(cs, 0xB0);                /* BCS flush_nl */
-    em8(cs, 0xB9); em16(cs, CG_IO_LINE_BUF);
+    em8(cs, 0xB9); em16(cs, CG_EFF_LINE_BUF(cs));
     em8(cs, 0x29); em16(cs, 0x00FF);
     { op_jsr(cs, g_cg.rt_unit_putc); };
     em8(cs, 0xC8);
     br_back(cs, 0x80, p_loop);
     br_end(p2);
     op_jsr(cs, g_cg.rt_print_nl);
-    op_lda_imm(cs, CG_IO_LINE_BUF); op_sta_dp(cs, DP_IF_PTR);
+    op_lda_imm(cs, CG_EFF_LINE_BUF(cs)); op_sta_dp(cs, DP_IF_PTR);
     op_lda_imm(cs, 250);            op_sta_dp(cs, DP_IF_LEN);
     em8(cs, 0x64); em8(cs, DP_IF_POS);
     em8(cs, 0x64); em8(cs, DP_OUT_MAX);
@@ -1535,7 +1832,8 @@ static void cg_init_fmt_io(CompilerState *cs) {
 
 void cg_init(CompilerState *cs) {
     memset(&g_cg, 0, sizeof(g_cg));
-    g_cg.data_ptr = CG_DATA_BASE;
+    g_cg.pc       = CG_IS_FUZIX(cs) ? CG_FUZIX_CODE_BASE : 0u;
+    g_cg.data_ptr = CG_IS_FUZIX(cs) ? CG_FUZIX_DATA_BASE : CG_DATA_BASE;
     cg_init_prologue(cs);
     cg_init_math(cs);
     cg_init_basic_io(cs);
@@ -1545,10 +1843,18 @@ void cg_init(CompilerState *cs) {
     g_cg.num32.code_max        = CG_CODE_MAX;
     g_cg.num32.rt_unit_putc = g_cg.rt_unit_putc;
     g_cg.num32.rt_unit_getc = g_cg.rt_unit_getc;
-    g_cg.num32.str_tmp_addr    = CG_STR_TMP;
+    g_cg.num32.str_tmp_addr    = CG_IS_FUZIX(cs) ? CG_FUZIX_STR_TMP : CG_STR_TMP;
     g_cg.num32.rt_print_spaces = 0;
     g_cg.num32.rt_line_getc    = 0;
+#ifdef FORT_ON_FUZIX
+    g_cg.num32.use_math_rom    = 1u;
+#else
     g_cg.num32.use_math_rom    = (uint8_t)(!cs->standalone);
+#endif
+#ifdef FORT_TARGET_FUZIX
+    g_cg.num32.rt_mrom_in      = g_cg.rt_mrom_in;
+    g_cg.num32.rt_mrom_out     = g_cg.rt_mrom_out;
+#endif
     /* Deferred to cg_finalize_and_write() for dead-runtime stripping */
 }
 
@@ -3325,6 +3631,16 @@ static void io_store_iostat_imm(CompilerState *cs, const IoSpec *sp, uint16_t va
     }
 }
 
+#ifdef FORT_TARGET_FUZIX
+static void fuzix_emit_nd_open(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_nd_close(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_nd_rewind(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_nd_endfile(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_nd_backspace(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_nd_inquire(CompilerState *cs, const IoSpec *sp);
+static void fuzix_emit_select_unit(CompilerState *cs, const IoSpec *sp, int is_read);
+#endif
+
 static void cg_emit_nd_open(CompilerState *cs, const AstNode *nd) {
     int16_t sp_idx = nd->a;
     const IoSpec *sp;
@@ -3335,6 +3651,9 @@ static void cg_emit_nd_open(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_open(cs, sp); return; }
+#endif
 
     /* Stage FILE= first (emit_char_expr uses DP_T0), then evaluate UNIT+1 into DP_T0 */
     io_stage_filename(cs, sp->file_expr);
@@ -3444,6 +3763,9 @@ static void cg_emit_nd_close(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_close(cs, sp); return; }
+#endif
     is_delete = (sp->status_expr >= 0 && cs->nodes[sp->status_expr].kind == ND_STR &&
                  cg_char_lit_eq(cs, sp->status_expr, "DELETE"));
 
@@ -3664,6 +3986,9 @@ static void cg_emit_nd_rewind(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_rewind(cs, sp); return; }
+#endif
 
     io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
     /* Reject negative unit (u < 0 -> u+1 <= 0 signed) */
@@ -3732,6 +4057,9 @@ static void cg_emit_nd_endfile(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_endfile(cs, sp); return; }
+#endif
 
     io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
     op_lda_dp(cs, DP_T0);
@@ -3802,6 +4130,9 @@ static void cg_emit_nd_backspace(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_backspace(cs, sp); return; }
+#endif
 
     io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
     op_lda_dp(cs, DP_T0);
@@ -4036,6 +4367,9 @@ static void cg_emit_nd_inquire(CompilerState *cs, const AstNode *nd) {
         return;
     }
     sp = &cs->io_specs[sp_idx];
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_nd_inquire(cs, sp); return; }
+#endif
 
     em8(cs, 0x64); em8(cs, dp_ex);
     em8(cs, 0x64); em8(cs, dp_op);
@@ -4334,6 +4668,621 @@ static void cg_emit_nd_inquire(CompilerState *cs, const AstNode *nd) {
     cg_jmp_end(jmp_done);
 }
 
+#ifdef FORT_TARGET_FUZIX
+/* Stage CHARACTER expression file_nd into CG_FUZIX_PATH_BUF (max 57 chars, trim trailing spaces, NUL) */
+static void fuzix_stage_filename(CompilerState *cs, int16_t file_nd) {
+    uint16_t p_loop, p_done_len, p_done_max, p_trim, p_trim_zero, p_trim_done;
+    emit_char_expr(cs, file_nd);
+    op_sta_dp(cs, DP_SPTR0);
+    op_lda_dp(cs, DP_T0);
+    op_sta_dp(cs, DP_SLEN0);
+
+    em8(cs, 0xA0); em16(cs, 0x0000u);
+    p_loop = g_cg.pc;
+    em8(cs, 0x98);
+    em8(cs, 0xC5); em8(cs, DP_SLEN0);
+    p_done_len = br_begin(cs, 0xB0);
+    em8(cs, 0xC0); em16(cs, 57u);
+    p_done_max = br_begin(cs, 0xB0);
+    em8(cs, 0xE2); em8(cs, 0x20);
+    em8(cs, 0xB1); em8(cs, DP_SPTR0);
+    em8(cs, 0x99); em16(cs, CG_FUZIX_PATH_BUF);
+    em8(cs, 0xC2); em8(cs, 0x20);
+    em8(cs, 0xC8);
+    br_back(cs, 0x80, p_loop);
+    br_end(p_done_len);
+    br_end(p_done_max);
+
+    p_trim = g_cg.pc;
+    em8(cs, 0xC0); em16(cs, 0x0000u);
+    p_trim_zero = br_begin(cs, 0xF0);
+    em8(cs, 0x88);
+    em8(cs, 0xE2); em8(cs, 0x20);
+    em8(cs, 0xB9); em16(cs, CG_FUZIX_PATH_BUF);
+    em8(cs, 0xC9); em8(cs, 0x20);
+    em8(cs, 0xC2); em8(cs, 0x20);
+    p_trim_done = br_begin(cs, 0xD0);
+    br_back(cs, 0x80, p_trim);
+    br_end(p_trim_done);
+    em8(cs, 0xC8);
+    br_end(p_trim_zero);
+
+    em8(cs, 0xE2); em8(cs, 0x20);
+    em8(cs, 0xA9); em8(cs, 0x00);
+    em8(cs, 0x99); em16(cs, CG_FUZIX_PATH_BUF);
+    em8(cs, 0xC2); em8(cs, 0x30);
+}
+
+/* Copy 58 bytes between CG_FUZIX_PATH_BUF and unit_tbl[DP_T3 + 6 .. +63]. */
+static void fuzix_copy_slot_name(CompilerState *cs, int to_slot) {
+    uint16_t p_loop;
+    op_lda_dp(cs, DP_T3);
+    op_clc(cs);
+    em8(cs, 0x69); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 6u));
+    op_sta_dp(cs, DP_PTR);
+    em8(cs, 0xA0); em16(cs, 0x0000u);
+    p_loop = g_cg.pc;
+    em8(cs, 0xE2); em8(cs, 0x20);
+    if (to_slot) {
+        em8(cs, 0xB9); em16(cs, CG_FUZIX_PATH_BUF);
+        em8(cs, 0x91); em8(cs, DP_PTR);
+    } else {
+        em8(cs, 0xB1); em8(cs, DP_PTR);
+        em8(cs, 0x99); em16(cs, CG_FUZIX_PATH_BUF);
+    }
+    em8(cs, 0xC2); em8(cs, 0x20);
+    em8(cs, 0xC8);
+    em8(cs, 0xC0); em16(cs, 58u);
+    br_back(cs, 0xD0, p_loop);
+}
+
+/* Invoke FUZIX open(CG_FUZIX_PATH_BUF, flags, 0644). Exit: X==0 ok (A=fd), X!=0 err. */
+static void fuzix_emit_open_call(CompilerState *cs, uint16_t flags) {
+    em8(cs, 0xF4); em16(cs, 0x01A4u);           /* PEA #0644 (mode) */
+    em8(cs, 0xA2); em16(cs, CG_FUZIX_PATH_BUF); /* LDX #path */
+    em8(cs, 0xA0); em16(cs, flags);             /* LDY #flags */
+    op_lda_imm(cs, FUZIX_SYS_OPEN);
+    em8(cs, 0x00); em8(cs, 0x00);               /* BRK #$00 */
+    em8(cs, 0x7A);                              /* PLY (pop mode) */
+    em8(cs, 0xC2); em8(cs, 0x30);               /* REP #$30 */
+}
+
+/* Invoke FUZIX _lseek(unit_tbl[DP_T3].fd, CG_FUZIX_SEEK_OFF, whence). Exit: C=0 ok, C=1 err. */
+static void fuzix_emit_lseek(CompilerState *cs, uint16_t whence) {
+    uint16_t br_ok, br_done;
+    em8(cs, 0xA4); em8(cs, DP_T3);              /* LDY dp:T3 */
+    em8(cs, 0xBE); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u)); /* LDX tbl+2,Y (fd) */
+    em8(cs, 0xF4); em16(cs, whence);            /* PEA #whence */
+    em8(cs, 0xA0); em16(cs, CG_FUZIX_SEEK_OFF); /* LDY #&offset */
+    op_lda_imm(cs, FUZIX_SYS_LSEEK);
+    em8(cs, 0x00); em8(cs, 0x00);               /* BRK #$00 */
+    em8(cs, 0x7A);                              /* PLY (pop whence) */
+    em8(cs, 0xC2); em8(cs, 0x30);               /* REP #$30 */
+    em8(cs, 0xE0); em16(cs, 0x0000u);           /* CPX #0 */
+    br_ok = br_begin(cs, 0xF0);
+    em8(cs, 0x38);                              /* SEC */
+    br_done = br_begin(cs, 0x80);
+    br_end(br_ok);
+    em8(cs, 0x18);                              /* CLC */
+    br_end(br_done);
+}
+
+/* Read 1 byte from unit_tbl[DP_T3].fd into A (0x0000..0x00FF). */
+static void fuzix_emit_read_1byte_fd(CompilerState *cs) {
+    em8(cs, 0xA4); em8(cs, DP_T3);
+    em8(cs, 0xBE); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u));
+    em8(cs, 0xF4); em16(cs, 0x0001u);
+    em8(cs, 0xA0); em16(cs, CG_FUZIX_IO_CH);
+    op_lda_imm(cs, FUZIX_SYS_READ);
+    em8(cs, 0x00); em8(cs, 0x00);
+    em8(cs, 0x7A);
+    em8(cs, 0xC2); em8(cs, 0x30);
+    op_lda_abs(cs, CG_FUZIX_IO_CH);
+    em8(cs, 0x29); em16(cs, 0x00FFu);
+}
+
+/* Compare CG_FUZIX_PATH_BUF against unit_tbl[DP_T3 + 6]. Sets DP_T2 = 1 on match, 0 else. */
+static void fuzix_emit_cmp_path_to_slot(CompilerState *cs) {
+    uint16_t p_loop, br_mismatch, br_match, br_done;
+    op_lda_dp(cs, DP_T3);
+    op_clc(cs);
+    em8(cs, 0x69); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 6u));
+    op_sta_dp(cs, DP_PTR);
+    em8(cs, 0x64); em8(cs, DP_T2);
+    em8(cs, 0xA0); em16(cs, 0x0000u);
+    p_loop = g_cg.pc;
+    em8(cs, 0xE2); em8(cs, 0x20);
+    em8(cs, 0xB9); em16(cs, CG_FUZIX_PATH_BUF);
+    em8(cs, 0xD1); em8(cs, DP_PTR);             /* CMP (dp:PTR),Y */
+    br_mismatch = br_begin(cs, 0xD0);
+    em8(cs, 0xC9); em8(cs, 0x00);
+    br_match = br_begin(cs, 0xF0);
+    em8(cs, 0xC2); em8(cs, 0x20);
+    em8(cs, 0xC8);
+    em8(cs, 0xC0); em16(cs, 58u);
+    br_back(cs, 0x90, p_loop);
+    br_done = br_begin(cs, 0x80);
+
+    br_end(br_match);
+    em8(cs, 0xC2); em8(cs, 0x20);
+    op_lda_imm(cs, 0x0001u);
+    op_sta_dp(cs, DP_T2);
+    {
+        uint16_t br_done2 = br_begin(cs, 0x80);
+        br_end(br_mismatch);
+        em8(cs, 0xC2); em8(cs, 0x20);
+        br_end(br_done);
+        br_end(br_done2);
+    }
+    em8(cs, 0xC2); em8(cs, 0x30);
+}
+
+static void fuzix_emit_nd_open(CompilerState *cs, const IoSpec *sp) {
+    uint16_t jmp_err_full, jmp_err_open, jmp_done;
+    fuzix_stage_filename(cs, sp->file_expr);
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+
+    /* If DP_T3 == 0xFFFF (full) -> error */
+    op_lda_dp(cs, DP_T3);
+    em8(cs, 0xC9); em16(cs, 0xFFFFu);
+    {
+        uint16_t br_has_slot = br_begin(cs, 0xD0);
+        jmp_err_full = cg_jmp_begin(cs);
+        br_end(br_has_slot);
+    }
+
+    /* If unit was already open (slot.unit_plus1 != 0), close old fd first */
+    em8(cs, 0xA4); em8(cs, DP_T3);
+    em8(cs, 0xB9); em16(cs, CG_FUZIX_UNIT_TBL);
+    {
+        uint16_t br_free = br_begin(cs, 0xF0);
+        em8(cs, 0xBE); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u));
+        op_lda_imm(cs, FUZIX_SYS_CLOSE);
+        em8(cs, 0x00); em8(cs, 0x00);
+        em8(cs, 0xC2); em8(cs, 0x30);
+        em8(cs, 0xA4); em8(cs, DP_T3);
+        op_lda_imm(cs, 0x0000u);
+        em8(cs, 0x99); em16(cs, CG_FUZIX_UNIT_TBL);
+        br_end(br_free);
+    }
+
+    op_lda_dp(cs, DP_T0);
+    op_pha(cs);
+    em8(cs, 0x64); em8(cs, DP_LAST_CR);
+
+    if (sp->status_expr >= 0 && cs->nodes[sp->status_expr].kind == ND_STR &&
+        (cg_char_lit_eq(cs, sp->status_expr, "NEW") ||
+         cg_char_lit_eq(cs, sp->status_expr, "REPLACE"))) {
+        fuzix_emit_open_call(cs, (uint16_t)(FUZIX_O_RDWR | FUZIX_O_CREAT | FUZIX_O_TRUNC));
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        {
+            uint16_t br_ok = br_begin(cs, 0xF0);
+            op_pla(cs);
+            jmp_err_open = cg_jmp_begin(cs);
+            br_end(br_ok);
+        }
+    } else if (sp->status_expr >= 0 && cs->nodes[sp->status_expr].kind == ND_STR &&
+               cg_char_lit_eq(cs, sp->status_expr, "OLD")) {
+        uint16_t br_ok1;
+        fuzix_emit_open_call(cs, FUZIX_O_RDWR);
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        br_ok1 = br_begin(cs, 0xF0);
+        fuzix_emit_open_call(cs, FUZIX_O_RDONLY);
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        {
+            uint16_t br_ok2 = br_begin(cs, 0xF0);
+            op_pla(cs);
+            jmp_err_open = cg_jmp_begin(cs);
+            br_end(br_ok2);
+        }
+        br_end(br_ok1);
+    } else {
+        uint16_t br_ok1;
+        fuzix_emit_open_call(cs, (uint16_t)(FUZIX_O_RDWR | FUZIX_O_CREAT));
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        br_ok1 = br_begin(cs, 0xF0);
+        fuzix_emit_open_call(cs, FUZIX_O_RDONLY);
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        {
+            uint16_t br_ok2 = br_begin(cs, 0xF0);
+            op_pla(cs);
+            jmp_err_open = cg_jmp_begin(cs);
+            br_end(br_ok2);
+        }
+        br_end(br_ok1);
+    }
+
+    /* A = opened fd; store fd and unit_plus1 into slot DP_T3 */
+    em8(cs, 0xA4); em8(cs, DP_T3);
+    em8(cs, 0x99); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u));
+    op_pla(cs);
+    em8(cs, 0x99); em16(cs, CG_FUZIX_UNIT_TBL);
+    fuzix_copy_slot_name(cs, 1);
+    io_store_iostat_imm(cs, sp, 0x0000u);
+    jmp_done = cg_jmp_begin(cs);
+
+    cg_jmp_end(jmp_err_full);
+    cg_jmp_end(jmp_err_open);
+    io_store_iostat_imm(cs, sp, 0x0001u);
+    if (sp->err_label != 0) cg_emit_lbl_jmp(cs, sp->err_label);
+    cg_jmp_end(jmp_done);
+}
+
+static void fuzix_emit_nd_close(CompilerState *cs, const IoSpec *sp) {
+    uint16_t jmp_not_open, jmp_err, jmp_done;
+    int is_delete = (sp->status_expr >= 0 && cs->nodes[sp->status_expr].kind == ND_STR &&
+                     cg_char_lit_eq(cs, sp->status_expr, "DELETE"));
+
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+    {
+        uint16_t br_found = br_begin(cs, 0x90);
+        jmp_not_open = cg_jmp_begin(cs);
+        br_end(br_found);
+    }
+    em8(cs, 0x64); em8(cs, DP_LAST_CR);
+    em8(cs, 0xA4); em8(cs, DP_T3);
+    em8(cs, 0xBE); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u));
+    op_lda_imm(cs, FUZIX_SYS_CLOSE);
+    em8(cs, 0x00); em8(cs, 0x00);
+    em8(cs, 0xC2); em8(cs, 0x30);
+    em8(cs, 0xE0); em16(cs, 0x0000u);
+    {
+        uint16_t br_ok = br_begin(cs, 0xF0);
+        jmp_err = cg_jmp_begin(cs);
+        br_end(br_ok);
+    }
+    if (is_delete) {
+        fuzix_copy_slot_name(cs, 0);
+        em8(cs, 0xA2); em16(cs, CG_FUZIX_PATH_BUF);
+        op_lda_imm(cs, FUZIX_SYS_UNLINK);
+        em8(cs, 0x00); em8(cs, 0x00);
+        em8(cs, 0xC2); em8(cs, 0x30);
+    }
+    em8(cs, 0xA4); em8(cs, DP_T3);
+    op_lda_imm(cs, 0x0000u);
+    em8(cs, 0x99); em16(cs, CG_FUZIX_UNIT_TBL);
+
+    cg_jmp_end(jmp_not_open);
+    io_store_iostat_imm(cs, sp, 0x0000u);
+    jmp_done = cg_jmp_begin(cs);
+
+    cg_jmp_end(jmp_err);
+    io_store_iostat_imm(cs, sp, 0x0001u);
+    if (sp->err_label != 0) cg_emit_lbl_jmp(cs, sp->err_label);
+    cg_jmp_end(jmp_done);
+}
+
+static void fuzix_emit_nd_rewind(CompilerState *cs, const IoSpec *sp) {
+    uint16_t jmp_neg1, jmp_neg2, jmp_not_open, jmp_io_err, jmp_done;
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_lda_dp(cs, DP_T0);
+    { uint16_t b = br_begin(cs, 0xD0); jmp_neg1 = cg_jmp_begin(cs); br_end(b); }
+    { uint16_t b = br_begin(cs, 0x10); jmp_neg2 = cg_jmp_begin(cs); br_end(b); }
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+    { uint16_t b = br_begin(cs, 0x90); jmp_not_open = cg_jmp_begin(cs); br_end(b); }
+    em8(cs, 0x64); em8(cs, DP_LAST_CR);
+    em8(cs, 0x9C); em16(cs, CG_FUZIX_SEEK_OFF);
+    em8(cs, 0x9C); em16(cs, (uint16_t)(CG_FUZIX_SEEK_OFF + 2u));
+    fuzix_emit_lseek(cs, 0u);
+    { uint16_t b = br_begin(cs, 0x90); jmp_io_err = cg_jmp_begin(cs); br_end(b); }
+
+    cg_jmp_end(jmp_not_open);
+    io_store_iostat_imm(cs, sp, 0x0000u);
+    jmp_done = cg_jmp_begin(cs);
+
+    cg_jmp_end(jmp_neg1);
+    cg_jmp_end(jmp_neg2);
+    cg_jmp_end(jmp_io_err);
+    io_store_iostat_imm(cs, sp, 0x0001u);
+    if (sp->err_label != 0) cg_emit_lbl_jmp(cs, sp->err_label);
+    cg_jmp_end(jmp_done);
+}
+
+static void fuzix_emit_nd_endfile(CompilerState *cs, const IoSpec *sp) {
+    uint16_t jmp_err1, jmp_err2, jmp_err3, jmp_err4, jmp_done;
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_lda_dp(cs, DP_T0);
+    { uint16_t b = br_begin(cs, 0xD0); jmp_err1 = cg_jmp_begin(cs); br_end(b); }
+    { uint16_t b = br_begin(cs, 0x10); jmp_err2 = cg_jmp_begin(cs); br_end(b); }
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+    { uint16_t b = br_begin(cs, 0x90); jmp_err3 = cg_jmp_begin(cs); br_end(b); }
+    em8(cs, 0x64); em8(cs, DP_LAST_CR);
+    em8(cs, 0x9C); em16(cs, CG_FUZIX_SEEK_OFF);
+    em8(cs, 0x9C); em16(cs, (uint16_t)(CG_FUZIX_SEEK_OFF + 2u));
+    fuzix_emit_lseek(cs, 2u);
+    { uint16_t b = br_begin(cs, 0x90); jmp_err4 = cg_jmp_begin(cs); br_end(b); }
+    io_store_iostat_imm(cs, sp, 0x0000u);
+    jmp_done = cg_jmp_begin(cs);
+
+    cg_jmp_end(jmp_err1);
+    cg_jmp_end(jmp_err2);
+    cg_jmp_end(jmp_err3);
+    cg_jmp_end(jmp_err4);
+    io_store_iostat_imm(cs, sp, 0x0001u);
+    if (sp->err_label != 0) cg_emit_lbl_jmp(cs, sp->err_label);
+    cg_jmp_end(jmp_done);
+}
+
+static void fuzix_emit_seek_dp32(CompilerState *cs, uint16_t whence) {
+    op_lda_dp(cs, DP_A32_LO); op_sta_abs(cs, CG_FUZIX_SEEK_OFF);
+    op_lda_dp(cs, DP_A32_HI); op_sta_abs(cs, (uint16_t)(CG_FUZIX_SEEK_OFF + 2u));
+    fuzix_emit_lseek(cs, whence);
+}
+
+static void fuzix_emit_nd_backspace(CompilerState *cs, const IoSpec *sp) {
+    uint16_t jmp_err1, jmp_err2, jmp_err3, jmp_err4, jmp_bof_ok, jmp_done;
+    uint16_t p_scan_loop;
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_lda_dp(cs, DP_T0);
+    { uint16_t b = br_begin(cs, 0xD0); jmp_err1 = cg_jmp_begin(cs); br_end(b); }
+    { uint16_t b = br_begin(cs, 0x10); jmp_err2 = cg_jmp_begin(cs); br_end(b); }
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+    { uint16_t b = br_begin(cs, 0x90); jmp_err3 = cg_jmp_begin(cs); br_end(b); }
+    em8(cs, 0x64); em8(cs, DP_LAST_CR);
+
+    em8(cs, 0x64); em8(cs, DP_A32_LO);
+    em8(cs, 0x64); em8(cs, DP_A32_HI);
+    fuzix_emit_seek_dp32(cs, 1u);               /* SEEK_CUR(0) */
+    { uint16_t b = br_begin(cs, 0x90); jmp_err4 = cg_jmp_begin(cs); br_end(b); }
+
+    op_lda_abs(cs, CG_FUZIX_SEEK_OFF); op_sta_dp(cs, DP_A32_LO);
+    op_lda_abs(cs, (uint16_t)(CG_FUZIX_SEEK_OFF + 2u)); op_sta_dp(cs, DP_A32_HI);
+
+    op_lda_dp(cs, DP_A32_LO); em8(cs, 0x05); em8(cs, DP_A32_HI);
+    { uint16_t b = br_begin(cs, 0xD0); jmp_bof_ok = cg_jmp_begin(cs); br_end(b); }
+
+    io_emit_dec_dp32(cs);
+    fuzix_emit_seek_dp32(cs, 0u);
+    fuzix_emit_read_1byte_fd(cs);
+    em8(cs, 0xC9); em16(cs, 0x000Au);           /* LF? */
+    {
+        uint16_t br_not_lf = br_begin(cs, 0xD0);
+        op_lda_dp(cs, DP_A32_LO); em8(cs, 0x05); em8(cs, DP_A32_HI);
+        {
+            uint16_t br_zero = br_begin(cs, 0xF0);
+            io_emit_dec_dp32(cs);
+            fuzix_emit_seek_dp32(cs, 0u);
+            fuzix_emit_read_1byte_fd(cs);
+            em8(cs, 0xC9); em16(cs, 0x000Du);   /* CR? */
+            {
+                uint16_t br_cr = br_begin(cs, 0xF0);
+                em8(cs, 0xE6); em8(cs, DP_A32_LO);
+                { uint16_t bnc = br_begin(cs, 0xD0); em8(cs, 0xE6); em8(cs, DP_A32_HI); br_end(bnc); }
+                br_end(br_cr);
+            }
+            br_end(br_zero);
+        }
+        br_end(br_not_lf);
+    }
+
+    p_scan_loop = g_cg.pc;
+    op_lda_dp(cs, DP_A32_LO); em8(cs, 0x05); em8(cs, DP_A32_HI);
+    {
+        uint16_t br_gt0 = br_begin(cs, 0xD0);
+        uint16_t jmp_bof_done;
+        fuzix_emit_seek_dp32(cs, 0u);
+        jmp_bof_done = cg_jmp_begin(cs);
+
+        br_end(br_gt0);
+        io_emit_dec_dp32(cs);
+        fuzix_emit_seek_dp32(cs, 0u);
+        fuzix_emit_read_1byte_fd(cs);
+        em8(cs, 0xC9); em16(cs, 0x000Au);
+        {
+            uint16_t b_lf = br_begin(cs, 0xF0);
+            em8(cs, 0xC9); em16(cs, 0x000Du);
+            {
+                uint16_t b_cr = br_begin(cs, 0xF0);
+                op_jmp(cs, p_scan_loop);
+                br_end(b_cr);
+            }
+            br_end(b_lf);
+        }
+        em8(cs, 0xE6); em8(cs, DP_A32_LO);
+        { uint16_t bnc2 = br_begin(cs, 0xD0); em8(cs, 0xE6); em8(cs, DP_A32_HI); br_end(bnc2); }
+        fuzix_emit_seek_dp32(cs, 0u);
+        cg_jmp_end(jmp_bof_done);
+    }
+
+    cg_jmp_end(jmp_bof_ok);
+    io_store_iostat_imm(cs, sp, 0x0000u);
+    jmp_done = cg_jmp_begin(cs);
+
+    cg_jmp_end(jmp_err1);
+    cg_jmp_end(jmp_err2);
+    cg_jmp_end(jmp_err3);
+    cg_jmp_end(jmp_err4);
+    io_store_iostat_imm(cs, sp, 0x0001u);
+    if (sp->err_label != 0) cg_emit_lbl_jmp(cs, sp->err_label);
+    cg_jmp_end(jmp_done);
+}
+
+static void fuzix_emit_nd_inquire(CompilerState *cs, const IoSpec *sp) {
+    const uint8_t dp_ex  = DP_C32_LO;
+    const uint8_t dp_op  = DP_C32_HI;
+    const uint8_t dp_num = DP_D32_LO;
+    const uint8_t dp_slt = DP_D32_HI;
+
+    em8(cs, 0x64); em8(cs, dp_ex);
+    em8(cs, 0x64); em8(cs, dp_op);
+    em8(cs, 0x64); em8(cs, dp_num);
+    em8(cs, 0x64); em8(cs, dp_slt);
+
+    if (sp->unit_expr >= 0) {
+        uint16_t jmp_neg_done = 0;
+        if (cs->nodes[sp->unit_expr].type == TY_INT32) {
+            emit_expr32(cs, sp->unit_expr, TY_INT32);
+            op_lda_dp(cs, DP_A32_HI);
+            { uint16_t b = br_begin(cs, 0x10); jmp_neg_done = cg_jmp_begin(cs); br_end(b); }
+            op_lda_dp(cs, DP_A32_LO);
+        } else {
+            emit_expr(cs, sp->unit_expr);
+            { uint16_t b = br_begin(cs, 0x10); jmp_neg_done = cg_jmp_begin(cs); br_end(b); }
+        }
+        op_sta_dp(cs, dp_num);
+        em8(cs, 0x1A);
+        op_sta_dp(cs, DP_T0);
+        op_lda_imm(cs, 0x0001u);
+        op_sta_dp(cs, dp_ex);
+        op_jsr(cs, g_cg.rt_io_flush_to_in);
+        {
+            uint16_t br_nc = br_begin(cs, 0xB0);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, dp_op);
+            op_lda_dp(cs, DP_T3);
+            op_sta_dp(cs, dp_slt);
+            br_end(br_nc);
+        }
+        cg_jmp_end(jmp_neg_done);
+
+        if (sp->exist_expr >= 0)  { op_lda_dp(cs, dp_ex); emit_store_lvalue(cs, sp->exist_expr); }
+        if (sp->opened_expr >= 0) { op_lda_dp(cs, dp_op); emit_store_lvalue(cs, sp->opened_expr); }
+        if (sp->named_expr >= 0)  { op_lda_dp(cs, dp_op); emit_store_lvalue(cs, sp->named_expr); }
+        if (sp->number_expr >= 0) {
+            op_lda_dp(cs, dp_op);
+            {
+                uint16_t bsk = br_begin(cs, 0xF0);
+                op_lda_dp(cs, dp_num);
+                io_store_int_acc(cs, sp->number_expr, 0);
+                br_end(bsk);
+            }
+        }
+        if (sp->name_expr >= 0) {
+            uint16_t br_no, jmp_j;
+            op_lda_dp(cs, dp_op);
+            br_no = br_begin(cs, 0xF0);
+            op_lda_dp(cs, dp_slt);
+            op_clc(cs);
+            em8(cs, 0x69); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 6u));
+            op_sta_dp(cs, DP_SPTR0);
+            io_store_cstr_to_char_lv(cs, sp->name_expr);
+            jmp_j = cg_jmp_begin(cs);
+            br_end(br_no);
+            io_store_lit_to_char_lv(cs, sp->name_expr, "");
+            cg_jmp_end(jmp_j);
+        }
+    } else {
+        uint16_t p_loop, jmp_found_open, jmp_probe_done;
+        fuzix_stage_filename(cs, sp->file_expr);
+
+        if (sp->name_expr >= 0) {
+            uint16_t p_cp;
+            em8(cs, 0xA0); em16(cs, 0x0000u);
+            p_cp = g_cg.pc;
+            em8(cs, 0xE2); em8(cs, 0x20);
+            em8(cs, 0xB9); em16(cs, CG_FUZIX_PATH_BUF);
+            em8(cs, 0x99); em16(cs, CG_FUZIX_STR_TMP);
+            em8(cs, 0xC2); em8(cs, 0x20);
+            em8(cs, 0xC8);
+            em8(cs, 0xC0); em16(cs, 58u);
+            br_back(cs, 0x90, p_cp);
+        }
+
+        /* Scan 8 slots in CG_FUZIX_UNIT_TBL */
+        em8(cs, 0x64); em8(cs, DP_T3);
+        p_loop = g_cg.pc;
+        em8(cs, 0xA4); em8(cs, DP_T3);
+        em8(cs, 0xB9); em16(cs, CG_FUZIX_UNIT_TBL);
+        {
+            uint16_t br_free = br_begin(cs, 0xF0);
+            fuzix_emit_cmp_path_to_slot(cs);
+            op_lda_dp(cs, DP_T2);
+            {
+                uint16_t br_no = br_begin(cs, 0xF0);
+                op_lda_imm(cs, 0x0001u);
+                op_sta_dp(cs, dp_ex);
+                op_sta_dp(cs, dp_op);
+                em8(cs, 0xA4); em8(cs, DP_T3);
+                em8(cs, 0xB9); em16(cs, CG_FUZIX_UNIT_TBL);
+                em8(cs, 0x3A);
+                op_sta_dp(cs, dp_num);
+                jmp_found_open = cg_jmp_begin(cs);
+                br_end(br_no);
+            }
+            br_end(br_free);
+        }
+        op_lda_dp(cs, DP_T3);
+        op_clc(cs);
+        em8(cs, 0x69); em16(cs, CG_FUZIX_UNIT_SZ);
+        op_sta_dp(cs, DP_T3);
+        em8(cs, 0xC9); em16(cs, CG_FUZIX_UNIT_SZ * CG_FUZIX_UNIT_SLOTS);
+        br_back(cs, 0x90, p_loop);
+
+        /* Not open: probe existence via open(path, O_RDONLY) + close(fd) */
+        fuzix_emit_open_call(cs, FUZIX_O_RDONLY);
+        em8(cs, 0xE0); em16(cs, 0x0000u);
+        {
+            uint16_t br_miss = br_begin(cs, 0xD0);
+            em8(cs, 0xAA);                      /* TAX (fd) */
+            op_lda_imm(cs, FUZIX_SYS_CLOSE);
+            em8(cs, 0x00); em8(cs, 0x00);
+            em8(cs, 0xC2); em8(cs, 0x30);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, dp_ex);
+            br_end(br_miss);
+        }
+        jmp_probe_done = cg_jmp_begin(cs);
+        cg_jmp_end(jmp_found_open);
+        cg_jmp_end(jmp_probe_done);
+
+        if (sp->exist_expr >= 0)  { op_lda_dp(cs, dp_ex); emit_store_lvalue(cs, sp->exist_expr); }
+        if (sp->opened_expr >= 0) { op_lda_dp(cs, dp_op); emit_store_lvalue(cs, sp->opened_expr); }
+        if (sp->named_expr >= 0)  { op_lda_imm(cs, 0x0001u); emit_store_lvalue(cs, sp->named_expr); }
+        if (sp->number_expr >= 0) {
+            op_lda_dp(cs, dp_op);
+            {
+                uint16_t bsk = br_begin(cs, 0xF0);
+                op_lda_dp(cs, dp_num);
+                io_store_int_acc(cs, sp->number_expr, 0);
+                br_end(bsk);
+            }
+        }
+        if (sp->name_expr >= 0) {
+            op_lda_imm(cs, CG_FUZIX_STR_TMP);
+            op_sta_dp(cs, DP_SPTR0);
+            io_store_cstr_to_char_lv(cs, sp->name_expr);
+        }
+    }
+
+    if (sp->access_expr >= 0) io_store_lit_to_char_lv(cs, sp->access_expr, "SEQUENTIAL");
+    if (sp->form_expr >= 0)   io_store_lit_to_char_lv(cs, sp->form_expr, "FORMATTED");
+    if (sp->blank_expr >= 0)  io_store_lit_to_char_lv(cs, sp->blank_expr, "NULL");
+    io_store_iostat_imm(cs, sp, 0x0000u);
+}
+
+static void fuzix_emit_select_unit(CompilerState *cs, const IoSpec *sp, int is_read) {
+    io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
+    op_jsr(cs, g_cg.rt_io_flush_to_in);
+    {
+        uint16_t br_miss = br_begin(cs, 0xB0);
+        uint16_t br_done;
+        em8(cs, 0xA4); em8(cs, DP_T3);
+        em8(cs, 0xB9); em16(cs, (uint16_t)(CG_FUZIX_UNIT_TBL + 2u));
+        op_sta_abs(cs, CG_FUZIX_CUR_FD);
+        op_lda_imm(cs, 0x0001u);
+        op_sta_dp(cs, DP_IO_MODE);
+        br_done = br_begin(cs, 0x80);
+
+        br_end(br_miss);
+        op_lda_dp(cs, DP_T0);
+        em8(cs, 0xC9); em16(cs, (uint16_t)(is_read ? 6u : 7u));
+        {
+            uint16_t br_bad = br_begin(cs, 0xD0);
+            uint16_t br_okc;
+            em8(cs, 0x64); em8(cs, DP_IO_MODE);
+            br_okc = br_begin(cs, 0x80);
+            br_end(br_bad);
+            op_lda_imm(cs, 0x0001u);
+            op_sta_dp(cs, DP_IO_ERR);
+            br_end(br_okc);
+        }
+        br_end(br_done);
+    }
+}
+#endif /* FORT_TARGET_FUZIX */
+
 static void io_emit_select_unit(CompilerState *cs, const IoSpec *sp, int is_read) {
     em8(cs, 0x64); em8(cs, DP_IO_EOF);
     em8(cs, 0x64); em8(cs, DP_IO_ERR);
@@ -4359,6 +5308,9 @@ static void io_emit_select_unit(CompilerState *cs, const IoSpec *sp, int is_read
         return;
     }
 
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) { fuzix_emit_select_unit(cs, sp, is_read); return; }
+#endif
     io_emit_unit_plus1_to_t0(cs, sp->unit_expr);
     io_emit_lookup_unit(cs);
     {
@@ -4947,7 +5899,7 @@ int cg_finalize_and_write(CompilerState *cs, const char *out_path) {
     op_rts(cs);
     if (cs->diag_kind != DIAG_NONE) return 0;
 
-    bss_len = (uint16_t)((g_cg.data_ptr - CG_DATA_BASE + 1u) & ~1u);
+    bss_len = (uint16_t)((g_cg.data_ptr - (CG_IS_FUZIX(cs) ? CG_FUZIX_DATA_BASE : CG_DATA_BASE) + 1u) & ~1u);
 
     for (i = 0; i < cs->global_count; i++) {
         if (cs->globals[i].kind == GLOB_MAIN) {
@@ -4997,5 +5949,12 @@ int cg_finalize_and_write(CompilerState *cs, const char *out_path) {
         patch16(g_cg.n32_fixups[i].patch_off, addr);
     }
 
+#ifdef FORT_TARGET_FUZIX
+    if (CG_IS_FUZIX(cs)) {
+        return fuzix_write_file(cs, out_path,
+                                g_cg.code + CG_FUZIX_CODE_BASE,
+                                (uint32_t)(g_cg.pc - CG_FUZIX_CODE_BASE));
+    }
+#endif
     return pgz_write_file(cs, out_path, 0x020000u, g_cg.code, g_cg.pc, 0x020000u);
 }

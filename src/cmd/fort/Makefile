@@ -1,9 +1,9 @@
 HOST_CC     ?= cc
 ROM_SYMS_H  := ../../../build/calypsi/rom_syms.h
-HOST_CFLAGS ?= -std=c99 -Wall -Wextra -pedantic -O2 -DFORT_HAS_ROM_SYMS_H -I../../../build/calypsi
+HOST_CFLAGS ?= -std=c99 -Wall -Wextra -pedantic -O2 -DFORT_HAS_ROM_SYMS_H -DFORT_TARGET_FUZIX -I../../../build/calypsi
 HOST_BIN    := ../../../build/fort_host
 
-SRCS := main.c lexer.c symtab.c parser.c sema.c codegen65816.c cg_num32.c pgz_writer.c
+SRCS := main.c lexer.c symtab.c parser.c sema.c codegen65816.c cg_num32.c pgz_writer.c fuzix_writer.c
 
 .PHONY: all host rom_syms clean
 

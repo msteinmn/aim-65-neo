@@ -615,6 +615,21 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("su",        ["Applications/util/su.c"]),
     ("sudo",      ["LOCAL:sudo.c"]),
     ("who",       ["Applications/util/who.c"]),
+    ("fort", [
+        "../../../src/cmd/fort/main.c",
+        "../../../src/cmd/fort/lexer.c",
+        "../../../src/cmd/fort/symtab.c",
+        "../../../src/cmd/fort/parser.c",
+        "../../../src/cmd/fort/sema.c",
+        "../../../src/cmd/fort/codegen65816.c",
+        "../../../src/cmd/fort/cg_num32.c",
+        "../../../src/cmd/fort/pgz_writer.c",
+        "../../../src/cmd/fort/fuzix_writer.c",
+    ], [
+        f"-I{UPSTREAM.parents[2] / 'src' / 'cmd' / 'fort'}",
+        "-DFORT_TARGET_FUZIX",
+        "-DFORT_ON_FUZIX",
+    ], None, (3, 1, 0)),
 
 ]
 
