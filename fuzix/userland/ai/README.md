@@ -63,7 +63,10 @@ Each message is a single UTF-8 JSON object terminated by `\n` (`<= 2048` bytes p
 Enabled with `-a` / `--agent` or `/agent on` inside the REPL:
 
 * **`read_file`** (`path`, `start`, `lines`) — Line-numbered reader (up to 200 lines/call); rejects binary files containing NUL bytes in the first 512 bytes. *(Auto-approved, read-only.)*
-* **`list_dir`** (`path`) — Lists up to 100 entries with type indicator (`-`, `d`, `c`, `b`, `p`) and byte size via `opendir`/`readdir`/`stat`. *(Auto-approved, read-only.)*
+* **`list_dir`** (`path`, `flags`) — Invokes `/bin/ls` directly (default `-la`, matching `/bin/la`; whitelisted flags `1ACFRSadfghilnortu`). *(Auto-approved, read-only.)*
+* **`grep`** (`pattern`, `path`, `flags`, `max`, `context`) — Invokes `/bin/grep` directly (default `-rn -m 40`, whitelisted flags `EFivnclLqsHhRrw`). *(Auto-approved, read-only.)*
+* **`find`** (`path`, `name`, `iname`, `type`, `maxdepth`, `empty`, `ls`) — Invokes read-only `/bin/find` directly (no `-exec`/`-delete`). *(Auto-approved, read-only.)*
+* **`sed`** (`script`, `path`, `quiet`) — Invokes `/bin/sed` directly in strictly read-only mode (`w`/`W`/`r`/`R`/`e` commands and flags rejected by `ai_proxy.py`). *(Auto-approved, read-only.)*
 * **`sys_info`** — Reports `uname()`, `getcwd()`, and `/bin/date`, `/bin/free`, `/bin/fpu status` output. *(Auto-approved, read-only.)*
 * **`write_file`** (`path`, `text`) — Creates/overwrites files (`0644`, up to ~1,000 bytes/call). *(Requires `[y/n/a/q]` approval unless `-y`.)*
 * **`edit_file`** (`path`, `old`, `new`) — Streaming sliding-window single-match patcher via atomic `.ai_edit.tmp` + `rename()`, capable of patching files much larger than available RAM while previewing `- old` / `+ new` on `stderr`. *(Requires `[y/n/a/q]` approval unless `-y`.)*

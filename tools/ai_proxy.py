@@ -63,9 +63,11 @@ SYSTEM_PROMPT_AGENT = (
     "AIM-65 NEO (WDC W65C816S @ 8 MHz, 31 x 64 KiB SRAM banks, 80x24 VT100). "
     "Available tools in /bin/: sh, fsh, fort (ANSI Fortran 77 Subset), go "
     "(Go .GOZ runner), python (MicroPython v1.29), ubasic, as/ld/nm/ar/make "
-    "(6502/65C816 toolchain), nano, fpu, ps, free, df, grep, sed, diff, find, man. "
-    "Keep responses concise for 80 columns. Use edit_file for small edits, "
-    "check compiler output after building, and remember tool output and write_file payloads are capped at ~1 KiB per call."
+    "(6502/65C816 toolchain), nano, fpu, ps, free, df, ls, la, grep, sed, diff, find, man. "
+    "Prefer the auto-approved read-only tools (read_file, list_dir, grep, find, sed, sys_info) "
+    "instead of run_shell when inspecting files or directories. Keep responses concise for 80 columns, "
+    "use edit_file for small edits, check compiler output after building, and remember tool output "
+    "and write_file payloads are capped at ~1 KiB per call."
 )
 
 AGENT_TOOLS: list[dict[str, Any]] = [
@@ -134,13 +136,68 @@ AGENT_TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "list_dir",
-            "description": "List entries in a FUZIX directory.",
+            "description": "List files/directories via /bin/ls (default flags '-la', like 'la'). Auto-approved read-only.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Directory path (default '.')"},
+                    "path": {"type": "string", "description": "Directory or file path (default '.')"},
+                    "flags": {"type": "string", "description": "Optional /bin/ls flags from 1ACFRSadfghilnortu (default '-la')"},
                 },
                 "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep",
+            "description": "Search files or directories via /bin/grep (auto-approved read-only). Supports -r/-F/-E/-i/-v/-w/-n/-c/-l/-L/-H/-h.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Regex or fixed literal pattern to search for"},
+                    "path": {"type": "string", "description": "File or directory path (default '.')"},
+                    "flags": {"type": "string", "description": "Optional flags from EFivnclLqsHhRrw (default '-rn')"},
+                    "max": {"type": "integer", "description": "Max matches per file via -m N (default 40, max 200)"},
+                    "context": {"type": "integer", "description": "Optional context lines via -C N (0..4)"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find",
+            "description": "Search a directory tree via read-only /bin/find (auto-approved). No -exec or -delete.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Starting directory (default '.')"},
+                    "name": {"type": "string", "description": "Optional glob pattern (e.g. '*.c')"},
+                    "iname": {"type": "boolean", "description": "Case-insensitive name match (default false)"},
+                    "type": {"type": "string", "description": "Optional file type: 'f' file, 'd' dir, 'c', 'b', 'p'"},
+                    "maxdepth": {"type": "integer", "description": "Max recursion depth (default 4, max 12)"},
+                    "empty": {"type": "boolean", "description": "Match empty files/directories"},
+                    "ls": {"type": "boolean", "description": "Print long listing metadata"},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "sed",
+            "description": "Run a read-only /bin/sed filter or slice against a file (auto-approved; write/exec commands blocked; use edit_file to modify files).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "script": {"type": "string", "description": "Read-only sed script (e.g. '1,20p' or 's/foo/bar/g')"},
+                    "path": {"type": "string", "description": "Input file path"},
+                    "quiet": {"type": "boolean", "description": "Pass -n to suppress default printing (default false)"},
+                },
+                "required": ["script", "path"],
             },
         },
     },
@@ -233,6 +290,201 @@ def chunk_delta_text(text: str, max_chars: int = 240) -> list[str]:
     return [clean[i : i + max_chars] for i in range(0, len(clean), max_chars)]
 
 
+LS_ALLOWED_FLAGS = frozenset("1ACFRSadfghilnortu")
+GREP_ALLOWED_FLAGS = frozenset("EFivnclLqsHhRrw")
+FIND_ALLOWED_TYPES = frozenset("fdcbp")
+
+
+def sanitize_flag_string(raw: str, allowed: frozenset[str], default: str = "") -> tuple[str, Optional[str]]:
+    """Validate short option letters (with optional leading '-') against allowed."""
+    s = str(raw or "").strip()
+    if not s:
+        return default, None
+    out: list[str] = []
+    seen: set[str] = set()
+    for token in s.split():
+        body = token.lstrip("-")
+        if not body:
+            continue
+        for ch in body:
+            if ch not in allowed:
+                return "", f"unsupported flag '-{ch}' (allowed: {''.join(sorted(allowed))})"
+            if ch not in seen:
+                seen.add(ch)
+                out.append(ch)
+    if not out:
+        return default, None
+    return "-" + "".join(out), None
+
+
+def validate_readonly_sed_script(script: str) -> tuple[bool, str]:
+    """Ensure a sed script is strictly read-only (blocks w/W, r/R, e commands & flags)."""
+    s = script.strip()
+    if not s:
+        return False, "sed requires a non-empty 'script'"
+    if len(s) > 512:
+        return False, "sed script exceeds 512-byte limit"
+
+    n = len(s)
+    i = 0
+
+    def skip_ws_semi(idx: int) -> int:
+        while idx < n and s[idx] in " \t\r\n;":
+            idx += 1
+        return idx
+
+    def skip_delimited(idx: int, delim: str) -> int:
+        in_class = False
+        while idx < n:
+            ch = s[idx]
+            if ch == "\\" and idx + 1 < n:
+                idx += 2
+                continue
+            if ch == "[" and not in_class:
+                in_class = True
+                idx += 1
+                if idx < n and s[idx] == "^":
+                    idx += 1
+                if idx < n and s[idx] == "]":
+                    idx += 1
+                continue
+            if ch == "]" and in_class:
+                in_class = False
+                idx += 1
+                continue
+            if ch == delim and not in_class:
+                return idx + 1
+            idx += 1
+        return -1
+
+    while i < n:
+        i = skip_ws_semi(i)
+        if i >= n:
+            break
+        if s[i] == "#":
+            while i < n and s[i] != "\n":
+                i += 1
+            continue
+        if s[i] in "{}":
+            i += 1
+            continue
+
+        for addr_idx in range(2):
+            while i < n and s[i] in " \t":
+                i += 1
+            if i >= n:
+                break
+            if s[i] == "$":
+                i += 1
+            elif s[i].isdigit():
+                while i < n and s[i].isdigit():
+                    i += 1
+            elif s[i] == "/":
+                nxt = skip_delimited(i + 1, "/")
+                if nxt < 0:
+                    return False, "unterminated regex address in sed script"
+                i = nxt
+            elif s[i] == "\\" and i + 1 < n:
+                delim = s[i + 1]
+                nxt = skip_delimited(i + 2, delim)
+                if nxt < 0:
+                    return False, "unterminated escaped regex address in sed script"
+                i = nxt
+            else:
+                break
+            while i < n and s[i] in " \t":
+                i += 1
+            if addr_idx == 0 and i < n and s[i] == ",":
+                i += 1
+            else:
+                break
+
+        while i < n and s[i] in " \t!":
+            i += 1
+        if i >= n:
+            break
+        if s[i] in "{};":
+            i += 1
+            continue
+
+        cmd = s[i]
+        i += 1
+
+        if cmd in ("w", "W"):
+            return False, "sed write command ('w'/'W') is not allowed in read-only sed tool"
+        if cmd == "e":
+            return False, "sed exec command ('e') is not allowed in read-only sed tool"
+        if cmd in ("r", "R"):
+            return False, "sed file-read command ('r'/'R') is not allowed in read-only sed tool"
+
+        if cmd in ("s", "y"):
+            if i >= n:
+                return False, f"incomplete '{cmd}' command in sed script"
+            delim = s[i]
+            if delim in "\r\n":
+                return False, f"invalid delimiter for '{cmd}' in sed script"
+            nxt = skip_delimited(i + 1, delim)
+            if nxt < 0:
+                return False, f"unterminated pattern in '{cmd}' command"
+            idx = nxt
+            found_end = False
+            while idx < n:
+                if s[idx] == "\\" and idx + 1 < n:
+                    idx += 2
+                    continue
+                if s[idx] == delim:
+                    idx += 1
+                    found_end = True
+                    break
+                idx += 1
+            if not found_end:
+                return False, f"unterminated replacement in '{cmd}' command"
+            i = idx
+            if cmd == "s":
+                while i < n and s[i] not in ";\n}":
+                    fl = s[i]
+                    if fl in " \t":
+                        i += 1
+                        continue
+                    if fl in ("w", "W"):
+                        return False, "sed substitution write flag ('w') is not allowed in read-only sed tool"
+                    if fl == "e":
+                        return False, "sed substitution exec flag ('e') is not allowed in read-only sed tool"
+                    if fl in "gpPiI0123456789":
+                        i += 1
+                        continue
+                    return False, f"unsupported sed substitution flag '{fl}'"
+        elif cmd in ("a", "i", "c"):
+            while i < n:
+                if s[i] == "\\" and i + 1 < n and s[i + 1] == "\n":
+                    i += 2
+                    continue
+                if s[i] == "\n":
+                    i += 1
+                    break
+                i += 1
+        elif cmd in ("b", "t", ":"):
+            while i < n and s[i] not in ";\n}":
+                i += 1
+        elif cmd in ("p", "P", "d", "D", "q", "Q", "n", "N", "h", "H", "g", "G", "x", "=", "l"):
+            pass
+        else:
+            return False, f"unsupported or disallowed sed command '{cmd}'"
+
+    return True, ""
+
+
+def pack_ro_argv(argv: list[str]) -> tuple[str, Optional[str]]:
+    """Pack validated argv[1:] into a single form-feed delimited string for /bin/ai."""
+    for tok in argv:
+        if "\f" in tok or "\x00" in tok:
+            return "", "tool argument contains illegal control character"
+    packed = "\f".join(argv)
+    if len(packed) > 960:
+        return "", "tool arguments exceed single-bank limit"
+    return packed, None
+
+
 def flatten_tool_call(tc_id: str, name: str, raw_args: Any) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     """Parse upstream tool_call arguments into a flat NEO-AI v1 tool frame."""
     if name not in VALID_TOOLS:
@@ -298,7 +550,85 @@ def flatten_tool_call(tc_id: str, name: str, raw_args: Any) -> tuple[Optional[di
         if len(old) > 1000 or len(new) > 500 or len(encode_ndjson_line(frame, 2049)) > 2048:
             return None, "edit_file payload exceeds single-bank limit"
     elif name == "list_dir":
-        frame["path"] = str(args.get("path", ".") or ".").strip()[:256]
+        path = str(args.get("path", ".") or ".").strip()[:120]
+        frame["path"] = path
+        raw_flags = args.get("flags", "")
+        if raw_flags:
+            clean_fl, err = sanitize_flag_string(str(raw_flags), LS_ALLOWED_FLAGS)
+            if err:
+                return None, f"list_dir: {err}"
+            if clean_fl:
+                packed, perr = pack_ro_argv([clean_fl, "--", path])
+                if perr:
+                    return None, f"list_dir: {perr}"
+                frame["s"] = packed
+    elif name == "grep":
+        pattern = str(args.get("pattern", ""))
+        if not pattern:
+            return None, "grep missing required 'pattern'"
+        if len(pattern) > 256:
+            return None, "grep pattern exceeds 256-byte limit"
+        clean_fl, err = sanitize_flag_string(str(args.get("flags", "")), GREP_ALLOWED_FLAGS, default="-rn")
+        if err:
+            return None, f"grep: {err}"
+        try:
+            max_m = max(1, min(200, int(args.get("max", 40))))
+        except (TypeError, ValueError):
+            max_m = 40
+        try:
+            ctx = max(0, min(4, int(args.get("context", 0))))
+        except (TypeError, ValueError):
+            ctx = 0
+        path = str(args.get("path", ".") or ".").strip()[:120]
+        argv = [clean_fl, "-m", str(max_m)]
+        if ctx > 0:
+            argv.extend(["-C", str(ctx)])
+        argv.extend(["-e", pattern, "--", path])
+        packed, perr = pack_ro_argv(argv)
+        if perr:
+            return None, f"grep: {perr}"
+        frame["path"] = path
+        frame["s"] = packed
+    elif name == "find":
+        path = str(args.get("path", ".") or ".").strip()[:120]
+        if path.startswith("-"):
+            return None, "find path must not start with '-'"
+        try:
+            md = max(0, min(12, int(args.get("maxdepth", 4))))
+        except (TypeError, ValueError):
+            md = 4
+        argv = [path, "-maxdepth", str(md)]
+        ftype = str(args.get("type", "") or "").strip()
+        if ftype:
+            if len(ftype) != 1 or ftype not in FIND_ALLOWED_TYPES:
+                return None, f"find: unsupported type '{ftype}' (use f, d, c, b, or p)"
+            argv.extend(["-type", ftype])
+        name_pat = str(args.get("name", "") or "").strip()[:120]
+        if name_pat:
+            argv.extend(["-iname" if args.get("iname") else "-name", name_pat])
+        if args.get("empty"):
+            argv.append("-empty")
+        if args.get("ls"):
+            argv.append("-ls")
+        packed, perr = pack_ro_argv(argv)
+        if perr:
+            return None, f"find: {perr}"
+        frame["path"] = path
+        frame["s"] = packed
+    elif name == "sed":
+        script = str(args.get("script", "") or "")
+        ok_sed, err_sed = validate_readonly_sed_script(script)
+        if not ok_sed:
+            return None, err_sed
+        path = str(args.get("path", "") or "").strip()[:120]
+        if not path or path.startswith("-"):
+            return None, "sed requires a valid non-flag 'path'"
+        argv = (["-n"] if args.get("quiet") else []) + ["-e", script, path]
+        packed, perr = pack_ro_argv(argv)
+        if perr:
+            return None, f"sed: {perr}"
+        frame["path"] = path
+        frame["s"] = packed
     elif name == "sys_info":
         pass
 
@@ -936,6 +1266,59 @@ class AISession:
                 await asyncio.sleep(0.05)
             self.messages.append({"role": "assistant", "content": "slow done"})
             await self.send({"t": "done", "in_tok": 10, "out_tok": 40, "ms": int((time.monotonic() - t0) * 1000), "model": "mock/slow"})
+            return
+
+        if self.mode == "agent" and "__MOCK_READONLY_TOOLS__" in last_user:
+            # Exercises all 4 read-only execv tools sequentially WITHOUT requiring -y:
+            # list_dir(-laF) -> grep(-n) -> find(-maxdepth 1) -> sed(-n 1p)
+            steps = [
+                ("tc_ro_1", "list_dir", {"path": "/", "flags": "-laF"}),
+                ("tc_ro_2", "grep",     {"pattern": "root", "path": "/etc/passwd", "flags": "-n", "max": 5}),
+                ("tc_ro_3", "find",     {"path": "/bin", "name": "ls", "maxdepth": 1}),
+                ("tc_ro_4", "sed",      {"script": "1p", "path": "/etc/passwd", "quiet": True}),
+            ]
+            next_idx = 0
+            if last_msg.get("role") == "tool":
+                last_id = str(last_msg.get("tool_call_id", ""))
+                for idx, (tid, _nm, _ar) in enumerate(steps):
+                    if tid == last_id:
+                        next_idx = idx + 1
+                        break
+            if next_idx < len(steps):
+                tc_id, tname, targs = steps[next_idx]
+                tool_call = {
+                    "id": tc_id,
+                    "type": "function",
+                    "function": {"name": tname, "arguments": json.dumps(targs)},
+                }
+                self.messages.append({"role": "assistant", "content": "", "tool_calls": [tool_call]})
+                self.tool_steps_in_turn += 1
+                self.pending_tool_ids = [tc_id]
+                frame, _ = flatten_tool_call(tc_id, tname, targs)
+                await self.send(frame)
+                return
+
+            outputs: dict[str, str] = {}
+            for m in self.messages:
+                if m.get("role") == "tool":
+                    outputs[str(m.get("tool_call_id", ""))] = str(m.get("content", ""))
+            ok1 = 1 if ("total " in outputs.get("tc_ro_1", "") and "./" in outputs.get("tc_ro_1", "")) else 0
+            ok2 = 1 if "root" in outputs.get("tc_ro_2", "") else 0
+            ok3 = 1 if "/bin/ls" in outputs.get("tc_ro_3", "") else 0
+            ok4 = 1 if outputs.get("tc_ro_4", "").strip() else 0
+            reply = f"READONLY_TOOLS_VERIFIED: ls={ok1} grep={ok2} find={ok3} sed={ok4}"
+            for ch in chunk_delta_text(reply, max_chars=24):
+                await self.send({"t": "delta", "s": ch})
+            self.messages.append({"role": "assistant", "content": reply})
+            self.total_in_tok += 48
+            self.total_out_tok += 14
+            await self.send({
+                "t": "done",
+                "in_tok": 48,
+                "out_tok": 14,
+                "ms": int((time.monotonic() - t0) * 1000),
+                "model": "mock/readonly-tools",
+            })
             return
 
         if self.mode == "agent" and "__MOCK_FULL_TOOLS__" in last_user:

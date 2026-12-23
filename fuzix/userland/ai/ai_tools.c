@@ -100,8 +100,9 @@ static int confirm_tool(ai_cfg_t *cfg, int approve_bit)
 
 /* ---------------- run_shell ---------------- */
 
-static int exec_shell_capture(const char *cmd, char *out, size_t out_cap,
-                              int *rc_out, int *intr_out)
+static int execv_capture(const char *prog, char *const argv[],
+                         char *out, size_t out_cap,
+                         int *rc_out, int *intr_out)
 {
     int pfd[2];
     pid_t pid;
@@ -142,7 +143,6 @@ static int exec_shell_capture(const char *cmd, char *out, size_t out_cap,
     if (pid == 0) {
         int devnull;
         int sfd = ai_proto_get_fd();
-        char *sh_argv[4];
 
         close(pfd[0]);
         if (sfd >= 0 && sfd != pfd[1])
@@ -161,11 +161,12 @@ static int exec_shell_capture(const char *cmd, char *out, size_t out_cap,
         }
 
         signal(SIGINT, SIG_DFL);
-        sh_argv[0] = "sh";
-        sh_argv[1] = "-c";
-        sh_argv[2] = (char *)cmd;
-        sh_argv[3] = NULL;
-        execve("/bin/sh", sh_argv, environ);
+#ifdef AI_HOST_BUILD
+        (void)prog;
+        execvp(argv[0], argv);
+#else
+        execve(prog, argv, environ);
+#endif
         _exit(127);
     }
 
@@ -277,6 +278,17 @@ static int exec_shell_capture(const char *cmd, char *out, size_t out_cap,
 
     *intr_out = interrupted;
     return (*rc_out == 0 && !interrupted) ? 1 : 0;
+}
+
+static int exec_shell_capture(const char *cmd, char *out, size_t out_cap,
+                              int *rc_out, int *intr_out)
+{
+    char *sh_argv[4];
+    sh_argv[0] = "sh";
+    sh_argv[1] = "-c";
+    sh_argv[2] = (char *)cmd;
+    sh_argv[3] = NULL;
+    return execv_capture("/bin/sh", sh_argv, out, out_cap, rc_out, intr_out);
 }
 
 /* ---------------- read_file ---------------- */
@@ -627,69 +639,58 @@ static int tool_edit_file(const char *path, const char *old_s, const char *new_s
 
 /* ---------------- list_dir ---------------- */
 
-static int tool_list_dir(const char *path, char *out, size_t out_cap, int *rc_out)
+static int tool_ro_exec(const char *prog, const char *argv0,
+                        const ai_msg_t *req, int ok_on_rc1,
+                        char *out, size_t out_cap, int *rc_out)
 {
-    const char *dirp_path = (path && path[0]) ? path : ".";
-    DIR *dp;
-    struct dirent *de;
-    struct stat st;
-    ai_sbuf_t sb;
-    int entries = 0;
-    size_t dlen = strlen(dirp_path);
+    char *argv[12];
+    int ac = 0;
+    int intr = 0;
+    int ok;
 
-    ai_sb_init(&sb, out, out_cap);
-    dp = opendir(dirp_path);
-    if (!dp) {
-        ai_sb_put_errno(&sb, dirp_path, errno);
-        *rc_out = 1;
-        return 0;
-    }
-
-    while ((de = readdir(dp)) != NULL) {
-        char tc = '-';
-        unsigned long fsz = 0UL;
-
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
-            continue;
-        if (entries >= 100 || sb.len + 64U >= sb.cap) {
-            sb.truncated = 1;
-            break;
+    argv[ac++] = (char *)argv0;
+    if (!req->s[0]) {
+        if (argv0[0] == 'l') {
+            argv[ac++] = "-la";
+            argv[ac++] = "--";
+            argv[ac++] = (char *)(req->path[0] ? req->path : ".");
+        } else {
+            ai_copy_str(out, out_cap, "missing tool arguments");
+            *rc_out = 2;
+            return 0;
         }
-
-        if (dlen + strlen(de->d_name) + 2U < sizeof(g_tool_path)) {
-            memcpy(g_tool_path, dirp_path, dlen);
-            if (dlen > 0 && dirp_path[dlen - 1] != '/') {
-                g_tool_path[dlen] = '/';
-                ai_copy_str(g_tool_path + dlen + 1U, sizeof(g_tool_path) - dlen - 1U, de->d_name);
-            } else {
-                ai_copy_str(g_tool_path + dlen, sizeof(g_tool_path) - dlen, de->d_name);
-            }
-            if (stat(g_tool_path, &st) == 0) {
-                if (S_ISDIR(st.st_mode))      tc = 'd';
-                else if (S_ISCHR(st.st_mode)) tc = 'c';
-                else if (S_ISBLK(st.st_mode)) tc = 'b';
-                else if (S_ISFIFO(st.st_mode)) tc = 'p';
-                fsz = (unsigned long)st.st_size;
-            }
+    } else {
+        size_t scap = 0;
+        char *scratch = ai_proto_scratch(&scap);
+        char *buf;
+        size_t bcap;
+        char *p;
+        if (scap <= 512U) {
+            ai_copy_str(out, out_cap, "scratch too small");
+            *rc_out = 2;
+            return 0;
         }
-
-        ai_sb_putc(&sb, tc);
-        ai_sb_putc(&sb, ' ');
-        ai_sb_put_ulong(&sb, fsz);
-        ai_sb_putc(&sb, ' ');
-        ai_sb_puts(&sb, de->d_name);
-        ai_sb_putc(&sb, '\n');
-        entries++;
+        buf = scratch + 512U;
+        bcap = scap - 512U;
+        ai_copy_str(buf, bcap, req->s);
+        p = buf;
+        while (*p && ac < 11) {
+            argv[ac++] = p;
+            while (*p && *p != '\f')
+                p++;
+            if (*p == '\f')
+                *p++ = '\0';
+        }
     }
-    closedir(dp);
+    argv[ac] = NULL;
 
-    if (sb.truncated)
-        ai_sb_puts(&sb, "...[truncated]\n");
-    else if (entries == 0)
-        ai_sb_puts(&sb, "(empty directory)");
-
-    *rc_out = 0;
-    return 1;
+    ok = execv_capture(prog, argv, out, out_cap, rc_out, &intr);
+    if (ok_on_rc1 && !intr && *rc_out == 1) {
+        if (!out[0])
+            ai_copy_str(out, out_cap, "(no matches)");
+        return 1;
+    }
+    return ok;
 }
 
 /* ---------------- sys_info ---------------- */
@@ -811,10 +812,23 @@ int ai_tools_execute(ai_cfg_t *cfg, const ai_msg_t *req,
         return AI_TOOL_DONE;
     }
 
-    if (strcmp(name, "list_dir") == 0) {
-        ai_err_line(cfg->plain, AI_CLR_CYN, "[TOOL] list_dir: ", req->path[0] ? req->path : ".");
-        *ok_out = tool_list_dir(req->path, out, out_cap, rc_out);
-        return AI_TOOL_DONE;
+    {
+        const char *prog = NULL;
+        const char *argv0 = NULL;
+        int ok_rc1 = 0;
+        if (strcmp(name, "list_dir") == 0)      { prog = "/bin/ls";   argv0 = "ls"; }
+        else if (strcmp(name, "grep") == 0)     { prog = "/bin/grep"; argv0 = "grep"; ok_rc1 = 1; }
+        else if (strcmp(name, "find") == 0)     { prog = "/bin/find"; argv0 = "find"; }
+        else if (strcmp(name, "sed") == 0)      { prog = "/bin/sed";  argv0 = "sed"; }
+        if (prog) {
+            ai_sb_init(&hb, g_ai_tmp, sizeof(g_ai_tmp));
+            ai_sb_puts(&hb, "[TOOL] ");
+            ai_sb_puts(&hb, name);
+            ai_sb_puts(&hb, ": ");
+            ai_err_line(cfg->plain, AI_CLR_CYN, hb.dst, req->path[0] ? req->path : ".");
+            *ok_out = tool_ro_exec(prog, argv0, req, ok_rc1, out, out_cap, rc_out);
+            return AI_TOOL_DONE;
+        }
     }
 
     if (strcmp(name, "sys_info") == 0) {
