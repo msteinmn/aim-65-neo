@@ -10,9 +10,9 @@ The **AIM-65 NEO CPLD** (`AIM65_control_4D` in `hdl/cpld/AIM65_CPLD.v`) is the c
 | **Target Device** | Altera / Intel MAX II **`EPM570T100C5`** (TQFP-100) |
 | **Architecture Revision** | Linear 2.5 MB Architecture (Rev D.0) |
 | **Master Clock (`OSCIN`)** | `8.000 MHz` (`125.000 ns` period, Global Clock `PIN_12`, `AIM65_CPLD.sdc`) |
-| **Resource Utilization** | `550 / 570` Logic Elements (`96%`), `72 / 76` I/O Pins (`95%`) |
 | **Unused Pins Policy** | `AS INPUT TRI-STATED` (`AIM65_CPLD.qsf`) |
 | **Build Artifacts** | `build/cpld/AIM65_CPLD.pof` + `build/cpld/AIM65_CPLD.svf` (`make cpld`) |
+| **RTL Verification** | `hdl/cpld/tb_cpld.v` (6 subsystem suites + `< 100 ns` `SYS_PH2` runt-pulse monitor) |
 
 ---
 
@@ -39,7 +39,7 @@ For visual debugging and legacy-speed execution, the CPLD includes a 24-bit divi
 ### 2.3 `SYS_PH2` Gating, Reset & Debug LED
 
 - **`in_reset`:** Asserted when the 2-FF synchronized `RST_REQ_N` input is active (`rst_btn`) **or** whenever the Bus Arbitration FSM is not in `PROG_NORMAL`. Drives `RESB = ~in_reset`.
-- **`SYS_PH2` Gating:** Held `LOW` whenever `in_reset`, `prog_active`, `brk_halt_reg`, `!step_ph2_allow`, or `handover_active` is true; otherwise outputs `sys_ph2_base`.
+- **`SYS_PH2` Gating:** Held `LOW` whenever `in_reset`, `prog_active`, `brk_halt_reg`, `!step_ph2_allow`, `handover_active`, or `sd_wait_hold` is true; otherwise outputs `sys_ph2_base`. `sd_wait_hold` releases only while `sys_ph2_base` is `LOW` to prevent runt `SYS_PH2` pulses.
 - **`Debug_LED_N` (`PIN_14`, Active Low):** Illuminated whenever `sys_clk` is high and the CPU is neither in reset nor halted by a `BRK` trap.
 
 ---
@@ -141,22 +141,26 @@ The CPLD supports external Flash programming (via the Teensy 4.1) using an open-
 
 ## 8. SD Card SPI Master Controller (`$00:A0E0–$00:A0E7`)
 
-Implemented in `sd_spi_controller` with **`FIFO_BITS = 3`** (8-byte TX FIFO and 8-byte RX FIFO) operating in **SPI Mode 0** (`CPOL = 0`, `CPHA = 0`, MSB-first).
+Implemented in `sd_spi_controller` using a **2-byte double-buffered architecture** (`tx_hold` + `tx_shift`, `rx_shift` + `rx_hold`) clocked in the **`8 MHz` `OSCIN` domain**, operating in **SPI Mode 0** (`CPOL = 0`, `CPHA = 0`, MSB-first) with back-to-back byte reload (zero `IDLE` gap) and **glitch-free `SYS_PH2` auto-wait** for high-speed streaming.
 
 ### 8.1 Register Map
 
 | Offset | Address | Name | Read Behavior | Write Behavior |
 |---|---|---|---|---|
-| `+0` | `$00:A0E0` | `SD_DATA` | Pop RX FIFO (`$FF` if empty) | Push byte to TX FIFO (sets `sd_error` if full) |
-| `+1` | `$00:A0E1` | `SD_STAT/CTL` | `[7] sd_irq, [6] tx_full, [5] rx_empty, [4] sd_busy, [3] sd_error, [2] cs_reg, [1] enable_reg, [0] tx_empty` | `[0] enable_reg, [1] cs_reg, [2\|3] clear sd_error, [4] flush FIFOs & reset SPI FSM` |
-| `+2` | `$00:A0E2` | `SD_CLK_DIV` | Read clock divider | Set SPI half-period divider (reset default `9`) |
-| `+3` | `$00:A0E3` | `SD_FIFO_COUNT` | `{rx_count[3:0], tx_count[3:0]}` | — |
-| `+4` | `$00:A0E4` | `SD_STREAM` | Pop RX FIFO **and** auto-push `$FF` to TX FIFO (pipelined block reads) | Push byte to TX FIFO |
+| `+0` | `$00:A0E0` | `SD_DATA` | Pop `rx_hold` (`$FF` if empty) | Load `tx_hold` (sets `sd_error` if already full) |
+| `+1` | `$00:A0E1` | `SD_STAT/CTL` | `[7] sd_irq, [6] tx_full, [5] rx_empty, [4] sd_busy, [3] sd_error, [2] cs_reg, [1] enable_reg, [0] tx_empty` | `[0] enable_reg, [1] cs_reg, [2\|3] clear sd_error, [4] flush hold regs & reset SPI FSM` |
+| `+2` | `$00:A0E2` | `SD_CLK_DIV` | Read `{3'b000, clk_div_reg[4:0]}` | Set 5-bit SPI half-period divider (`0` = 4 MHz SCLK on 8 MHz `OSCIN`; reset default `9`) |
+| `+3` | `$00:A0E3` | `SD_FIFO_COUNT` | `{3'b000, rx_hold_full, 3'b000, tx_hold_full}` | — |
+| `+4..+5` | `$00:A0E4–$00:A0E5` | `SD_STREAM` | 16-bit stream window: pop `rx_hold` **and** auto-push `$FF` to `tx_hold`; stalls `SYS_PH2` via `sd_wait_hold` if `rx_hold` not ready | Push byte to `tx_hold`; stalls `SYS_PH2` via `sd_wait_hold` if `tx_hold` is full |
 
-### 8.2 Interrupt Sharing (`IRQ4B_N`)
+### 8.2 Glitch-Free `SYS_PH2` Auto-Wait (`$00:A0E4–$00:A0E5`)
+
+During `SYS_PH2` low, the CPLD decodes `sd_stream_next` (Bank `$00` `$A0E4` or `$A0E5`, non-`SYNC`). If `sd_need_wait` is asserted (`sd_active & (rwb ? (~rx_hold_full & (sd_busy | tx_hold_full)) : tx_hold_full)`), `sd_wait_hold` stretches `SYS_PH2` low until the SPI transfer finishes and `sys_ph2_base` is low, allowing tight 16-bit `LDA $00A0E4` / `STA $00A0E4` block-transfer loops with zero polling overhead and zero runt clock pulses.
+
+### 8.3 Interrupt Sharing (`IRQ4B_N`)
 
 `IRQ4B_N` (`PIN_77`, active low) is shared between the keyboard receiver and the SD controller:
-$$\text{IRQ4B\_N} = \neg\big((\text{kbd\_irq\_flag} \lor \neg\text{rx\_empty} \lor \text{sd\_error}) \land \neg\text{prog\_active}\big)$$
+$$\text{IRQ4B\_N} = \neg\big((\text{kbd\_irq\_flag} \lor \text{rx\_hold\_full} \lor \text{sd\_error}) \land \neg\text{prog\_active}\big)$$
 
 ---
 
