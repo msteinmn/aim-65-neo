@@ -3,22 +3,41 @@ LS(1)
 ls - list directory contents
 
 ## SYNOPSIS
-*ls* [*-aAcCdfFilLnqrRst1*] [file...]
+*ls* [*-1ACFRSadfghilnortu*] [*--*] [file...]
 
 ## DESCRIPTION
-*ls* lists files and directory entries. With no arguments, it lists the
-current working directory sorted alphabetically.
+*ls* lists information about files and directories (the current directory by
+default). Entries are sorted alphabetically using an iterative sort unless
+modified by *-t*, *-S*, *-r*, or *-f*. Output defaults to 80-column
+multi-column format on a terminal and one entry per line when piped.
+
+When invoked as *la* (hard-linked to */bin/ls*), *-l* and *-a* are enabled by
+default.
 
 ## OPTIONS
-- *-a* - Include entries starting with *.*
-- *-l* - Long format (mode, links, owner, group, size, mtime, name)
-- *-F* - Append type indicator (*/* for dirs, *** for executables)
-- *-R* - Recursively list subdirectories
-- *-t* - Sort by modification time, newest first
-- *-r* - Reverse sort order
-- *-i* - Print inode number of each file
-- *-d* - List directory entries themselves, not their contents
-- *-1* - Force one entry per line
+- *-l*: Long listing format (mode, link count, owner, group, size or device major/minor, UTC timestamp, name).
+- *-1*: Force one entry per line.
+- *-C*: Force multi-column vertical listing.
+- *-a*: Include hidden entries starting with *.* (including *.* and *..*).
+- *-A*: Include hidden entries except *.* and *..*.
+- *-R*: Recursively list subdirectories (up to depth 16).
+- *-d*: List directory entries themselves rather than their contents.
+- *-t*: Sort by modification time, newest first (or access time with *-u*).
+- *-S*: Sort by file size, largest first.
+- *-r*: Reverse the sort order.
+- *-f*: Disable sorting; implies *-a* and disables *-l*.
+- *-h*: Print human-readable sizes (*K*, *M*, *G*, *T*) with *-l*.
+- *-F*: Append type indicator (*/* directory, *** executable, *|* FIFO, *@* symlink).
+- *-i*: Print each entry's inode number.
+- *-n*: Like *-l*, printing numeric UID and GID instead of names.
+- *-o*: Like *-l*, omitting the group column.
+- *-g*: Like *-l*, omitting the owner column.
+- *-u*: Use access time instead of modification time for *-l* and *-t*.
+
+## EXAMPLES
+    ls -laFh /bin
+    ls -lt /tmp
+    ls -R /usr/man
 
 ## SEE ALSO
-chmod(1), find(1), tree(1)
+la(1), find(1), tree(1), ai(1)

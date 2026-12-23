@@ -3,17 +3,41 @@ FIND(1)
 find - search for files in a directory hierarchy
 
 ## SYNOPSIS
-*find* path... [expression]
+*find* [path...] [expression]
 
 ## DESCRIPTION
-*find* walks each directory tree rooted at *path* and evaluates
-*expression* on every entry.
+*find* recursively traverses each starting *path* (default *.*, up to 16 roots
+and depth 24) and evaluates the given predicates from left to right. Adjacent
+predicates are combined with logical AND. If no action is specified, matching
+paths are printed one per line.
 
-## COMMON PRIMARIES
-- *-name pattern* - Match basename against shell wildcard *pattern*
-- *-type c* - Match file type (*f* regular, *d* directory, *c* char, *b* block)
-- *-print* - Print full pathname (default action)
-- *-exec cmd {} ;* - Execute *cmd* on each matching path
+This FUZIX implementation is strictly read-only; destructive actions such as
+*-exec* and *-delete* are intentionally unsupported.
+
+## OPTIONS
+- *-name* pattern: Match filename basename against glob *pattern* (*\**, *?*, *[abc]*, *[!a-z]*).
+- *-iname* pattern: Case-insensitive *-name*.
+- *-path* pattern: Match the full pathname against glob *pattern*.
+- *-ipath* pattern: Case-insensitive *-path*.
+- *-type* c: Match file type: *f* regular, *d* directory, *c* char device, *b* block device, *p* FIFO, *l* symlink.
+- *-maxdepth* n: Descend at most *n* directory levels below each starting path.
+- *-mindepth* n: Do not apply tests or print at depths less than *n*.
+- *-size* [+|-]n[c|k|b]: Match file size greater than (*+*), less than (*-*), or equal to *n* units (*c* bytes, *k* KiB, *b* 512-byte blocks; default *b*).
+- *-empty*: Match 0-byte regular files and empty directories.
+- *-a*, *-and*: Explicit logical AND between predicates.
+- *!*, *-not*: Negate the immediately following predicate.
+- *-print*: Print matching pathnames (default action).
+- *-ls*: Print inode, permissions, link count, byte size, and pathname.
+
+## EXAMPLES
+    find /usr -maxdepth 2 -name "*.c"
+    find . -type f -size +10k -ls
+    find /tmp -type f ! -name "*.bak"
+
+## EXIT STATUS
+- *0*: Traversal completed without errors.
+- *1*: One or more paths could not be accessed.
+- *2*: Invalid or unsupported predicate.
 
 ## SEE ALSO
-ls(1), xargs(1), grep(1)
+ls(1), la(1), grep(1), xargs(1), ai(1)

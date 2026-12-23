@@ -507,7 +507,7 @@ READLINE_SRCS = [
 
 CORE_MANIFEST: list[tuple[str, list[str]]] = [
     # Filesystem & navigation
-    ("ls",       ["Applications/V7/cmd/ls.c"]),
+    ("ls",       ["LOCAL:ls.c"]),
     ("cat",      ["Applications/util/cat.c"]),
     ("cp",       ["Applications/util/cp.c"]),
     ("rm",       ["Applications/util/rm.c"]),
@@ -522,7 +522,7 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     # Text & pipe filters
     ("echo",     ["Applications/util/echo.c"]),
     ("wc",       ["Applications/util/wc.c"]),
-    ("grep",     ["Applications/util/grep.c"], ["-Dregerror=grep_regerror"]),
+    ("grep",     ["LOCAL:grep.c"]),
     ("sed",      ["Applications/util/sed.c"]),
     ("sort",     ["Applications/util/sort.c"]),
     ("uniq",     ["Applications/util/uniq.c"]),

@@ -66,7 +66,8 @@
       "name": "Fuzix_UNIX/AI_Agent",
       "md": [
         "AIM-65_NEO_fuzix_AI_agent_user_manual.md",
-        "fuzix_AI_agent_specification.md"
+        "fuzix_AI_agent_specification.md",
+        "fuzix_userland_modernization_AI_agent_read_only_tools_specification.md"
       ],
       "pdf": []
     },
@@ -243,7 +244,8 @@
           "path": "Fuzix_UNIX/AI_Agent",
           "md": [
             "AIM-65_NEO_fuzix_AI_agent_user_manual.md",
-            "fuzix_AI_agent_specification.md"
+            "fuzix_AI_agent_specification.md",
+            "fuzix_userland_modernization_AI_agent_read_only_tools_specification.md"
           ],
           "pdf": [],
           "dirs": []
@@ -421,6 +423,7 @@
     "Fuzix_UNIX/AI_Agent": "AI Agent",
     "Fuzix_UNIX/AI_Agent/AIM-65_NEO_fuzix_AI_agent_user_manual.md": "AIM-65 NEO Fuzix AI Agent User Manual",
     "Fuzix_UNIX/AI_Agent/fuzix_AI_agent_specification.md": "Fuzix AI Agent Specification",
+    "Fuzix_UNIX/AI_Agent/fuzix_userland_modernization_AI_agent_read_only_tools_specification.md": "Fuzix Userland Modernization AI Agent Read Only Tools Specification",
     "Fuzix_UNIX/Assembler": "Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler.md": "AIM-65 NEO Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler_Programmers_Guide.md": "AIM-65 NEO Assembler Programmers Guide",

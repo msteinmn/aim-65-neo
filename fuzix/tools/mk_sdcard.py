@@ -296,6 +296,7 @@ def build_sd_image(
             bin_entries.append((b_ino, bname))
     # Hard links for multi-call / standard aliases
     link_pairs = [
+        ("la", "ls"),
         ("mv", "cp"), ("ln", "cp"), ("[", "test"),
         ("vi", "vile"), ("ue", "fleamacs"),
         ("halt", "reboot"), ("shutdown", "reboot"),

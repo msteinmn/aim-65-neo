@@ -1,0 +1,19 @@
+LA(1)
+## NAME
+la - list all directory entries in long format
+
+## SYNOPSIS
+*la* [*-1ACFRSadfghilnortu*] [*--*] [file...]
+
+## DESCRIPTION
+*la* is a hard link to *ls*(1) that enables *-l* (long format) and *-a*
+(include dotfiles) by default. All standard *ls*(1) flags are supported and
+may be combined with *la*.
+
+## EXAMPLES
+    la
+    la -hF /bin
+    la -rt /tmp
+
+## SEE ALSO
+ls(1), find(1), tree(1)

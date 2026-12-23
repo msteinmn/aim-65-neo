@@ -1,22 +1,49 @@
 GREP(1)
 ## NAME
-grep - print lines matching a regular expression
+grep - search files for regular expression or fixed string matches
 
 ## SYNOPSIS
-*grep* [*-cilnsv*] [*-e*] expression [file...]
+*grep* [*-EFHLRSchilnqsvw*] [*-e* pattern]... [*-m* num] [*-A|-B|-C* num] [*--*] [pattern] [file...]
 
 ## DESCRIPTION
-*grep* searches each *file* (or standard input) for lines matching
-*expression* and prints matching lines.
+*grep* searches the named input files (or standard input if no files are given
+or *-* is specified) for lines matching one or more patterns, and writes
+matching lines to standard output.
+
+By default *grep* uses FUZIX's extended regular expression engine. When invoked
+as *fgrep*, fixed-string matching (*-F*) is enabled automatically. Binary files
+containing NUL bytes are detected and summarized as *Binary file <path> matches*.
 
 ## OPTIONS
-- *-c* - Print only a count of matching lines per file
-- *-e expression* - Specify pattern explicitly
-- *-i* - Ignore case distinctions
-- *-l* - Print only names of files with matching lines
-- *-n* - Prefix each output line with its 1-based line number
-- *-s* - Suppress error messages
-- *-v* - Invert match (select non-matching lines)
+- *-E*: Extended regular expression syntax (default).
+- *-F*: Interpret patterns as fixed literal strings rather than regular expressions.
+- *-e* pattern: Add a search pattern (up to 8 patterns; useful when a pattern begins with *-*).
+- *-i*: Ignore ASCII case distinctions in both patterns and input.
+- *-v*: Invert matching to select non-matching lines.
+- *-w*: Match whole words only (alphanumeric and underscore boundaries).
+- *-n*: Prefix each output line with its 1-based line number.
+- *-c*: Suppress normal output and print a count of matching lines per file.
+- *-l*: Print only the names of files containing at least one match.
+- *-L*: Print only the names of files containing no matches.
+- *-q*: Quiet mode; write nothing to stdout and exit 0 on the first match.
+- *-s*: Suppress error messages about nonexistent or unreadable files.
+- *-H*: Always print the filename prefix for each match.
+- *-h*: Suppress filename prefixes even when searching multiple files or directories.
+- *-r*, *-R*: Recursively search directories (up to depth 24).
+- *-m* num: Stop reading each file after *num* matching lines.
+- *-A* num: Print *num* lines of trailing context after each match (max 8).
+- *-B* num: Print *num* lines of leading context before each match (max 8).
+- *-C* num: Print *num* lines of leading and trailing context (max 8).
+
+## EXAMPLES
+    grep -rn "AI_DEFAULT_PORT" /usr
+    grep -iw -m 20 "error" /tmp/build.log
+    grep -n -C 2 "main" prog.c
+
+## EXIT STATUS
+- *0*: One or more matching lines were found.
+- *1*: No matches were found.
+- *2*: Usage error, invalid regular expression, or file error with no matches.
 
 ## SEE ALSO
-fgrep(1), sed(1)
+fgrep(1), find(1), sed(1), ai(1)
