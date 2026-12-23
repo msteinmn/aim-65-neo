@@ -349,6 +349,7 @@ All eight phases of the Go-on-65C816 blueprint are **complete and verified** via
 | **Phase 7** | Extended Go Features | Open-addressing hash maps (`maps.c`), heap closures, interface type descriptors + method dispatch, `defer`/`panic`/`recover` | Passed (`09_maps`-`12_defer_panic`) |
 | **Phase 8** | Hardening & Documentation | Expanded to **57 automated tests** (56 3-way differential + 1 SD-DOS end-to-end), ISA & benchmark documentation | **57/57 Passed (0 regressions)** |
 | **Phase 9** | Standard `"os"` File I/O & Slices | Standard Go `"os"` intrinsics (`ReadFile`, `WriteFile`, `Open`, `Create`, `OpenFile` + `O_APPEND`, `Read`/`Write`/`WriteString`/`Close`, `defer f.Close()`, `Remove`, `Rename`, `Mkdir`, `Chdir`, `Getwd`), `io.EOF`, `err.Error()`, `make([]T, n)`, sub-slicing, 4 KB BiBOP slots, 64 KB `.GOZ` bounds checks | **59/59 Passed (3-way + SD-DOS)** |
+| **Phase 10** | FUZIX 0.5 Multi-Bank Port (`/bin/go`) | Shared OS HAL (`goz_os.h`), `MB81(code+1, bss+0, ram+6)` loader (`main_fuzix.c`), non-contiguous 4-bank BiBOP heap, FUZIX-safe ASM fast path (`vm_asm_fuzix.s`, `D = $0600`), two-layer preemption, POSIX `"os"` I/O (`GOZ_MAX_FILES=8`), SW/HW FPU parity, full host C VM parity | **58/58 Passed (3-way + FUZIX POSIX/FPU/ASM)** |
 
 ---
 
@@ -373,9 +374,9 @@ All register operands (`Rd`, `Ra`, `Rb`) are pre-scaled Direct Page byte offsets
 | `0x74-0x78` | `OP_MAKE_MAP`, `OP_MAP_SET`, `OP_MAP_GET`, `OP_MAP_GET_OK`, `OP_MAP_DELETE` | C Slow-Op (`maps.c`) | Open-addressing hash maps (`int` & `string` keys, power-of-two growth) |
 | `0x79-0x7E` | `OP_MAKE_CLOSURE`, `OP_CALL_CLOSURE`, `OP_MAKE_IFACE`, `OP_CALL_IFACE`, `OP_TYPE_ASSERT`, `OP_TYPE_ASSERT_OK` | C Scheduler Trampoline | Heap-allocated closure environments, interface boxing, dynamic method dispatch, type assertions |
 | `0x80-0x84` | `OP_DEFER`, `OP_RUN_DEFERS`, `OP_PANIC`, `OP_RECOVER`, `OP_UNWIND` | C Scheduler Trampoline | Per-frame LIFO defer chains, panic unwinding, and `recover()` |
-| `0x85` | `OP_YIELD` | C Scheduler Trampoline | Cooperative/preemptive goroutine yield (VIA Timer 1 safepoint) |
+| `0x85` | `OP_YIELD` | C Scheduler Trampoline | Cooperative/preemptive goroutine yield (VIA Timer 1 safepoint on SD-DOS; deterministic VM quantum on FUZIX/Host) |
 | `0x86-0x89` | `OP_MAKE_SLICE`, `OP_SUBSLICE`, `OP_SUBSLICE_LO`, `OP_LOAD_EOF` | C Slow-Op | Dynamic `make([]T, n)`, slice/string sub-slicing (`s[lo:hi]`), canonical `io.EOF` error handle |
-| `0x90-0x9A` | `OP_OS_READ_FILE`, `OP_OS_WRITE_FILE`, `OP_OS_OPEN_FILE`, `OP_OS_FILE_READ`, `OP_OS_FILE_WRITE`, `OP_OS_FILE_CLOSE`, `OP_OS_REMOVE`, `OP_OS_RENAME`, `OP_OS_MKDIR`, `OP_OS_CHDIR`, `OP_OS_GETWD` | C Slow-Op (`libaim65neo.a`) | Standard Go `"os"` file & directory intrinsics backed by SD-DOS (`fopen`/`fread`/`fwrite`/`fclose`, `sd_*`) |
+| `0x90-0x9A` | `OP_OS_READ_FILE`, `OP_OS_WRITE_FILE`, `OP_OS_OPEN_FILE`, `OP_OS_FILE_READ`, `OP_OS_FILE_WRITE`, `OP_OS_FILE_CLOSE`, `OP_OS_REMOVE`, `OP_OS_RENAME`, `OP_OS_MKDIR`, `OP_OS_CHDIR`, `OP_OS_GETWD` | C Slow-Op (`goz_os.h`) | Standard Go `"os"` file & directory intrinsics backed by SD-DOS (`libaim65neo.a`) or FUZIX POSIX (`open`/`read`/`write`/`close`, `unlink`/`rename`/`mkdir`/`chdir`/`getcwd`) |
 
 ---
 
@@ -393,6 +394,9 @@ gozc -disasm prog.goz
 
 # Run on AIM-65 NEO under SD-DOS
 SD> GO PROG.GOZ
+
+# Run the exact same .GOZ binary on AIM-65 NEO under FUZIX 0.5
+$ /bin/go prog.goz
 ```
 
 ---
@@ -480,3 +484,24 @@ make go-vm && python3 go_neo/bench_neo.py
 * **Zero-Cost `error` & `io.EOF` Integration:** `nil` errors are represented as `0`; non-nil runtime errors use a built-in interface header `[tid = 0xFFFE][str_hdr_handle]`. `OP_CALL_IFACE` short-circuits `Error()` on `tid == 0xFFFE` directly to the string handle without pushing a call frame. `io.EOF` is interned as a GC-rooted singleton error handle (`OP_LOAD_EOF`) so `err == io.EOF`, `err != nil`, and `err.Error()` match standard Go.
 * **Host-Independent `os.OpenFile` Flags:** `gozc` normalizes compile-time `os.O_*` constants into portable Go-NEO flag bits (`NEO_FLAG_WRONLY`, `NEO_FLAG_CREATE`, `NEO_FLAG_TRUNC`, `NEO_FLAG_APPEND`) and rejects unsupported `os.O_RDWR` at compile time.
 * **`defer f.Close()` Trampoline:** `compiler.go` synthesizes a 1-instruction `__os_file_close_defer` function whenever `defer f.Close()` is used, ensuring files flush and close cleanly during both normal returns and panic unwinding. Any remaining open handles in the 4-slot `vm->files[]` table are automatically closed on VM exit.
+
+---
+
+## 9. Multi-Target Architecture (`goz_os.h`) & FUZIX 0.5 Port (`/bin/go`)
+
+The VM core (`go_neo/vm/goz_vm.c`, `goz_vm.h`, `maps.c`) now builds cleanly from a single shared codebase for three mutually exclusive targets selected in `go_neo/vm/goz_os.h`:
+
+| Target Macro | Output Binary | Frame / Heap Memory | Preemption Mechanism | Math Backend | File I/O |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GOZ_TARGET_SDDOS` | `/BIN/GO.PGZ` (42.5 KB) | Fixed Bank `$00:2000` frames + Bank `$08–$0B` heap | VIA Timer 1 ISR (`$00:B002` -> `$00:B000`, 8.2 ms) | Direct `JSL $25:00xx` + `<aim65neo/math32.h>` | SD-DOS (`libaim65neo.a`, 4 open files) |
+| `GOZ_TARGET_FUZIX` | `/bin/go` (59.2 KB, `MB81(1,0,6)`) | Dynamic `ram_extra[1]` frames (`$1000..$8FFF`) + 4 non-contiguous `ram_extra[2..5]` heap banks | Two-layer: FUZIX kernel VIA Timer 1 (processes) + VM quantum counter (goroutines: 64 branches ASM / 128 ops C) | Direct `JSL $25:00xx` + `<neo_math.h>` (`libm.a`) | Native POSIX syscalls via Bank-0 bounce buffer (8 open files) |
+| `GOZ_TARGET_HOST` | `goz_vm_host` (macOS/Linux) | Host static arrays | Deterministic C loop quantum (128 ops) | Host C math | Host POSIX `stdio`/`unistd` |
+
+### Key Shared Core Improvements
+* **Full Host C VM Parity:** `goz_sched_op()` (`0x70–0x85`: goroutines, channels, closures, interfaces, `defer`/`panic`/`recover`, `OP_YIELD`) and hash-map dispatch (`0x74–0x78`) are enabled across all three targets, allowing all 58 fixtures in `go_neo/tests/` to be verified on `goz_vm_host` in seconds.
+* **Exact IEEE-754 `OP_NEG_F32`:** Both the C loop and assembly fast paths flip bit 31 (`^ 0x80000000UL`) directly, preserving `-0.0f` semantics identically across host, SD-DOS, FUZIX SW Math ROM, and Teensy 4.1 HW FPU.
+* **FUZIX-Safe Assembly Fast Path (`vm_asm_fuzix.s`):** Keeps Calypsi's Direct Page untouched (`D = $0600`), sets `DBR = ram_extra[1]`, fetches bytecode via indirect-long `[0x00],y`, and translates non-contiguous 4-bank heap handles via a 4-word DP lookup table — achieving up to **~19.6x** pure-VM speedup on `02_rec_fib.go`.
+
+For full FUZIX architecture, memory maps, preemption details, and CLI reference, see:
+* [Go-NEO on FUZIX 0.5 — Programmer's Manual](../Fuzix_UNIX/Go_VM/Go_FUZIX_Programmer_Manual.md)
+* [Go-NEO VM on FUZIX 0.5 — Implementation Specification](../Fuzix_UNIX/Go_VM/fuzix_GO_VM_specification.md)

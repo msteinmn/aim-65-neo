@@ -14,7 +14,7 @@ static inline uint32_t map_rd_u32(const uint8_t *p) {
 }
 
 static inline const uint8_t *map_heap_ptr(goz_vm_t *vm, uint32_t h) {
-    return vm->heap_mem + (h - GOZ_HEAP_BASE_OFF);
+    return goz_heap_ptr(vm, h);
 }
 
 static uint32_t hash_key(goz_vm_t *vm, uint8_t kind, uint32_t key) {

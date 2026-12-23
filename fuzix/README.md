@@ -31,7 +31,7 @@ FUZIX on AIM-65 NEO combines upstream FUZIX components, third-party tools, and A
 | **uBASIC (`/bin/ubasic`)** | `userland/ubasic/` | **BSD-3-Clause** (Copyright © 2006 Adam Dunkels — see `userland/ubasic/LICENSE`) |
 | **6502/65C816 Assembler & Linker (`as`, `ld`, `nm`, `osize`, `dumprelocs`)** | `userland/asm/` | **Mark Williams Company License** (Copyright © 1977–1995 Robert Swartz — see `userland/asm/COPYRIGHT.MWC`) |
 | **MicroPython (`/bin/python`)** | `../Python/port-fuzix/` | **MIT License** (MicroPython v1.29.0) |
-| **AIM-65 NEO Platform, Tools, `libsocket`, `libm`, `nano`, `fort`, Man Pages** | `fuzix/` & `../src/cmd/fort/` | AIM-65 NEO repository license (kernel-linked code is GPL v2 compatible) |
+| **AIM-65 NEO Platform, Tools, `libsocket`, `libm`, `nano`, `fort`, `go`, Man Pages** | `fuzix/`, `../src/cmd/fort/`, `../go_neo/vm/` | AIM-65 NEO repository license (kernel-linked code is GPL v2 compatible) |
 
 ---
 
@@ -46,13 +46,14 @@ FUZIX on AIM-65 NEO combines upstream FUZIX components, third-party tools, and A
 * **`MB81` Multi-Bank Userland Executables**
   * Extends FUZIX `0x80A8` with an `MB81` trailer (`patches/01`, `patches/09`, `platform-neo/main.c`, `tools/build_userland.py`) allowing programs larger than 56 KiB to allocate extra code, BSS, and data RAM banks with cross-bank relocations:
     * `/bin/fort` (`MB81(code+3, bss+1, ram+0)`) — FOR-NEO Fortran 77 compiler.
+    * `/bin/go` (`MB81(code+1, bss+0, ram+6)`) — Go-NEO `.GOZ` bytecode VM with 65C816 ASM fast path (`vm_asm_fuzix.s`), 256 KiB non-contiguous BiBOP GC heap, goroutines, channels, and POSIX `"os"` I/O.
     * `/bin/nano` (`MB81(code+0, bss+0, ram+8)`) — full-screen bank-paged text editor (up to 512 KiB buffers).
     * `/bin/python` — MicroPython v1.29.0 interpreter.
     * `/bin/ubasic` (`MB81(code+1, bss+0, ram+0)`) — uBASIC interpreter with networking.
     * `/bin/as` (`MB81(code+1, bss+0, ram+0)`) — native 6502/65C816 assembler.
 * **Shared Bank `$25` Math ROM & Teensy 4.1 HW FPU (`libm/`, `/bin/fpu`)**
   * Preemption-safe integration: `platform-neo/tricks.s` saves and restores `$00:1000–$00:105E` per process, and Teensy HW FPU calls execute atomically under `SEI`/`PLP`.
-  * `libm.a` (`mathrom_api.s`, `float32_mathrom_fuzix.s`, `mathrom_libm.c`, `fnum_neo.c`) routes C `float` arithmetic, `<math.h>`, MicroPython, and compiled FOR-NEO Fortran binaries through Bank `$25` (`$25:0000–$25:3FFF`), dynamically toggled between SW and Teensy HW FPU via `/bin/fpu`.
+  * `libm.a` (`mathrom_api.s`, `float32_mathrom_fuzix.s`, `mathrom_libm.c`, `fnum_neo.c`) routes C `float` arithmetic, `<math.h>`, MicroPython, Go-NEO (`/bin/go`), and compiled FOR-NEO Fortran binaries through Bank `$25` (`$25:0000–$25:3FFF`), dynamically toggled between SW and Teensy HW FPU via `/bin/fpu`.
 * **NEO-MUX v1, Multi-TTY & Standalone Console (`platform-neo/devtty.c`, `neo_console.c`)**
   * COBS-framed NEO-MUX v1 protocol (`HELLO`, `PING`/`PONG`, flow-control `CREDIT`, multi-TTY demux, `SIGHUP`).
   * Standalone `/dev/tty5` console driver supporting the RP2040 80×24 VT100 I2C LCD and keyboard.
@@ -84,6 +85,7 @@ FUZIX on AIM-65 NEO combines upstream FUZIX components, third-party tools, and A
 
 External repository trees also built into FUZIX `/bin/`:
 * `../src/cmd/fort/` → `/bin/fort` (see [`../src/cmd/fort/README.md`](../src/cmd/fort/README.md))
+* `../go_neo/vm/` → `/bin/go` (see [`../go_neo/README.md`](../go_neo/README.md))
 * `../Python/port-fuzix/` → `/bin/python`
 
 ---
@@ -130,6 +132,7 @@ make -C fuzix PYTHON=.venv/bin/python3 libc
 make -C fuzix PYTHON=.venv/bin/python3 userland
 .venv/bin/python3 fuzix/tools/build_userland.py --batch nano
 .venv/bin/python3 fuzix/tools/build_userland.py --batch fort
+.venv/bin/python3 fuzix/tools/build_userland.py --batch go
 
 # Rebuild MicroPython (/bin/python), man corpus, and SD image
 make -C fuzix PYTHON=.venv/bin/python3 micropython man sd
@@ -157,6 +160,7 @@ The FUZIX port is covered by 22 automated pytest suites running on the AIM-65 NE
 | `test_fuzix_userland.py`, `test_fuzix_man.py` | Coreutils runtime checks, `man`/`marksman`/`whatis`/`apropos` |
 | `test_fuzix_asm_toolchain.py`, `test_fuzix_nano.py` | Native `as`/`ld`/`nm`/`osize`/`dumprelocs`/`ar`/`make`, `/bin/nano` host + simulator tests |
 | `test_fuzix_fort.py`, `test_fuzix_fort_suite.py` | FOR-NEO Fortran 77 (Phases 1–4, POSIX I/O, native `/bin/fort`, reused SD-DOS fixtures, SW/HW FPU) |
+| `test_fuzix_go.py`, `test_fuzix_go_phase2.py`, `test_fuzix_go_suite.py` | Go-NEO `/bin/go` (`MB81(1,0,6)`, 58-fixture 3-way parity, concurrency/GC/quantum preemption, POSIX I/O, pipes, SW/HW FPU, ASM fast-path bench) |
 | `test_fuzix_micropython.py` | MicroPython v1.29.0 multi-bank `/bin/python` runtime & Math ROM integration |
 | `test_fuzix_ubasic.py`, `test_fuzix_ubasic_net.py` | Multi-bank `/bin/ubasic` execution and TCP/TLS/UDP networking |
 

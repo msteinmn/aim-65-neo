@@ -87,6 +87,14 @@
       "pdf": []
     },
     {
+      "name": "Fuzix_UNIX/Go_VM",
+      "md": [
+        "fuzix_GO_VM_specification.md",
+        "Go_FUZIX_Programmer_Manual.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Fuzix_UNIX/Python",
       "md": [
         "micropython_on_fuzix_implementation_plan.md"
@@ -253,6 +261,16 @@
           "dirs": []
         },
         {
+          "name": "Go_VM",
+          "path": "Fuzix_UNIX/Go_VM",
+          "md": [
+            "fuzix_GO_VM_specification.md",
+            "Go_FUZIX_Programmer_Manual.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
+        {
           "name": "Python",
           "path": "Fuzix_UNIX/Python",
           "md": [
@@ -391,6 +409,9 @@
     "Fuzix_UNIX/Fortran": "Fortran",
     "Fuzix_UNIX/Fortran/Fortran_FUZIX_Programmer_Manual.md": "Fortran FUZIX Programmer Manual",
     "Fuzix_UNIX/Fortran/fuzix_fortran_77_compiler_spec.md": "Fuzix Fortran 77 Compiler Spec",
+    "Fuzix_UNIX/Go_VM": "Go VM",
+    "Fuzix_UNIX/Go_VM/fuzix_GO_VM_specification.md": "Fuzix GO VM Specification",
+    "Fuzix_UNIX/Go_VM/Go_FUZIX_Programmer_Manual.md": "Go FUZIX Programmer Manual",
     "Fuzix_UNIX/Python": "Python",
     "Fuzix_UNIX/Python/micropython_on_fuzix_implementation_plan.md": "Micropython On Fuzix Implementation Plan",
     "Fuzix_UNIX/uBasic": "uBasic",

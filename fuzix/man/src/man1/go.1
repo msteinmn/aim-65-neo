@@ -1,0 +1,37 @@
+GO(1)
+## NAME
+go - AIM-65 NEO Go bytecode virtual machine (.GOZ runner)
+
+## SYNOPSIS
+*go* [*-trace*] [*-cvm*] *file.goz*
+
+## DESCRIPTION
+*/bin/go* executes compact *.GOZ* register-bytecode programs compiled from Go
+source by the host *gozc* compiler. It runs as an *MB81(code+1, bss+0, ram+6)*
+multi-bank process (8 x 64 KiB SRAM banks) featuring a 256 KiB non-contiguous
+BiBOP mark-and-sweep GC heap, up to 8 concurrent goroutines, buffered and
+unbuffered channels, hash maps, closures, interfaces, *defer*/*panic*/*recover*,
+and standard POSIX *"os"* file and directory I/O (up to 8 open files).
+
+Hot bytecode executes in native 16-bit 65C816 assembly (*vm_asm_fuzix.s*)
+while preserving Calypsi's Direct Page (*D = $0600*) for FUZIX preemption
+safety. 32-bit integer *MUL*/*DIV*/*MOD* and IEEE-754 *float32* operations
+call Flash Bank *$25* (*Math_ROM.raw*) directly, automatically using the
+Teensy 4.1 HW FPU when enabled via *fpu(1)*.
+
+Goroutines use deterministic VM-internal quantum preemption (64 branches in
+ASM / 128 instructions in C, armed lazily when >1 goroutine is active) so
+CPU-bound spin loops preempt cleanly without touching FUZIX kernel timers.
+
+## OPTIONS
+- *-cvm* - Execute using the portable C interpreter loop instead of the 65C816 assembly fast path
+- *-trace* - Print per-instruction trace diagnostics to *stderr* (uses C loop)
+
+## EXAMPLES
+- *go /tmp/hello.goz* - Execute a compiled *.GOZ* program
+- *go /tmp/fib.goz > /tmp/out.txt* - Redirect Go program output to a file
+- *go -cvm /tmp/recfib.goz* - Run using the portable C interpreter
+- *fpu run hw /bin/go /tmp/float32.goz* - Run with Teensy 4.1 HW FPU enabled
+
+## SEE ALSO
+fpu(1), neofpu(4), fort(1), python(1), fuzix-neo(7)

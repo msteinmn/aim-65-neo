@@ -4,24 +4,17 @@
 
 #include <stdio.h>
 #include <string.h>
-#ifdef AIM65_NEO
-#include <aim65neo/sddos.h>
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
-#ifdef AIM65_NEO
+#if defined(GOZ_TARGET_SDDOS)
 #define GOZ_DEFAULT_HEAP_BASE  ((uint8_t *)0x080000UL)
+#define GOZ_DEFAULT_FRAME_BASE ((uint8_t *)0x002000UL)
+#elif defined(GOZ_TARGET_FUZIX)
+#define GOZ_DEFAULT_HEAP_BASE  ((uint8_t *)0)
+#define GOZ_DEFAULT_FRAME_BASE ((uint8_t *)0)
 #else
 static uint8_t g_goz_heap_mem[GOZ_HEAP_SIZE];
-#define GOZ_DEFAULT_HEAP_BASE  g_goz_heap_mem
-#endif
-
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
-#define GOZ_DEFAULT_FRAME_BASE ((uint8_t *)0x002000UL)
-#else
 static uint8_t g_host_frame_cache[GOZ_MAX_FRAMES * GOZ_FRAME_SIZE];
+#define GOZ_DEFAULT_HEAP_BASE  g_goz_heap_mem
 #define GOZ_DEFAULT_FRAME_BASE g_host_frame_cache
 #endif
 
@@ -68,7 +61,7 @@ static inline void set_f32(uint8_t *f, uint8_t s, float v) {
  * BiBOP Heap & Precise Mark-and-Sweep GC
  * ========================================================================= */
 static inline uint8_t *heap_ptr(goz_vm_t *vm, uint32_t h) {
-    return vm->heap_mem + (h - GOZ_HEAP_BASE_OFF);
+    return goz_heap_ptr(vm, h);
 }
 
 static uint16_t size_class_for(uint16_t sz) {
@@ -100,7 +93,7 @@ static void gc_mark_handle(goz_vm_t *vm, uint32_t h) {
 
     /* Trace potential interior handles (slice/string data_ptr, iface payload, closure freevars) */
     if (p->slot_size <= 64) {
-        const uint8_t *blk = vm->heap_mem + (uint32_t)pg * GOZ_HEAP_PAGE_SIZE + (uint32_t)slot * p->slot_size;
+        const uint8_t *blk = goz_heap_ptr_off(vm, (uint32_t)pg * GOZ_HEAP_PAGE_SIZE + (uint32_t)slot * p->slot_size);
         for (uint16_t w = 0; w < p->slot_size; w += 4) {
             uint32_t child = rd_u32(blk + w);
             if (child >= GOZ_HEAP_BASE_OFF && child < GOZ_HEAP_BASE_OFF + GOZ_HEAP_SIZE) {
@@ -123,7 +116,7 @@ static void goz_gc(goz_vm_t *vm, uint16_t top_frame_idx) {
         uint16_t base_fi = (uint16_t)gi * GOZ_FRAMES_PER_G;
         uint16_t top_fi  = vm->gs[gi].frame_off / GOZ_FRAME_SIZE;
         for (uint16_t fi = base_fi; fi <= top_fi; fi++) {
-            const uint8_t *f = vm->frame_base + ((size_t)fi * GOZ_FRAME_SIZE);
+            const uint8_t *f = goz_frame_ptr(vm, (uint16_t)(fi * GOZ_FRAME_SIZE));
             uint16_t fid = rd_u16(f + 6);
             if (fid >= vm->func_count) continue;
             uint64_t mask = vm->funcs[fid].ptr_mask;
@@ -169,7 +162,7 @@ static uint32_t bibop_try_alloc(goz_vm_t *vm, uint16_t cls) {
             if (!(p->used[s >> 3] & mask)) {
                 p->used[s >> 3] |= mask;
                 uint32_t off = (uint32_t)pg * GOZ_HEAP_PAGE_SIZE + (uint32_t)s * cls;
-                memset(vm->heap_mem + off, 0, cls);
+                memset(goz_heap_ptr_off(vm, off), 0, cls);
                 return GOZ_HEAP_BASE_OFF + off;
             }
         }
@@ -183,7 +176,7 @@ static uint32_t bibop_try_alloc(goz_vm_t *vm, uint16_t cls) {
         memset(p->used, 0, sizeof(p->used));
         p->used[0] = 1;
         uint32_t off = (uint32_t)pg * GOZ_HEAP_PAGE_SIZE;
-        memset(vm->heap_mem + off, 0, cls);
+        memset(goz_heap_ptr_off(vm, off), 0, cls);
         return GOZ_HEAP_BASE_OFF + off;
     }
     return 0;
@@ -220,13 +213,128 @@ static void print_i32(int32_t v) {
     }
 }
 
+#ifdef GOZ_TARGET_FUZIX
+static uint8_t g_fuzix_io_bounce[512];
+
+static const char *goz_fuzix_errstr(int err, const char *fallback) {
+    switch (err) {
+    case ENOENT: return "no such file or directory";
+    case EACCES: return "permission denied";
+    case EEXIST: return "file exists";
+    case EISDIR: return "is a directory";
+    case ENOTDIR: return "not a directory";
+    case EBADF:  return "bad file descriptor";
+    case ENOSPC: return "no space left on device";
+    case EROFS:  return "read-only file system";
+    default:     return fallback;
+    }
+}
+
+static int goz_fd_read_far(goz_vm_t *vm, uint32_t dh, size_t count, int fd) {
+    size_t done = 0;
+    while (done < count) {
+        size_t chunk = count - done;
+        if (chunk > sizeof(g_fuzix_io_bounce)) chunk = sizeof(g_fuzix_io_bounce);
+        int got = read(fd, g_fuzix_io_bounce, chunk);
+        if (got < 0) return -1;
+        if (got == 0) break;
+        memcpy(heap_ptr(vm, dh + (uint32_t)done), g_fuzix_io_bounce, (size_t)got);
+        done += (size_t)got;
+        if ((size_t)got < chunk) break;
+    }
+    return (int)done;
+}
+
+static int goz_fd_write_far(goz_vm_t *vm, uint32_t dh, size_t count, int fd) {
+    size_t done = 0;
+    while (done < count) {
+        size_t chunk = count - done;
+        if (chunk > sizeof(g_fuzix_io_bounce)) chunk = sizeof(g_fuzix_io_bounce);
+        memcpy(g_fuzix_io_bounce, heap_ptr(vm, dh + (uint32_t)done), chunk);
+        int put = write(fd, g_fuzix_io_bounce, chunk);
+        if (put <= 0) return -1;
+        done += (size_t)put;
+    }
+    return (int)done;
+}
+
+static void print_f32_fuzix(float v) {
+    uint32_t bits;
+    memcpy(&bits, &v, 4);
+    uint8_t  neg  = (uint8_t)((bits >> 31) & 1U);
+    uint16_t expb = (uint16_t)((bits >> 23) & 0xFFU);
+    uint32_t frac = bits & 0x007FFFFFUL;
+    if (expb == 0xFFU) {
+        fputs(frac ? "nan" : (neg ? "-inf" : "inf"), stdout);
+        return;
+    }
+    if (expb == 0 && frac == 0) {
+        if (neg) putchar('-');
+        putchar('0');
+        return;
+    }
+    if (neg) {
+        putchar('-');
+        v = vm_f32_sub(0.0f, v);
+    }
+    /* Scale into [1.0, 10.0) to compute decimal exponent */
+    int exp10 = 0;
+    float sv = v;
+    while (vm_f32_cmp(sv, 10.0f) >= 0) { sv = vm_f32_div(sv, 10.0f); exp10++; }
+    while (vm_f32_cmp(sv, 1.0f)  <  0) { sv = vm_f32_mul(sv, 10.0f); exp10--; }
+    /* Round to 6 significant digits */
+    int32_t sig = vm_f32_to_i32(vm_f32_add(vm_f32_mul(sv, 100000.0f), 0.5f));
+    if (sig >= 1000000L) { sig /= 10L; exp10++; }
+    char dig[8];
+    for (int i = 5; i >= 0; i--) { dig[i] = (char)('0' + (sig % 10L)); sig /= 10L; }
+    int last = 5;
+    while (last > 0 && dig[last] == '0') last--;
+    if (exp10 >= -4 && exp10 < 6) {
+        if (exp10 < 0) {
+            fputs("0.", stdout);
+            for (int z = 1; z < -exp10; z++) putchar('0');
+            for (int i = 0; i <= last; i++) putchar(dig[i]);
+        } else {
+            for (int i = 0; i <= exp10; i++) putchar(i <= last ? dig[i] : '0');
+            if (last > exp10) {
+                putchar('.');
+                for (int i = exp10 + 1; i <= last; i++) putchar(dig[i]);
+            }
+        }
+    } else {
+        putchar(dig[0]);
+        if (last > 0) {
+            putchar('.');
+            for (int i = 1; i <= last; i++) putchar(dig[i]);
+        }
+        putchar('e');
+        if (exp10 < 0) { putchar('-'); exp10 = -exp10; } else { putchar('+'); }
+        if (exp10 < 10) putchar('0');
+        print_i32((int32_t)exp10);
+    }
+}
+#else
+static inline size_t goz_fread_far(goz_vm_t *vm, uint32_t dh, size_t count, FILE *fp) {
+    return fread(heap_ptr(vm, dh), 1, count, fp);
+}
+static inline size_t goz_fwrite_far(goz_vm_t *vm, uint32_t dh, size_t count, FILE *fp) {
+    return fwrite(heap_ptr(vm, dh), 1, count, fp);
+}
+#endif
+
 static void goz_close_all_files(goz_vm_t *vm) {
     for (uint8_t i = 0; i < GOZ_MAX_FILES; i++) {
         if (vm->files[i] != NULL) {
+#ifdef GOZ_TARGET_FUZIX
+            int pfd = (int)((uintptr_t)vm->files[i]) - 1;
+            close(pfd);
+#else
             fclose((FILE *)vm->files[i]);
+#endif
             vm->files[i] = NULL;
         }
     }
+    fflush(stdout);
 }
 
 static uint32_t goz_make_bytes_obj(goz_vm_t *vm, const uint8_t *data, uint16_t len, uint16_t sp) {
@@ -289,7 +397,11 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         print_i32(get_i32(f, ra));
         break;
     case OP_PRINT_F32:
+#ifdef GOZ_TARGET_FUZIX
+        print_f32_fuzix(get_f32(f, ra));
+#else
         printf("%g", (double)get_f32(f, ra));
+#endif
         break;
     case OP_PRINT_BOOL:
         printf("%s", get_i32(f, ra) ? "true" : "false");
@@ -450,20 +562,40 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
     case OP_OS_READ_FILE: {
         char path[128];
         goz_read_cstr(vm, get_u32(f, rb), path, sizeof(path));
+#ifdef GOZ_TARGET_FUZIX
+        int pfd = open(path, O_RDONLY);
+        if (pfd < 0) {
+            set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, goz_fuzix_errstr(errno, "open failed"), sp), sp));
+            break;
+        }
+        uint32_t dh = goz_heap_alloc(vm, 4096, sp);
+        int got = goz_fd_read_far(vm, dh, 4096, pfd);
+        uint8_t extra_b = 0;
+        int extra = (got == 4096) ? (read(pfd, &extra_b, 1) > 0) : 0;
+        close(pfd);
+        if (got < 0) {
+            set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, goz_fuzix_errstr(errno, "read failed"), sp), sp));
+            break;
+        }
+        if (extra) {
+            set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, "file exceeds 4096-byte ReadFile limit", sp), sp));
+            break;
+        }
+#else
         FILE *fp = fopen(path, "rb");
         if (!fp) {
             set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, "open failed", sp), sp));
             break;
         }
         uint32_t dh = goz_heap_alloc(vm, 4096, sp);
-        uint8_t *buf = heap_ptr(vm, dh);
-        size_t got = fread(buf, 1, 4096, fp);
+        size_t got = goz_fread_far(vm, dh, 4096, fp);
         int extra = (got == 4096) ? fgetc(fp) : EOF;
         fclose(fp);
         if (extra != EOF) {
             set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, "file exceeds 4096-byte ReadFile limit", sp), sp));
             break;
         }
+#endif
         uint32_t hh = goz_heap_alloc(vm, 12, sp);
         uint8_t *p = heap_ptr(vm, hh);
         wr_u32(p + 0, dh);
@@ -478,16 +610,29 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         const uint8_t *sh = heap_ptr(vm, get_u32(f, rc));
         uint32_t dh = rd_u32(sh + 0);
         uint32_t slen = rd_u32(sh + 4);
-        FILE *fp = fopen(path, "wb");
         uint32_t eh = 0;
+#ifdef GOZ_TARGET_FUZIX
+        int pfd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (pfd < 0) {
+            eh = goz_make_err_obj(vm, goz_fuzix_errstr(errno, "open failed"), sp);
+        } else {
+            int wrote = slen ? goz_fd_write_far(vm, dh, (size_t)slen, pfd) : 0;
+            int rc_c = close(pfd);
+            if (rc_c != 0 || wrote != (int)slen) {
+                eh = goz_make_err_obj(vm, goz_fuzix_errstr(errno, "write failed"), sp);
+            }
+        }
+#else
+        FILE *fp = fopen(path, "wb");
         if (!fp) {
             eh = goz_make_err_obj(vm, "open failed", sp);
         } else {
-            size_t wrote = slen ? fwrite(heap_ptr(vm, dh), 1, (size_t)slen, fp) : 0;
+            size_t wrote = slen ? goz_fwrite_far(vm, dh, (size_t)slen, fp) : 0;
             if (fclose(fp) != 0 || wrote != (size_t)slen) {
                 eh = goz_make_err_obj(vm, "write failed", sp);
             }
         }
+#endif
         if (ra != 0) set_u32(f, ra, eh);
         break;
     }
@@ -503,6 +648,21 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
             set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, "too many open files", sp), sp));
             break;
         }
+#ifdef GOZ_TARGET_FUZIX
+        int oflags = O_RDONLY;
+        if (nf & NEO_FLAG_RDWR)        oflags = O_RDWR;
+        else if (nf & NEO_FLAG_WRONLY) oflags = O_WRONLY;
+        if (nf & NEO_FLAG_CREATE)      oflags |= O_CREAT;
+        if (nf & NEO_FLAG_TRUNC)       oflags |= O_TRUNC;
+        if (nf & NEO_FLAG_APPEND)      oflags |= O_APPEND;
+        int pfd = open(path, oflags, 0644);
+        if (pfd < 0) {
+            set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, goz_fuzix_errstr(errno, "open failed"), sp), sp));
+        } else {
+            vm->files[slot] = (void *)(uintptr_t)(pfd + 1);
+            set_u32(f, ra, goz_make_tuple(vm, (uint32_t)(slot + 1), 0, sp));
+        }
+#else
         const char *mode = "rb";
         if (nf & NEO_FLAG_APPEND) {
             mode = "ab";
@@ -516,6 +676,7 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
             vm->files[slot] = fp;
             set_u32(f, ra, goz_make_tuple(vm, (uint32_t)(slot + 1), 0, sp));
         }
+#endif
         break;
     }
     case OP_OS_FILE_READ: {
@@ -527,13 +688,26 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         const uint8_t *sh = heap_ptr(vm, get_u32(f, rc));
         uint32_t dh = rd_u32(sh + 0);
         uint32_t slen = rd_u32(sh + 4);
+#ifdef GOZ_TARGET_FUZIX
+        int pfd = (int)((uintptr_t)vm->files[fd]) - 1;
+        int got = slen ? goz_fd_read_far(vm, dh, (size_t)slen, pfd) : 0;
+        uint32_t eh = 0;
+        if (got < 0) {
+            eh = goz_make_err_obj(vm, goz_fuzix_errstr(errno, "read failed"), sp);
+            got = 0;
+        } else if (got == 0 && slen > 0) {
+            eh = goz_get_eof_err(vm, sp);
+        }
+        set_u32(f, ra, goz_make_tuple(vm, (uint32_t)got, eh, sp));
+#else
         FILE *fp = (FILE *)vm->files[fd];
-        size_t got = slen ? fread(heap_ptr(vm, dh), 1, (size_t)slen, fp) : 0;
+        size_t got = slen ? goz_fread_far(vm, dh, (size_t)slen, fp) : 0;
         uint32_t eh = 0;
         if (got == 0 && slen > 0) {
             eh = ferror(fp) ? goz_make_err_obj(vm, "read failed", sp) : goz_get_eof_err(vm, sp);
         }
         set_u32(f, ra, goz_make_tuple(vm, (uint32_t)got, eh, sp));
+#endif
         break;
     }
     case OP_OS_FILE_WRITE: {
@@ -545,10 +719,18 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         const uint8_t *sh = heap_ptr(vm, get_u32(f, rc));
         uint32_t dh = rd_u32(sh + 0);
         uint32_t slen = rd_u32(sh + 4);
+#ifdef GOZ_TARGET_FUZIX
+        int pfd = (int)((uintptr_t)vm->files[fd]) - 1;
+        int wrote = slen ? goz_fd_write_far(vm, dh, (size_t)slen, pfd) : 0;
+        uint32_t eh = (wrote != (int)slen) ? goz_make_err_obj(vm, goz_fuzix_errstr(errno, "write failed"), sp) : 0;
+        if (wrote < 0) wrote = 0;
+        if (ra != 0) set_u32(f, ra, goz_make_tuple(vm, (uint32_t)wrote, eh, sp));
+#else
         FILE *fp = (FILE *)vm->files[fd];
-        size_t wrote = slen ? fwrite(heap_ptr(vm, dh), 1, (size_t)slen, fp) : 0;
+        size_t wrote = slen ? goz_fwrite_far(vm, dh, (size_t)slen, fp) : 0;
         uint32_t eh = (wrote != (size_t)slen) ? goz_make_err_obj(vm, "write failed", sp) : 0;
         if (ra != 0) set_u32(f, ra, goz_make_tuple(vm, (uint32_t)wrote, eh, sp));
+#endif
         break;
     }
     case OP_OS_FILE_CLOSE: {
@@ -557,7 +739,12 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         if (fd < 0 || fd >= GOZ_MAX_FILES || vm->files[fd] == NULL) {
             eh = goz_make_err_obj(vm, "invalid file descriptor", sp);
         } else {
+#ifdef GOZ_TARGET_FUZIX
+            int pfd = (int)((uintptr_t)vm->files[fd]) - 1;
+            int rc_c = close(pfd);
+#else
             int rc_c = fclose((FILE *)vm->files[fd]);
+#endif
             vm->files[fd] = NULL;
             if (rc_c != 0) eh = goz_make_err_obj(vm, "close failed", sp);
         }
@@ -567,11 +754,7 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
     case OP_OS_REMOVE: {
         char path[128];
         goz_read_cstr(vm, get_u32(f, rb), path, sizeof(path));
-#ifdef AIM65_NEO
-        int rc_r = sd_unlink(path);
-#else
-        int rc_r = remove(path);
-#endif
+        int rc_r = goz_os_unlink(path);
         if (ra != 0) set_u32(f, ra, rc_r != 0 ? goz_make_err_obj(vm, "remove failed", sp) : 0);
         break;
     }
@@ -579,43 +762,27 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
         char oldp[128], newp[128];
         goz_read_cstr(vm, get_u32(f, rb), oldp, sizeof(oldp));
         goz_read_cstr(vm, get_u32(f, rc), newp, sizeof(newp));
-#ifdef AIM65_NEO
-        int rc_r = sd_rename(oldp, newp);
-#else
-        int rc_r = rename(oldp, newp);
-#endif
+        int rc_r = goz_os_rename(oldp, newp);
         if (ra != 0) set_u32(f, ra, rc_r != 0 ? goz_make_err_obj(vm, "rename failed", sp) : 0);
         break;
     }
     case OP_OS_MKDIR: {
         char path[128];
         goz_read_cstr(vm, get_u32(f, rb), path, sizeof(path));
-#ifdef AIM65_NEO
-        int rc_r = sd_mkdir(path);
-#else
-        int rc_r = mkdir(path, 0755);
-#endif
+        int rc_r = goz_os_mkdir(path);
         if (ra != 0) set_u32(f, ra, rc_r != 0 ? goz_make_err_obj(vm, "mkdir failed", sp) : 0);
         break;
     }
     case OP_OS_CHDIR: {
         char path[128];
         goz_read_cstr(vm, get_u32(f, rb), path, sizeof(path));
-#ifdef AIM65_NEO
-        int rc_r = sd_chdir(path);
-#else
-        int rc_r = chdir(path);
-#endif
+        int rc_r = goz_os_chdir(path);
         if (ra != 0) set_u32(f, ra, rc_r != 0 ? goz_make_err_obj(vm, "chdir failed", sp) : 0);
         break;
     }
     case OP_OS_GETWD: {
         char wd[128];
-#ifdef AIM65_NEO
-        int ok = (sd_getcwd(wd, sizeof(wd)) == 0);
-#else
-        int ok = (getcwd(wd, sizeof(wd)) != NULL);
-#endif
+        int ok = goz_os_getcwd(wd, sizeof(wd));
         if (!ok) {
             set_u32(f, ra, goz_make_tuple(vm, 0, goz_make_err_obj(vm, "getwd failed", sp), sp));
         } else {
@@ -633,12 +800,17 @@ static void exec_slow_op(goz_vm_t *vm, uint8_t *f, uint16_t sp,
 /* =========================================================================
  * Phase 5: Cooperative Goroutine Scheduler & Channels
  * ========================================================================= */
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
+#define GOZ_PREEMPT_QUANTUM 128U
+#define GOZ_ASM_PREEMPT_QUANTUM 64U
+static uint8_t g_soft_preempt_on = 0;
+uint16_t       g_preempt_reload  = 0;
+
+#ifdef GOZ_TARGET_SDDOS
 static void goz_preempt_set_enabled(uint8_t on) {
     volatile uint8_t  *via_ifr = (volatile uint8_t  *)0x00A80DUL;
     volatile uint8_t  *via_ier = (volatile uint8_t  *)0x00A80EUL;
     volatile uint16_t *pflag   = (volatile uint16_t *)0x00B000UL;
+    g_soft_preempt_on = on ? 1U : 0U;
     if (on) {
         *via_ifr = 0x40U;
         *via_ier = 0xC0U; /* Enable Timer 1 IRQ */
@@ -649,7 +821,10 @@ static void goz_preempt_set_enabled(uint8_t on) {
     }
 }
 #else
-static void goz_preempt_set_enabled(uint8_t on) { (void)on; }
+static void goz_preempt_set_enabled(uint8_t on) {
+    g_soft_preempt_on = on ? 1U : 0U;
+    g_preempt_reload  = on ? GOZ_ASM_PREEMPT_QUANTUM : 0U;
+}
 #endif
 
 static int sched_pick_next(goz_vm_t *vm) {
@@ -682,7 +857,7 @@ static int pop_and_invoke_defer(goz_vm_t *vm, uint16_t *frame_off_io, uint16_t *
     }
 
     uint16_t new_foff = (uint16_t)(*frame_off_io + GOZ_FRAME_SIZE);
-    uint8_t *nf = vm->frame_base + new_foff;
+    uint8_t *nf = goz_frame_ptr(vm, new_foff);
     memset(nf, 0, GOZ_FRAME_SIZE);
     wr_u16(nf + 0, ret_ip);
     nf[3] = 0; /* void return */
@@ -713,7 +888,7 @@ static int pop_and_invoke_defer(goz_vm_t *vm, uint16_t *frame_off_io, uint16_t *
 
 static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_t rc,
                         uint16_t *frame_off_io, uint16_t *ip_io, uint16_t code_base) {
-    uint8_t *f = vm->frame_base + *frame_off_io;
+    uint8_t *f = goz_frame_ptr(vm, *frame_off_io);
     vm->gs[vm->cur_g].frame_off = *frame_off_io;
     vm->gs[vm->cur_g].ip = *ip_io;
 
@@ -740,11 +915,11 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         }
         if (ng < 0) return -1;
         uint16_t base_off = (uint16_t)ng * GOZ_FRAMES_PER_G * GOZ_FRAME_SIZE;
-        uint8_t *nf = vm->frame_base + base_off;
+        uint8_t *nf = goz_frame_ptr(vm, base_off);
         memset(nf, 0, GOZ_FRAME_SIZE);
         wr_u16(nf + 6, fid);
         for (uint8_t i = 0; i < argc; i++) {
-            uint8_t arg_slot = vm->code[arg_ip_off + i];
+            uint8_t arg_slot = *goz_code_ptr(vm, (uint16_t)(arg_ip_off + i));
             memcpy(nf + 0x10 + (i * 4), f + arg_slot, 4);
         }
         vm->gs[ng].state = G_RUNNABLE;
@@ -764,7 +939,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
             uint8_t dst = ch->recv_dst[ch->recv_head];
             ch->recv_head = (uint8_t)((ch->recv_head + 1) % GOZ_MAX_GOROUTINES);
             ch->recv_cnt--;
-            uint8_t *rf = vm->frame_base + vm->gs[rg].frame_off;
+            uint8_t *rf = goz_frame_ptr(vm, vm->gs[rg].frame_off);
             set_u32(rf, dst, val);
             vm->gs[rg].state = G_RUNNABLE;
             return 0;
@@ -854,14 +1029,14 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint8_t dst = ra;
         uint16_t fid = (uint16_t)rb | ((uint16_t)rc << 8);
         uint16_t ip_off = (uint16_t)(*ip_io - code_base);
-        uint8_t nfree = vm->code[ip_off];
+        uint8_t nfree = *goz_code_ptr(vm, ip_off);
         uint16_t sp_idx = (uint16_t)(*frame_off_io / GOZ_FRAME_SIZE);
         uint32_t h = goz_heap_alloc(vm, (uint16_t)(8U + (uint16_t)nfree * 4U), sp_idx);
         uint8_t *cp = heap_ptr(vm, h);
         wr_u32(cp + 0, (uint32_t)fid);
         wr_u32(cp + 4, (uint32_t)nfree);
         for (uint8_t i = 0; i < nfree; i++) {
-            uint8_t fv_slot = vm->code[ip_off + 1U + i];
+            uint8_t fv_slot = *goz_code_ptr(vm, (uint16_t)(ip_off + 1U + i));
             wr_u32(cp + 8U + (uint16_t)i * 4U, get_u32(f, fv_slot));
         }
         set_u32(f, dst, h);
@@ -878,7 +1053,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint16_t fid   = (uint16_t)rd_u32(cp + 0);
         uint8_t  nfree = (uint8_t)rd_u32(cp + 4);
         uint16_t new_foff = (uint16_t)(*frame_off_io + GOZ_FRAME_SIZE);
-        uint8_t *nf = vm->frame_base + new_foff;
+        uint8_t *nf = goz_frame_ptr(vm, new_foff);
         memset(nf, 0, GOZ_FRAME_SIZE);
         wr_u16(nf + 0, (uint16_t)(*ip_io + argc));
         nf[3] = dst;
@@ -887,7 +1062,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
             wr_u32(nf + 0x10 + (i * 4), rd_u32(cp + 8U + (uint16_t)i * 4U));
         }
         for (uint8_t i = 0; i < argc; i++) {
-            uint8_t arg_slot = vm->code[arg_ip_off + i];
+            uint8_t arg_slot = *goz_code_ptr(vm, (uint16_t)(arg_ip_off + i));
             memcpy(nf + 0x10 + ((nfree + i) * 4), f + arg_slot, 4);
         }
         *frame_off_io = new_foff;
@@ -900,7 +1075,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint8_t dst = ra;
         uint8_t val_slot = rb;
         uint16_t ip_off = (uint16_t)(*ip_io - code_base);
-        uint16_t tid = (uint16_t)rc | ((uint16_t)vm->code[ip_off] << 8);
+        uint16_t tid = (uint16_t)rc | ((uint16_t)(*goz_code_ptr(vm, ip_off)) << 8);
         uint16_t sp_idx = (uint16_t)(*frame_off_io / GOZ_FRAME_SIZE);
         uint32_t h = goz_heap_alloc(vm, 8, sp_idx);
         uint8_t *ip_ptr = heap_ptr(vm, h);
@@ -915,7 +1090,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint8_t kind = ra;
         uint16_t tgt = (uint16_t)rb | ((uint16_t)rc << 8);
         uint16_t ip_off = (uint16_t)(*ip_io - code_base);
-        uint8_t argc = vm->code[ip_off];
+        uint8_t argc = *goz_code_ptr(vm, ip_off);
         if (vm->defer_top < GOZ_MAX_DEFERS) {
             goz_defer_t *d = &vm->defers[vm->defer_top++];
             d->active    = 1;
@@ -925,7 +1100,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
             d->target    = (kind == 0) ? (uint32_t)tgt : get_u32(f, (uint8_t)(tgt & 0xFFU));
             d->argc      = (argc <= GOZ_DEFER_MAX_ARGS) ? argc : GOZ_DEFER_MAX_ARGS;
             for (uint8_t i = 0; i < d->argc; i++) {
-                uint8_t aslot = vm->code[ip_off + 1U + i];
+                uint8_t aslot = *goz_code_ptr(vm, (uint16_t)(ip_off + 1U + i));
                 d->args[i] = get_u32(f, aslot);
             }
         }
@@ -965,7 +1140,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
             uint8_t  dst    = f[3];
             *frame_off_io = (uint16_t)(*frame_off_io - GOZ_FRAME_SIZE);
             if (dst != 0) {
-                wr_u32(vm->frame_base + *frame_off_io + dst, 0);
+                wr_u32(goz_frame_ptr(vm, *frame_off_io) + dst, 0);
             }
             *ip_io = ret_ip;
             vm->gs[vm->cur_g].frame_off = *frame_off_io;
@@ -989,8 +1164,8 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint8_t dst = ra;
         uint8_t if_slot = rb;
         uint16_t ip_off = (uint16_t)(*ip_io - code_base);
-        uint16_t mname_id = (uint16_t)rc | ((uint16_t)vm->code[ip_off] << 8);
-        uint8_t argc = vm->code[ip_off + 1U];
+        uint16_t mname_id = (uint16_t)rc | ((uint16_t)(*goz_code_ptr(vm, ip_off)) << 8);
+        uint8_t argc = *goz_code_ptr(vm, (uint16_t)(ip_off + 1U));
         const uint8_t *ih = heap_ptr(vm, get_u32(f, if_slot));
         uint16_t tid = (uint16_t)rd_u32(ih + 0);
         uint32_t recv_val = rd_u32(ih + 4);
@@ -1012,14 +1187,14 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         }
         if (fid == 0xFFFFU) return -1;
         uint16_t new_foff = (uint16_t)(*frame_off_io + GOZ_FRAME_SIZE);
-        uint8_t *nf = vm->frame_base + new_foff;
+        uint8_t *nf = goz_frame_ptr(vm, new_foff);
         memset(nf, 0, GOZ_FRAME_SIZE);
         wr_u16(nf + 0, (uint16_t)(*ip_io + 2U + argc));
         nf[3] = dst;
         wr_u16(nf + 6, fid);
         wr_u32(nf + 0x10, recv_val);
         for (uint8_t i = 0; i < argc; i++) {
-            uint8_t arg_slot = vm->code[ip_off + 2U + i];
+            uint8_t arg_slot = *goz_code_ptr(vm, (uint16_t)(ip_off + 2U + i));
             memcpy(nf + 0x14 + (i * 4), f + arg_slot, 4);
         }
         *frame_off_io = new_foff;
@@ -1033,7 +1208,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
         uint8_t dst = ra;
         uint8_t if_slot = rb;
         uint16_t ip_off = (uint16_t)(*ip_io - code_base);
-        uint16_t want_tid = (uint16_t)rc | ((uint16_t)vm->code[ip_off] << 8);
+        uint16_t want_tid = (uint16_t)rc | ((uint16_t)(*goz_code_ptr(vm, ip_off)) << 8);
         uint32_t raw_if = get_u32(f, if_slot);
         uint16_t got_tid = 0xFFFFU;
         uint32_t val = 0;
@@ -1063,7 +1238,7 @@ static int goz_sched_op(goz_vm_t *vm, uint8_t op, uint8_t ra, uint8_t rb, uint8_
     }
 }
 
-#endif /* NEO scheduler */
+/* end cooperative scheduler & extended runtime ops */
 
 int goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len) {
     if (len < 32 || buf[0] != 'G' || buf[1] != 'O' || buf[2] != 'Z' || buf[3] != 0) {
@@ -1087,7 +1262,7 @@ int goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len) {
 
     uint16_t pos = 0;
     while (pos < cp_size && vm->const_count < GOZ_MAX_CONSTS) {
-        const uint8_t *ce = buf + cp_off + pos;
+        const uint8_t *ce = (const uint8_t *)((uintptr_t)buf + (uint32_t)cp_off + (uint32_t)pos);
         uint8_t tag = ce[0];
         uint16_t clen = rd_u16(ce + 1);
         vm->consts[vm->const_count].tag     = tag;
@@ -1099,7 +1274,7 @@ int goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len) {
 
     vm->func_count = ft_count;
     for (uint16_t i = 0; i < ft_count; i++) {
-        const uint8_t *fe = buf + ft_off + (i * 16);
+        const uint8_t *fe = (const uint8_t *)((uintptr_t)buf + (uint32_t)ft_off + ((uint32_t)i * 16U));
         vm->funcs[i].code_offset   = rd_u16(fe + 0);
         vm->funcs[i].frame_bytes   = fe[2];
         vm->funcs[i].param_count   = fe[3];
@@ -1109,12 +1284,25 @@ int goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len) {
         vm->funcs[i].name_const_id = rd_u16(fe + 12);
     }
 
-    vm->code      = buf + bc_off;
+    vm->code      = (const uint8_t *)((uintptr_t)buf + (uint32_t)bc_off);
     vm->code_size = bc_size;
     return 0;
 }
 
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
+void goz_vm_set_banks(goz_vm_t *vm, uint8_t code_bank, uint8_t frame_bank,
+                      const uint8_t heap_banks[4]) {
+    vm->use_bank_map    = 1;
+    vm->code_phys_bank  = code_bank;
+    vm->code_bank_off   = (uint16_t)((uintptr_t)vm->code & 0xFFFFUL);
+    vm->frame_phys_bank = frame_bank;
+    for (uint8_t i = 0; i < 4; i++) {
+        vm->heap_phys_bank[i] = heap_banks[i];
+    }
+    vm->frame_base = (uint8_t *)(uintptr_t)((uint32_t)frame_bank << 16);
+    vm->heap_mem   = (uint8_t *)(uintptr_t)((uint32_t)heap_banks[0] << 16);
+}
+
+#ifdef GOZ_TARGET_SDDOS
 uint16_t g_goz_code_base;
 uint8_t  g_goz_code_bank;
 uint16_t g_goz_entry_ip;
@@ -1155,7 +1343,50 @@ void goz_vm_slow_op(void) {
 }
 #endif
 
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
+#if defined(GOZ_TARGET_FUZIX) && (!defined(GOZ_USE_ASM) || GOZ_USE_ASM)
+uint16_t g_goz_code_base;
+uint16_t g_goz_code_bank_w;
+uint16_t g_goz_frame_bank_w;
+uint16_t g_goz_heap_banks[4];
+uint16_t g_goz_entry_ip;
+uint16_t g_goz_func_offsets[GOZ_MAX_FUNCS];
+uint32_t g_goz_const_vals[GOZ_MAX_CONSTS];
+uint8_t  g_calypsi_dbr;
+uint16_t g_calypsi_dp_save[16];
+uint16_t g_slow_op;
+uint16_t g_slow_ra;
+uint16_t g_slow_rb;
+uint16_t g_slow_rc;
+uint16_t g_slow_frame;
+uint16_t g_sched_ip;
+uint16_t g_sched_frame;
+uint16_t g_sched_halt;
+uint16_t g_sched_rc;
+
+extern int goz_asm_run(void);
+
+void goz_vm_sched_op(void) {
+    uint16_t foff = g_sched_frame;
+    uint16_t ip   = g_sched_ip;
+    int rc = goz_sched_op(g_active_vm, (uint8_t)g_slow_op,
+                          (uint8_t)g_slow_ra, (uint8_t)g_slow_rb, (uint8_t)g_slow_rc,
+                          &foff, &ip, 0);
+    g_sched_frame = foff;
+    g_sched_ip    = ip;
+    g_sched_halt  = (rc != 0) ? 1U : 0U;
+    g_sched_rc    = (rc < 0) ? (uint16_t)rc : 0U;
+}
+
+void goz_vm_slow_op(void) {
+    uint8_t *f = goz_frame_ptr(g_active_vm, g_slow_frame);
+    uint16_t sp = (uint16_t)(g_slow_frame >> 8);
+    exec_slow_op(g_active_vm, f, sp,
+                 (uint8_t)g_slow_op, (uint8_t)g_slow_ra,
+                 (uint8_t)g_slow_rb, (uint8_t)g_slow_rc);
+}
+#endif
+
+#ifdef GOZ_TARGET_SDDOS
 static uint8_t  g_saved_irqv4_far[3] = { 0, 0, 0 };
 static uint8_t  g_saved_acr_t1 = 0;
 static uint8_t  g_preempt_armed = 0;
@@ -1234,14 +1465,17 @@ static void goz_preempt_fini(void) {
 
 int goz_vm_run(goz_vm_t *vm) {
     g_active_vm = vm;
+    g_soft_preempt_on = 0;
+    g_preempt_reload  = 0;
     goz_maps_reset();
-    memset(vm->frame_base, 0, GOZ_FRAME_SIZE);
-    wr_u16(vm->frame_base + 6, vm->entry_func_id);
+    uint8_t *f0 = goz_frame_ptr(vm, 0);
+    memset(f0, 0, GOZ_FRAME_SIZE);
+    wr_u16(f0 + 6, vm->entry_func_id);
     vm->cur_g = 0;
     vm->gs[0].state = G_RUNNABLE;
     vm->gs[0].frame_off = 0;
 
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
+#ifdef GOZ_TARGET_SDDOS
     if (!vm->trace) {
         uint32_t code_addr = (uint32_t)(uintptr_t)vm->code;
         g_goz_code_base = (uint16_t)(code_addr & 0xFFFFU);
@@ -1263,13 +1497,45 @@ int goz_vm_run(goz_vm_t *vm) {
     }
 #endif
 
+#if defined(GOZ_TARGET_FUZIX) && (!defined(GOZ_USE_ASM) || GOZ_USE_ASM)
+    if (!vm->trace && !vm->force_c) {
+        g_goz_code_base    = vm->code_bank_off;
+        g_goz_code_bank_w  = (uint16_t)vm->code_phys_bank;
+        g_goz_frame_bank_w = (uint16_t)vm->frame_phys_bank;
+        for (uint8_t i = 0; i < 4; i++) {
+            g_goz_heap_banks[i] = (uint16_t)vm->heap_phys_bank[i];
+        }
+        for (uint16_t i = 0; i < vm->func_count; i++) {
+            g_goz_func_offsets[i] = vm->funcs[i].code_offset;
+        }
+        for (uint16_t i = 0; i < vm->const_count; i++) {
+            if (vm->consts[i].len >= 4) {
+                g_goz_const_vals[i] = rd_u32(vm->consts[i].payload);
+            }
+        }
+        g_goz_entry_ip = vm->funcs[vm->entry_func_id].code_offset;
+        g_sched_halt   = 0;
+        g_sched_rc     = 0;
+        int rc = goz_asm_run();
+        goz_close_all_files(vm);
+        return rc;
+    }
+#endif
+
     uint16_t sp = 0;
     uint16_t ip = vm->funcs[vm->entry_func_id].code_offset;
-    const uint8_t *code = vm->code;
+    uint16_t preempt_ticks = 0;
 
     for (;;) {
-        uint8_t *f = vm->frame_base + ((size_t)sp * GOZ_FRAME_SIZE);
-        uint8_t op = code[ip];
+        if (g_soft_preempt_on && ++preempt_ticks >= GOZ_PREEMPT_QUANTUM) {
+            preempt_ticks = 0;
+            uint16_t foff = (uint16_t)(sp * GOZ_FRAME_SIZE);
+            goz_sched_op(vm, OP_YIELD, 0, 0, 0, &foff, &ip, 0);
+            sp = (uint16_t)(foff / GOZ_FRAME_SIZE);
+        }
+        uint8_t *f = goz_frame_ptr(vm, (uint16_t)(sp * GOZ_FRAME_SIZE));
+        const uint8_t *pc = goz_code_ptr(vm, ip);
+        uint8_t op = pc[0];
 
         if (vm->trace) {
             fprintf(stderr, "[TRACE sp=%u ip=$%04X op=$%02X]\n", sp, ip, op);
@@ -1280,156 +1546,170 @@ int goz_vm_run(goz_vm_t *vm) {
             goz_close_all_files(vm);
             return 0;
         case OP_LOAD_I16: {
-            int16_t imm = (int16_t)rd_u16(code + ip + 2);
-            set_i32(f, code[ip + 1], (int32_t)imm);
+            int16_t imm = (int16_t)rd_u16(pc + 2);
+            set_i32(f, pc[1], (int32_t)imm);
             ip += 4;
             break;
         }
         case OP_LOAD_CONST: {
-            uint16_t cid = rd_u16(code + ip + 2);
-            memcpy(f + code[ip + 1], vm->consts[cid].payload, 4);
+            uint16_t cid = rd_u16(pc + 2);
+            memcpy(f + pc[1], vm->consts[cid].payload, 4);
             ip += 4;
             break;
         }
         case OP_MOV32:
-            memcpy(f + code[ip + 1], f + code[ip + 2], 4);
+            memcpy(f + pc[1], f + pc[2], 4);
             ip += 3;
             break;
         case OP_JMP:
-            ip = rd_u16(code + ip + 1);
+            ip = rd_u16(pc + 1);
             break;
         case OP_JZ:
-            ip = (get_i32(f, code[ip + 1]) == 0) ? rd_u16(code + ip + 2) : (uint16_t)(ip + 4);
+            ip = (get_i32(f, pc[1]) == 0) ? rd_u16(pc + 2) : (uint16_t)(ip + 4);
             break;
         case OP_JNZ:
-            ip = (get_i32(f, code[ip + 1]) != 0) ? rd_u16(code + ip + 2) : (uint16_t)(ip + 4);
+            ip = (get_i32(f, pc[1]) != 0) ? rd_u16(pc + 2) : (uint16_t)(ip + 4);
             break;
         case OP_ADD_I32:
-            set_i32(f, code[ip + 1], get_i32(f, code[ip + 2]) + get_i32(f, code[ip + 3]));
+            set_i32(f, pc[1], get_i32(f, pc[2]) + get_i32(f, pc[3]));
             ip += 4;
             break;
         case OP_SUB_I32:
-            set_i32(f, code[ip + 1], get_i32(f, code[ip + 2]) - get_i32(f, code[ip + 3]));
+            set_i32(f, pc[1], get_i32(f, pc[2]) - get_i32(f, pc[3]));
             ip += 4;
             break;
         case OP_MUL_I32:
-            set_i32(f, code[ip + 1], vm_i32_mul(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])));
+            set_i32(f, pc[1], vm_i32_mul(get_i32(f, pc[2]), get_i32(f, pc[3])));
             ip += 4;
             break;
         case OP_DIV_I32:
-            set_i32(f, code[ip + 1], vm_i32_div(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])));
+            set_i32(f, pc[1], vm_i32_div(get_i32(f, pc[2]), get_i32(f, pc[3])));
             ip += 4;
             break;
         case OP_MOD_I32:
-            set_i32(f, code[ip + 1], vm_i32_mod(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])));
+            set_i32(f, pc[1], vm_i32_mod(get_i32(f, pc[2]), get_i32(f, pc[3])));
             ip += 4;
             break;
         case OP_NEG_I32:
-            set_i32(f, code[ip + 1], vm_i32_neg(get_i32(f, code[ip + 2])));
+            set_i32(f, pc[1], vm_i32_neg(get_i32(f, pc[2])));
             ip += 3;
             break;
         case OP_CMP_LT_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) < 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) < 0);
             ip += 4;
             break;
         case OP_CMP_LE_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) <= 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) <= 0);
             ip += 4;
             break;
         case OP_CMP_EQ_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) == 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) == 0);
             ip += 4;
             break;
         case OP_CMP_NE_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) != 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) != 0);
             ip += 4;
             break;
         case OP_CMP_GT_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) > 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) > 0);
             ip += 4;
             break;
         case OP_CMP_GE_I32:
-            set_i32(f, code[ip + 1], vm_i32_cmp(get_i32(f, code[ip + 2]), get_i32(f, code[ip + 3])) >= 0);
+            set_i32(f, pc[1], vm_i32_cmp(get_i32(f, pc[2]), get_i32(f, pc[3])) >= 0);
             ip += 4;
             break;
         case OP_ADD_F32:
-            set_f32(f, code[ip + 1], vm_f32_add(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])));
+            set_f32(f, pc[1], vm_f32_add(get_f32(f, pc[2]), get_f32(f, pc[3])));
             ip += 4;
             break;
         case OP_SUB_F32:
-            set_f32(f, code[ip + 1], vm_f32_sub(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])));
+            set_f32(f, pc[1], vm_f32_sub(get_f32(f, pc[2]), get_f32(f, pc[3])));
             ip += 4;
             break;
         case OP_MUL_F32:
-            set_f32(f, code[ip + 1], vm_f32_mul(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])));
+            set_f32(f, pc[1], vm_f32_mul(get_f32(f, pc[2]), get_f32(f, pc[3])));
             ip += 4;
             break;
         case OP_DIV_F32:
-            set_f32(f, code[ip + 1], vm_f32_div(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])));
+            set_f32(f, pc[1], vm_f32_div(get_f32(f, pc[2]), get_f32(f, pc[3])));
             ip += 4;
             break;
         case OP_NEG_F32:
-            set_f32(f, code[ip + 1], vm_f32_sub(0.0f, get_f32(f, code[ip + 2])));
+            set_u32(f, pc[1], get_u32(f, pc[2]) ^ 0x80000000UL);
             ip += 3;
             break;
         case OP_CMP_LT_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) < 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) < 0);
             ip += 4;
             break;
         case OP_CMP_LE_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) <= 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) <= 0);
             ip += 4;
             break;
         case OP_CMP_EQ_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) == 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) == 0);
             ip += 4;
             break;
         case OP_CMP_NE_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) != 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) != 0);
             ip += 4;
             break;
         case OP_CMP_GT_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) > 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) > 0);
             ip += 4;
             break;
         case OP_CMP_GE_F32:
-            set_i32(f, code[ip + 1], vm_f32_cmp(get_f32(f, code[ip + 2]), get_f32(f, code[ip + 3])) >= 0);
+            set_i32(f, pc[1], vm_f32_cmp(get_f32(f, pc[2]), get_f32(f, pc[3])) >= 0);
             ip += 4;
             break;
         case OP_I32_TO_F32:
-            set_f32(f, code[ip + 1], vm_i32_to_f32(get_i32(f, code[ip + 2])));
+            set_f32(f, pc[1], vm_i32_to_f32(get_i32(f, pc[2])));
             ip += 3;
             break;
         case OP_F32_TO_I32:
-            set_i32(f, code[ip + 1], vm_f32_to_i32(get_f32(f, code[ip + 2])));
+            set_i32(f, pc[1], vm_f32_to_i32(get_f32(f, pc[2])));
             ip += 3;
             break;
         case OP_CALL: {
             if (sp + 1 >= GOZ_MAX_FRAMES) return -3;
-            uint8_t  dst  = code[ip + 1];
-            uint16_t fid  = rd_u16(code + ip + 2);
-            uint8_t  argc = code[ip + 4];
-            uint8_t *nf   = vm->frame_base + ((size_t)(sp + 1) * GOZ_FRAME_SIZE);
+            uint8_t  dst  = pc[1];
+            uint16_t fid  = rd_u16(pc + 2);
+            uint8_t  argc = pc[4];
+            uint8_t *nf   = goz_frame_ptr(vm, (uint16_t)((sp + 1U) * GOZ_FRAME_SIZE));
             memset(nf, 0, GOZ_FRAME_SIZE);
             wr_u16(nf + 0, (uint16_t)(ip + 5 + argc));
             nf[3] = dst;
             wr_u16(nf + 6, fid);
             for (uint8_t i = 0; i < argc; i++) {
-                memcpy(nf + 0x10 + (i * 4), f + code[ip + 5 + i], 4);
+                memcpy(nf + 0x10 + (i * 4), f + pc[5 + i], 4);
             }
             sp++;
             ip = vm->funcs[fid].code_offset;
             break;
         }
         case OP_RET: {
-            uint8_t ret_slot = code[ip + 1];
-            if (sp == 0) { goz_close_all_files(vm); return 0; }
+            uint8_t ret_slot = pc[1];
+            uint16_t base_sp = (uint16_t)vm->cur_g * GOZ_FRAMES_PER_G;
+            if (sp == base_sp) {
+                if (vm->cur_g == 0) {
+                    goz_close_all_files(vm);
+                    return 0;
+                }
+                uint16_t foff = (uint16_t)(sp * GOZ_FRAME_SIZE);
+                int s_rc = goz_sched_op(vm, OP_GO_EXIT, 0, 0, 0, &foff, &ip, 0);
+                if (s_rc != 0) {
+                    goz_close_all_files(vm);
+                    return (s_rc > 0) ? 0 : s_rc;
+                }
+                sp = (uint16_t)(foff / GOZ_FRAME_SIZE);
+                break;
+            }
             uint32_t ret_val = ret_slot ? rd_u32(f + ret_slot) : 0;
             uint16_t ret_ip  = rd_u16(f + 0);
             uint8_t  dst     = f[3];
             sp--;
             if (dst) {
-                wr_u32(vm->frame_base + ((size_t)sp * GOZ_FRAME_SIZE) + dst, ret_val);
+                wr_u32(goz_frame_ptr(vm, (uint16_t)(sp * GOZ_FRAME_SIZE)) + dst, ret_val);
             }
             ip = ret_ip;
             break;
@@ -1445,7 +1725,7 @@ int goz_vm_run(goz_vm_t *vm) {
         case OP_PRINT_STR:
         case OP_LOAD_EOF:
         case OP_OS_GETWD:
-            exec_slow_op(vm, f, sp, op, code[ip + 1], 0, 0);
+            exec_slow_op(vm, f, sp, op, pc[1], 0, 0);
             ip += 2;
             break;
         case OP_LOAD32:
@@ -1455,7 +1735,9 @@ int goz_vm_run(goz_vm_t *vm) {
         case OP_LEN:
         case OP_STR_TO_BYTES:
         case OP_BYTES_TO_STR:
-            exec_slow_op(vm, f, sp, op, code[ip + 1], code[ip + 2], 0);
+        case OP_MAKE_MAP:
+        case OP_MAP_DELETE:
+            exec_slow_op(vm, f, sp, op, pc[1], pc[2], 0);
             ip += 3;
             break;
         case OP_ALLOC:
@@ -1464,6 +1746,9 @@ int goz_vm_run(goz_vm_t *vm) {
         case OP_INDEX_ADDR4:
         case OP_SLICE_FROM_ARR:
         case OP_LOAD_STR:
+        case OP_MAP_SET:
+        case OP_MAP_GET:
+        case OP_MAP_GET_OK:
         case OP_MAKE_SLICE:
         case OP_SUBSLICE:
         case OP_SUBSLICE_LO:
@@ -1477,9 +1762,58 @@ int goz_vm_run(goz_vm_t *vm) {
         case OP_OS_RENAME:
         case OP_OS_MKDIR:
         case OP_OS_CHDIR:
-            exec_slow_op(vm, f, sp, op, code[ip + 1], code[ip + 2], code[ip + 3]);
+            exec_slow_op(vm, f, sp, op, pc[1], pc[2], pc[3]);
             ip += 4;
             break;
+        case OP_MAKE_CHAN:
+        case OP_CHAN_SEND:
+        case OP_CHAN_RECV:
+        case OP_RUN_DEFERS:
+        case OP_PANIC:
+        case OP_RECOVER:
+        case OP_UNWIND: {
+            uint8_t ra = pc[1], rb = pc[2];
+            uint16_t foff = (uint16_t)(sp * GOZ_FRAME_SIZE);
+            ip = (uint16_t)(ip + 3U);
+            int s_rc = goz_sched_op(vm, op, ra, rb, 0, &foff, &ip, 0);
+            if (s_rc != 0) {
+                goz_close_all_files(vm);
+                return (s_rc > 0) ? 0 : s_rc;
+            }
+            sp = (uint16_t)(foff / GOZ_FRAME_SIZE);
+            break;
+        }
+        case OP_GO:
+        case OP_MAKE_CLOSURE:
+        case OP_CALL_CLOSURE:
+        case OP_MAKE_IFACE:
+        case OP_CALL_IFACE:
+        case OP_TYPE_ASSERT:
+        case OP_TYPE_ASSERT_OK:
+        case OP_DEFER: {
+            uint8_t ra = pc[1], rb = pc[2], rc = pc[3];
+            uint16_t foff = (uint16_t)(sp * GOZ_FRAME_SIZE);
+            ip = (uint16_t)(ip + 4U);
+            int s_rc = goz_sched_op(vm, op, ra, rb, rc, &foff, &ip, 0);
+            if (s_rc != 0) {
+                goz_close_all_files(vm);
+                return (s_rc > 0) ? 0 : s_rc;
+            }
+            sp = (uint16_t)(foff / GOZ_FRAME_SIZE);
+            break;
+        }
+        case OP_GO_EXIT:
+        case OP_YIELD: {
+            uint16_t foff = (uint16_t)(sp * GOZ_FRAME_SIZE);
+            ip = (uint16_t)(ip + 1U);
+            int s_rc = goz_sched_op(vm, op, 0, 0, 0, &foff, &ip, 0);
+            if (s_rc != 0) {
+                goz_close_all_files(vm);
+                return (s_rc > 0) ? 0 : s_rc;
+            }
+            sp = (uint16_t)(foff / GOZ_FRAME_SIZE);
+            break;
+        }
         default:
             fprintf(stderr, "goz_vm: unknown opcode 0x%02X at $%04X\n", op, ip);
             return -4;

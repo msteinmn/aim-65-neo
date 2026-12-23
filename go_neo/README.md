@@ -1,9 +1,10 @@
 # Go-NEO — Go Compiler (`gozc`) & 65C816 Bytecode VM (`go_neo/`)
 
-`go_neo/` implements a split-architecture **Go** execution environment for the **AIM-65 NEO** (WDC W65C816S, SD-DOS):
+`go_neo/` implements a split-architecture **Go** execution environment for the **AIM-65 NEO** (WDC W65C816S) targeting both **SD-DOS** and **FUZIX 0.5** from a single shared VM codebase:
 
-* **Host Compiler (`gozc/`):** A macOS/Linux compiler written in Go (`go/packages`, `go/types`, `golang.org/x/tools/go/ssa`) that lowers Go source into compact little-endian **`.GOZ`** register-based bytecode, with built-in `-disasm` and `-run` (Go Reference VM) verification modes.
-* **Target VM (`vm/` -> `/BIN/GO.PGZ`):** A hybrid **65C816 assembly + Calypsi C** register VM (`42,534` bytes) that streams `.GOZ` bytecode directly into Bank `$01`, executes hot opcodes in 16-bit native assembly with Direct Page (`D`) call frames, calls Flash Bank `$25` **`Math_ROM.raw`** directly via `JSL`, and runs a 256 KB BiBOP mark-and-sweep GC with hardware VIA Timer 1 goroutine preemption.
+* **Host Compiler (`gozc/`):** A macOS/Linux compiler written in Go (`go/packages`, `go/types`, `golang.org/x/tools/go/ssa`) that lowers Go source into compact little-endian **`.GOZ`** register-based bytecode, with built-in `-disasm` and `-run` (Go Reference VM) verification modes. The exact same `.GOZ` binary runs unmodified on Host, SD-DOS, and FUZIX 0.5.
+* **SD-DOS Target VM (`vm/` -> `/BIN/GO.PGZ`):** A hybrid **65C816 assembly + Calypsi C** register VM (`42,534` bytes) that streams `.GOZ` bytecode into Bank `$01`, executes hot opcodes in `vm_asm.s` using Direct Page (`D`) call frames, calls Flash Bank `$25` **`Math_ROM.raw`** via `JSL`, and runs a 256 KB BiBOP GC with lazy VIA Timer 1 goroutine preemption.
+* **FUZIX 0.5 Target VM (`vm/` -> `/bin/go`):** An **`MB81(code+1, bss+0, ram+6)`** multi-bank Unix executable (`59,157` bytes, 8 dynamic 64 KiB SRAM banks) with a FUZIX-safe 65C816 assembly fast path (`vm_asm_fuzix.s`, preserving `D = $0600`), non-contiguous 4-bank 256 KiB BiBOP GC heap, two-layer preemption (FUZIX kernel VIA Timer 1 for processes + deterministic VM quantum preemption for goroutines), native POSIX `"os"` file I/O, Unix pipes/redirection, and Bank `$25` Math ROM / Teensy 4.1 HW FPU acceleration.
 
 ---
 
@@ -12,7 +13,7 @@
 | Path | Role |
 |---|---|
 | `gozc/` | Host Go-to-`.GOZ` compiler (`compiler.go`, SSA lowering, subset validator, `ptrMask` builder, `.GOZ` serializer, `-disasm`, and `-run` Reference VM). |
-| `vm/` | Target 65C816 VM and host C reference VM (`vm_asm.s` hot dispatch/ALU/heap/Math ROM fast path, `goz_vm.c` runtime/GC/scheduler/channels/maps/interfaces/defer/`os` I/O, `main_neo.c` Bank `$01` streaming loader). |
+| `vm/` | Shared multi-target VM (`goz_os.h` HAL, `goz_vm.c`/`maps.c` core runtime/GC/scheduler/POSIX & SD-DOS `os` I/O, `vm_asm.s` + `main_neo.c` for SD-DOS `/BIN/GO.PGZ`, `vm_asm_fuzix.s` + `main_fuzix.c` for FUZIX `/bin/go`, `main_host.c` for `goz_vm_host`). |
 | `bench/` | Go benchmark source programs (`01_fib.go`, `02_rec_fib.go`, `02_sort.go`, `03_strrev.go`, `04_float32.go`, `05_chan.go`, `07_gc_stress.go`, `09_maps.go`, `10_closures.go`, `11_interfaces.go`, `12_defer_panic.go`). |
 | `bench_neo.py` | 65C816 simulator benchmark runner reporting `.GOZ` size, exact 65C816 instruction counts, and estimated ms @ 8 MHz. |
 | `tests/` | Go differential test corpus (50+ `.go` programs covering arithmetic, `float32`, slices, UTF-8 strings, channels, fan-in, maps, closures, interfaces, `defer`/`panic`/`recover`, preemption, and `"os"` file I/O). |
@@ -51,9 +52,9 @@
 3. **BiBOP Heap & Precise Mark-and-Sweep GC:**
    * 256 KB heap (`$08:0000–$0B:FFFF`) divided into 4 KB segregated size-class pages (16 B–4,096 B).
    * Fat slice/string headers (`{base_ptr, offset, len[, cap]}`) eliminate interior pointers for slices/strings; per-function 64-bit `ptrMask` and mandatory zero-init on `CALL` enable precise root scanning across all active and blocked goroutine frames.
-4. **Lazy VIA Timer 1 Preemption (`IRQV4_FAR`):**
-   * `goz_preempt_init()` configures VIA Timer 1 (`$FFFF` = ~8.2 ms @ 8 MHz) and tail-chains a 24-byte ISR onto `IRQV4_FAR` (`$00:A4EA`) that sets `$00:B000`.
-   * Timer 1 stays masked until `OP_GO` spawns a second goroutine and re-masks in `OP_GO_EXIT` when active goroutines drop to `<= 1`, giving **zero IRQ overhead** for single-goroutine programs while preempting CPU-bound spin loops (`OP_YIELD`).
+4. **Target-Appropriate Goroutine Preemption:**
+   * **SD-DOS (`/BIN/GO.PGZ`):** `goz_preempt_init()` configures VIA Timer 1 (`$FFFF` = ~8.2 ms @ 8 MHz) and tail-chains a 24-byte ISR onto `IRQV4_FAR` (`$00:A4EA`) that sets `$00:B000`. Timer 1 stays masked while active goroutines `<= 1` (zero IRQ overhead).
+   * **FUZIX 0.5 (`/bin/go`):** FUZIX owns VIA Timer 1 for OS-level process preemption; inside `/bin/go`, goroutines use a lazy deterministic VM quantum counter (`dp_preempt = 64` branches in `vm_asm_fuzix.s` / `128` instructions in `-cvm`, disabled when `<= 1` goroutine is active) so spin loops preempt cleanly with zero kernel IRQ interference.
 5. **Standard `"os"` File I/O (`0x86–0x9A`):**
    * Supports `os.ReadFile` (up to 4,096 B), `os.WriteFile`, `os.Open`, `os.Create`, `os.OpenFile` (normalizing `O_RDONLY`/`O_WRONLY`/`O_CREATE`/`O_TRUNC`/`O_APPEND`; `O_RDWR` rejected at compile time), `Read`/`Write`/`WriteString`/`Close` (including synthesized `defer f.Close()` trampoline), `io.EOF`, `err.Error()` (`tid == 0xFFFE` fast path), `Remove`, `Rename`, `Mkdir`, `Chdir`, and `Getwd` over SD-DOS (`libaim65neo.a`).
 
@@ -63,14 +64,15 @@
 
 | Resource | Limit | Constant / Notes |
 |---|---|---|
-| `/BIN/GO.PGZ` binary size | **42,534 B** | Fits in a single 64 KB bank |
+| `/BIN/GO.PGZ` (SD-DOS) size | **42,534 B** | Fits in a single 64 KB bank |
+| `/bin/go` (FUZIX 0.5) size | **59,157 B** | `MB81(code+1, bss+0, ram+6)` (8 dynamic banks, 1,125 relocs) |
 | Max `.GOZ` file size | **64 KB (65,535 B)** | Streamed into Bank `$01`; enforced by `gozc` and loader |
 | Local slots per frame | **60 slots** (240 B) | 4 bytes/slot (`$10–$FC`), 64-bit `ptrMask` |
 | Max frames / consts / funcs | **128 / 256 / 128** | `GOZ_MAX_FRAMES`, `GOZ_MAX_CONSTS`, `GOZ_MAX_FUNCS` |
 | Concurrent goroutines | **8** (16 frames each) | `GOZ_MAX_GOROUTINES = 8` |
 | Channels / Defers / Maps | **16 / 32 / 32** | `GOZ_MAX_CHANS`, `GOZ_MAX_DEFERS`, `GOZ_MAX_MAPS` |
 | BiBOP GC Heap | **256 KB** (max 4,096 B/obj) | Banks `$08–$0B` (64 x 4 KB pages) |
-| Open files (`*os.File`) | **4 concurrent** | `GOZ_MAX_FILES = 4`; auto-closed on VM exit |
+| Open files (`*os.File`) | **4 (SD-DOS) / 8 (FUZIX)** | `GOZ_MAX_FILES`; auto-closed on VM exit |
 
 ---
 
@@ -96,11 +98,17 @@ make test-go-vm
 # or directly:
 .venv/bin/pytest -p no:sugar -v tests/test_go_vm.py -n auto
 
-# 5. Run the 65C816 simulator benchmark suite
+# 5. Run the 65C816 simulator benchmark suite (SD-DOS)
 .venv/bin/python3 go_neo/bench_neo.py
+
+# 6. Build and test FUZIX 0.5 /bin/go (MB81 multi-bank VM + 58-fixture/POSIX/FPU/ASM suites)
+.venv/bin/python3 fuzix/tools/build_userland.py --batch go
+.venv/bin/pytest -p no:sugar -v tests/test_fuzix_go.py tests/test_fuzix_go_phase2.py tests/test_fuzix_go_suite.py
 ```
 
 ### Related Documentation
-* User-facing guide: `web/docs/Go/Go-User-Guide.md`
-* Full architecture & ISA specification: `web/docs/Go/Go-Specification.md`
+* SD-DOS User Guide: [`../web/docs/Go/Go_User_Guide.md`](../web/docs/Go/Go_User_Guide.md)
+* Go-NEO Architecture & ISA Specification: [`../web/docs/Go/Go_Specification.md`](../web/docs/Go/Go_Specification.md)
+* FUZIX 0.5 Go Programmer's Manual: [`../web/docs/Fuzix_UNIX/Go_VM/Go_FUZIX_Programmer_Manual.md`](../web/docs/Fuzix_UNIX/Go_VM/Go_FUZIX_Programmer_Manual.md)
+* FUZIX 0.5 Go VM Specification: [`../web/docs/Fuzix_UNIX/Go_VM/fuzix_GO_VM_specification.md`](../web/docs/Fuzix_UNIX/Go_VM/fuzix_GO_VM_specification.md)
 * Shared Bank `$25` Math ROM: [`../src/math_rom/README.md`](../src/math_rom/README.md)

@@ -1,6 +1,8 @@
 # Go on AIM-65 NEO — User Guide
 
-AIM-65 NEO runs Go programs compiled on macOS into compact `.GOZ` bytecode and executed by the native 65C816 Go Virtual Machine (`/BIN/GO.PGZ`).
+AIM-65 NEO runs Go programs compiled on macOS/Linux into compact `.GOZ` bytecode and executed natively on the WDC 65C816 under both **SD-DOS** (`/BIN/GO.PGZ`) and **FUZIX 0.5** (`/bin/go`). Identical `.GOZ` binaries run unmodified on both operating systems.
+
+> **Running Go on FUZIX 0.5?** See the dedicated [Go-NEO on FUZIX — Programmer's Manual](../Fuzix_UNIX/Go_VM/Go_FUZIX_Programmer_Manual.md) for POSIX file paths, Unix pipes/redirection, `MB81` banking, and two-layer goroutine preemption details.
 
 ---
 
@@ -40,9 +42,9 @@ func main() {
 ### 2.2 Supported Go Features & Runtime Limits
 The `gozc` compiler and 65C816 VM support a practical subset of Go:
 * **Types & Control Flow:** `int` (32-bit signed), `float32`, `bool`, `string`, `byte`, arrays, slices, structs, pointers, `if`/`else`, `for`, `switch`, recursion, multiple return values.
-* **Concurrency:** `go` goroutines (up to **8 concurrent goroutines**), buffered and unbuffered `chan` channels (up to **16 channels**), hardware VIA Timer 1 preemption (8.2 ms quantum).
+* **Concurrency:** `go` goroutines (up to **8 concurrent goroutines**), buffered and unbuffered `chan` channels (up to **16 channels**), hardware VIA Timer 1 preemption (8.2 ms quantum under SD-DOS; deterministic VM instruction-quantum preemption under FUZIX 0.5 and host `goz_vm_host`).
 * **Advanced Features:** `map` (up to **32 active maps**), closures, interfaces & type assertions, `defer`, `panic`, `recover`, `make([]T, n)` / sub-slicing (`buf[:n]`), and BiBOP mark-and-sweep garbage collection (256 KB heap in Banks `$08-$0B`, max single allocation **4,096 bytes**).
-* **Standard File I/O (`"os"`, `"io"`):** `os.ReadFile`, `os.WriteFile`, `os.Open`, `os.Create`, `os.OpenFile` (including `os.O_APPEND`), `f.Read`, `f.Write`, `f.WriteString`, `f.Close` (including `defer f.Close()`), `io.EOF`, `err.Error()`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.Chdir`, and `os.Getwd` (up to **4 open files** simultaneously).
+* **Standard File I/O (`"os"`, `"io"`):** `os.ReadFile`, `os.WriteFile`, `os.Open`, `os.Create`, `os.OpenFile` (including `os.O_APPEND`), `f.Read`, `f.Write`, `f.WriteString`, `f.Close` (including `defer f.Close()`), `io.EOF`, `err.Error()`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.Chdir`, and `os.Getwd` (up to **4 open files** simultaneously on SD-DOS; **8 open files** with full mixed-case paths on FUZIX 0.5).
 * **Built-in Output:** Use `print(...)` and `println(...)` (standard `fmt` is not required).
 * **Limits:** Max `.GOZ` size **64 KB** (streamed directly into Bank `$01`), **60 local slots/frame**, **128 functions**, **256 constants**, **128 call frames**, **32 active defers**.
 
@@ -54,7 +56,7 @@ Use `gozc` to compile your `.go` file into a `.GOZ` binary. Use an **8.3 upperca
 ```
 
 ### 2.4 Optional: Test Locally on macOS Before Copying to SD
-You can verify your program against both standard Go and the host C VM before moving it to hardware:
+You can verify your program against both standard Go and the host C VM (`goz_vm_host`, which implements the full ISA including goroutines, channels, quantum preemption, maps, closures, interfaces, `defer`/`panic`/`recover`, and `"os"` file I/O) before moving it to hardware:
 
 ```bash
 go run hello.go
@@ -158,6 +160,10 @@ Building `make os-sd` automatically installs `/BIN/GO.PGZ` and 13 compiled examp
 To verify the full 3-way differential test suite (macOS `go run` vs. `goz_vm_host` vs. 65C816 simulator) or run the performance benchmarks:
 
 ```bash
+# SD-DOS 3-way differential suite + 65C816 benchmarks
 python3 -m pytest tests/test_go_vm.py -n auto
 python3 go_neo/bench_neo.py
+
+# FUZIX 0.5 /bin/go verification suites (core, concurrency/GC, full 58-fixture + POSIX + FPU + ASM bench)
+python3 -m pytest tests/test_fuzix_go.py tests/test_fuzix_go_phase2.py tests/test_fuzix_go_suite.py
 ```

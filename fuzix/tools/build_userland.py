@@ -383,7 +383,15 @@ def build_app_multibank(
     objs = [str(crt0_o)]
     for src in c_sources:
         obj = APP_BUILD / f"{name}_{src.stem}.o"
-        subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
+        if src.suffix == ".s":
+            asm_incs = [f for f in (extra_cflags or []) if f.startswith("-I") or f.startswith("-D")]
+            subprocess.run(
+                ["as65816", "--core=65816", "--code-model=large", "--data-model=large"]
+                + asm_incs + ["-o", str(obj), str(src)],
+                check=True,
+            )
+        else:
+            subprocess.run(CC_FLAGS + (extra_cflags or []) + ["-o", str(obj), str(src)], check=True)
         objs.append(str(obj))
     if extra_objs:
         objs.extend(str(o) for o in extra_objs)
@@ -630,6 +638,17 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
         "-DFORT_TARGET_FUZIX",
         "-DFORT_ON_FUZIX",
     ], None, (3, 1, 0)),
+    ("go", [
+        "../../../go_neo/vm/main_fuzix.c",
+        "../../../go_neo/vm/goz_vm.c",
+        "../../../go_neo/vm/maps.c",
+        "../../../go_neo/vm/vm_asm_fuzix.s",
+    ], [
+        f"-I{UPSTREAM.parents[2] / 'go_neo' / 'vm'}",
+        f"-I{UPSTREAM.parents[2] / 'fuzix' / 'libm'}",
+        f"-I{UPSTREAM.parents[2] / 'build' / 'calypsi'}",
+        "-DFUZIX_NEO",
+    ], ["libm.a"], (1, 0, 6)),
 
 ]
 

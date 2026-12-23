@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "goz_os.h"
 
 #define GOZ_MAX_FRAMES  128
 #define GOZ_FRAME_SIZE  256
@@ -114,7 +115,11 @@ enum {
     OP_OS_GETWD       = 0x9A
 };
 
+#ifdef GOZ_TARGET_FUZIX
+#define GOZ_MAX_FILES     8
+#else
 #define GOZ_MAX_FILES     4
+#endif
 #define NEO_FLAG_WRONLY   0x01U
 #define NEO_FLAG_RDWR     0x02U
 #define NEO_FLAG_CREATE   0x04U
@@ -199,10 +204,51 @@ typedef struct goz_vm_s {
     uint8_t        defer_top;
     void          *files[GOZ_MAX_FILES];
     uint32_t       eof_err_handle;
+    uint8_t        use_bank_map;
+    uint8_t        code_phys_bank;
+    uint16_t       code_bank_off;
+    uint8_t        frame_phys_bank;
+    uint8_t        heap_phys_bank[4];
+    uint8_t        force_c;
     uint8_t        trace;
 } goz_vm_t;
 
-int goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len);
-int goz_vm_run(goz_vm_t *vm);
+static inline uint8_t *goz_heap_ptr_off(goz_vm_t *vm, uint32_t off) {
+#ifdef GOZ_TARGET_FUZIX
+    uint8_t bidx = (uint8_t)((off >> 16) & 3U);
+    uint32_t addr = ((uint32_t)vm->heap_phys_bank[bidx] << 16) | (off & 0xFFFFUL);
+    return (uint8_t *)(uintptr_t)addr;
+#else
+    return vm->heap_mem + off;
+#endif
+}
+
+static inline uint8_t *goz_heap_ptr(goz_vm_t *vm, uint32_t h) {
+    return goz_heap_ptr_off(vm, h - GOZ_HEAP_BASE_OFF);
+}
+
+#define GOZ_FUZIX_FRAME_BASE 0x1000U
+static inline uint8_t *goz_frame_ptr(goz_vm_t *vm, uint16_t foff) {
+#ifdef GOZ_TARGET_FUZIX
+    uint32_t addr = ((uint32_t)vm->frame_phys_bank << 16) | (uint32_t)(GOZ_FUZIX_FRAME_BASE + foff);
+    return (uint8_t *)(uintptr_t)addr;
+#else
+    return vm->frame_base + foff;
+#endif
+}
+
+static inline const uint8_t *goz_code_ptr(const goz_vm_t *vm, uint16_t ip) {
+#ifdef GOZ_TARGET_FUZIX
+    uint32_t addr = ((uint32_t)vm->code_phys_bank << 16) | (uint32_t)(uint16_t)(vm->code_bank_off + ip);
+    return (const uint8_t *)(uintptr_t)addr;
+#else
+    return vm->code + ip;
+#endif
+}
+
+int  goz_vm_load(goz_vm_t *vm, const uint8_t *buf, size_t len);
+void goz_vm_set_banks(goz_vm_t *vm, uint8_t code_bank, uint8_t frame_bank,
+                      const uint8_t heap_banks[4]);
+int  goz_vm_run(goz_vm_t *vm);
 
 #endif /* GOZ_VM_H */

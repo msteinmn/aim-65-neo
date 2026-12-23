@@ -3,8 +3,13 @@
 
 #include <stdint.h>
 
-#if defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
+#if defined(FUZIX_NEO)
+#include <neo_math.h>
+#elif defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
 #include <aim65neo/math32.h>
+#endif
+
+#if defined(FUZIX_NEO) || defined(__CALYPSI_TARGET_65816__) || defined(AIM65_NEO)
 
 static inline int32_t vm_i32_neg(int32_t a)            { return neo_i32_neg(a); }
 static inline int32_t vm_i32_mul(int32_t a, int32_t b) { return neo_i32_mul(a, b); }

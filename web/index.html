@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="AIM-65 NEO is an open-source WDC W65C816S single-board computer inspired by the 1978 Rockwell AIM-65, featuring 2 MB SRAM, 512 KB Flash, FAT16 SD-DOS, original language ROMs, C, Fortran 77, Go, and MicroPython.">
+<meta name="description" content="AIM-65 NEO is an open-source WDC W65C816S single-board computer inspired by the 1978 Rockwell AIM-65, featuring 2 MB SRAM, 512 KB Flash, FUZIX 0.5 multi-user Unix, FAT16 SD-DOS, original language ROMs, C, Fortran 77, Go, and MicroPython.">
 <title>AIM-65 NEO — Open-Source 65C816 Single-Board Computer</title>
 <link rel="canonical" href="https://aim65.caliviaconsult.com/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AIM-65 NEO — Open-Source 65C816 Single-Board Computer">
-<meta property="og:description" content="A modern WDC 65C816 reimagining of the 1978 Rockwell AIM-65 with 2 MB SRAM, 512 KB Flash, FAT16 SD-DOS, vintage language ROMs, C, Fortran 77, Go, and Python3.">
+<meta property="og:description" content="A modern WDC 65C816 reimagining of the 1978 Rockwell AIM-65 with 2 MB SRAM, 512 KB Flash, FUZIX 0.5 multi-user Unix, FAT16 SD-DOS, vintage language ROMs, C, Fortran 77, Go, and Python3.">
 <meta property="og:url" content="https://aim65.caliviaconsult.com/">
 <meta property="og:image" content="https://aim65.caliviaconsult.com/assets/img/AIM-65_NEO.jpeg">
 <meta name="twitter:card" content="summary_large_image">
@@ -990,9 +990,10 @@ showPane("photo");
 
 /* ── ticker ── */
 var TICK=[["CPU","WDC 65C816"],["CLOCK","8 MHz → 1 Hz"],["SRAM","2 MB"],["FLASH","512 KB"],
-  ["FILESYSTEM","FAT16 SD-DOS"],["ORIGINAL LANGUAGES","BASIC · ASM · FORTH · PL/65 · PASCAL"],
-  ["UTILITIES","LINUX/MAC STYLE"],["MATH ROM","16 KB IEEE-754 FP &amp; TRIG"],["TESTS","600+ REGRESSION TESTS"],["CPLD","EPM570T100C5"],
-  ["RTC","DS3231M ±5 ppm"],["PROGRAMMING","ASSEMBLER · FORTRAN · C· Go· Python"], ["EDITOR","NANO-STYLE"]];
+  ["UNIX OS","FUZIX 0.5 · 31 BANKS · MULTI-USER · TCP/IP"],["FILESYSTEM","FAT16 SD-DOS · FUZIX"],
+  ["ORIGINAL LANGUAGES","BASIC · ASM · FORTH · PL/65 · PASCAL"],["UTILITIES","95+ UNIX &amp; SD-DOS TOOLS"],
+  ["MATH ROM","16 KB IEEE-754 FP &amp; TEENSY FPU"],["TESTS","600+ REGRESSION TESTS"],["CPLD","EPM570T100C5"],
+  ["RTC","DS3231M ±5 ppm"],["PROGRAMMING","ASSEMBLER · C · FORTRAN 77 · GO · PYTHON"],["EDITOR","NANO-STYLE"]];
 (function(){var h="";for(var r=0;r<2;r++)for(var i=0;i<TICK.length;i++)h+="<span>"+TICK[i][0]+" <b>"+TICK[i][1]+"</b></span>";$("ticker").innerHTML=h;})();
 
 /* ── parallax ── */

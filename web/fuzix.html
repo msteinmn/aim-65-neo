@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 75+ utilities, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, C, Fortran, Go, BASIC, and Assembler.">
+<meta name="description" content="FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 95+ utilities, 164 man pages, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.">
 <title>FUZIX · AIM-65 NEO</title>
 <link rel="canonical" href="https://aim65.caliviaconsult.com/fuzix.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="FUZIX · AIM-65 NEO">
-<meta property="og:description" content="Multi-user, preemptive multitasking Unix on the AIM-65 NEO 65C816 — 31 process banks, TCP/IP over UART, 4-channel Web Terminal, and 75+ classic utilities.">
+<meta property="og:description" content="Multi-user, preemptive multitasking Unix on the AIM-65 NEO 65C816 — 31 process banks, TCP/IP over UART, 4-channel Web Terminal, 95+ utilities, 164 man pages, Go, Fortran 77, and MicroPython.">
 <meta property="og:url" content="https://aim65.caliviaconsult.com/fuzix.html">
 <meta property="og:image" content="https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FUZIX on the AIM-65 NEO — Multi-User Preemptive Unix on a 65C816","name":"FUZIX · AIM-65 NEO","description":"FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 75+ utilities, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, C, Fortran, Go, BASIC, and Assembler.","url":"https://aim65.caliviaconsult.com/fuzix.html","image":"https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"AIM-65 NEO","url":"https://aim65.caliviaconsult.com/"},"about":{"@type":"SoftwareSourceCode","name":"FUZIX on AIM-65 NEO","codeRepository":"https://github.com/msteinmn/aim-65-neo","programmingLanguage":["65C816 Assembly","C","Python","Fortran","Go","BASIC"],"operatingSystem":"FUZIX 0.5","runtimePlatform":"WDC W65C816S (AIM-65 NEO)"},"audience":{"@type":"EducationalAudience","educationalRole":["student","teacher"]}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FUZIX on the AIM-65 NEO — Multi-User Preemptive Unix on a 65C816","name":"FUZIX · AIM-65 NEO","description":"FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 95+ utilities, 164 man pages, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.","url":"https://aim65.caliviaconsult.com/fuzix.html","image":"https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"AIM-65 NEO","url":"https://aim65.caliviaconsult.com/"},"about":{"@type":"SoftwareSourceCode","name":"FUZIX on AIM-65 NEO","codeRepository":"https://github.com/msteinmn/aim-65-neo","programmingLanguage":["65C816 Assembly","C","Python","Fortran","Go","BASIC"],"operatingSystem":"FUZIX 0.5","runtimePlatform":"WDC W65C816S (AIM-65 NEO)"},"audience":{"@type":"EducationalAudience","educationalRole":["student","teacher"]}}</script>
 <noscript><style>.rv{opacity:1!important;transform:none!important}</style></noscript>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -89,7 +89,7 @@ code{font-family:var(--mono);font-size:.88em;color:var(--phos);background:rgba(6
 .btn-p:hover{transform:translateY(-2px);box-shadow:0 14px 40px rgba(63,251,140,.34)}
 .btn-s{border-color:var(--line2);color:var(--text);background:rgba(14,21,32,.74)}
 .btn-s:hover{border-color:var(--phos);color:var(--phos);transform:translateY(-2px)}
-.hero-specs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+.hero-specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
 .hero-spec{font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase}
 .hero-spec strong{display:block;color:var(--phos);font-size:16px;letter-spacing:0;text-transform:none;margin-bottom:2px}
 
@@ -302,9 +302,10 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         <h1><span class="prompt">$</span> fuzix<span class="cursor"></span></h1>
         <p class="lede">
           A <em>multi-user, preemptive multitasking Unix</em> running natively on the AIM-65 NEO's
-          65C816 — now with <strong>31 concurrent process banks</strong>, <strong>75+ classic Unix utilities</strong>,
-          a <strong>4-channel browser Web Terminal</strong>, <strong>TCP/IP networking over UART</strong>,
-          and <em>MicroPython, C, Fortran, Go, BASIC, and Assembler</em> under one transparent kernel you can actually read.
+          65C816 — now with <strong>31 concurrent process banks</strong>, <strong>95+ classic Unix utilities</strong>,
+          <strong>164 built-in man pages</strong>, a <strong>4-channel browser Web Terminal</strong>, <strong>TCP/IP networking over UART</strong>,
+          preemption-safe <strong>IEEE-754 floating-point math</strong> (shared Bank <code>$25</code> Math ROM &amp; Teensy 4.1 HW FPU),
+          and <em>MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler</em> under one transparent kernel you can actually read.
         </p>
         <div class="hero-cta">
           <a href="#web-terminal" class="btn btn-p">See the Web Terminal ↓</a>
@@ -312,9 +313,10 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </div>
         <div class="hero-specs">
           <div class="hero-spec"><strong>31</strong>Process banks</div>
-          <div class="hero-spec"><strong>75+</strong>Unix utilities</div>
+          <div class="hero-spec"><strong>95+</strong>Unix utilities</div>
           <div class="hero-spec"><strong>Multi-user</strong>tty1–tty5</div>
           <div class="hero-spec"><strong>TCP/IP</strong>Over UART</div>
+          <div class="hero-spec"><strong>IEEE-754</strong>Math ROM + FPU</div>
           <div class="hero-spec"><strong>Bank $27</strong>Flash XIP</div>
         </div>
       </div>
@@ -401,13 +403,14 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </div>
         <div class="feat rv" style="--c:var(--blue)">
           <b>TOOLKIT</b>
-          <h3>75+ pre-installed Unix utilities</h3>
+          <h3>95+ pre-installed Unix utilities &amp; 164 man pages</h3>
           <p>A full command-line environment right in <code>/bin</code>: shells (<code>fsh</code>, <code>sh</code>),
-             screen editors (<code>vile</code>, <code>fleamacs</code>, <code>ed</code>), pagers (<code>less</code>, <code>more</code>),
+             editors (<code>nano</code>, <code>vile</code>, <code>fleamacs</code>, <code>ed</code>), on-system manuals
+             (<code>man</code>, <code>apropos</code>, <code>whatis</code>), native toolchain (<code>as</code>, <code>ld</code>, <code>ar</code>, <code>make</code>),
              filters (<code>grep</code>, <code>sed</code>, <code>diff</code>, <code>find</code>, <code>sort</code>, <code>cut</code>, <code>xargs</code>),
              disk tools (<code>tar</code>, <code>dd</code>, <code>fsck</code>, <code>dosread</code>), and network tools
              (<code>nc</code>, <code>httpget</code>, <code>ntpdate</code>).</p>
-          <span class="tag">75+ binaries · editors · net tools</span>
+          <span class="tag">95+ binaries · 164 man pages · nano</span>
         </div>
         <div class="feat rv" style="--c:var(--violet)">
           <b>NETWORKING</b>
@@ -419,11 +422,12 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </div>
         <div class="feat rv" style="--c:var(--amber)">
           <b>HARDWARE &amp; ABI</b>
-          <h3>24-bit C runtime, RTC &amp; FPU</h3>
-          <p>Powered by a 24-bit large-model Calypsi <code>libc.a</code> with IEEE-754 floating point,
-             load-time and fork-time bank relocation, Bank <code>$25</code> Math ROM (plus optional Teensy 4.1
-             hardware FPU via <code>fpu</code>), battery-backed DS3231M RTC, and dual-boot SD storage.</p>
-          <span class="tag">24-bit ABI · DS3231M RTC · FPU</span>
+          <h3>24-bit C runtime, MB81 banking, RTC &amp; FPU</h3>
+          <p>Powered by a 24-bit large-model Calypsi <code>libc.a</code> / <code>libm.a</code> with load-time and
+             fork-time bank relocation, <strong><code>MB81</code> multi-bank executables</strong> (powering
+             <code>go</code>, <code>fort</code>, <code>nano</code>, <code>python</code>, <code>ubasic</code>, and <code>as</code>),
+             preemption-safe Bank <code>$25</code> Math ROM + Teensy 4.1 HW FPU (<code>fpu</code>), DS3231M RTC, and dual-boot SD storage.</p>
+          <span class="tag">24-bit ABI · MB81 multi-bank · FPU</span>
         </div>
       </div>
     </div>
@@ -571,7 +575,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
 /etc/profile</span>
 
 <span class="p">#</span> <span class="c">ls /bin | wc -l</span>
-<span class="out">82</span></div>
+<span class="out">95</span></div>
         <ul class="limit-list">
           <li>Full V7 scripting: variables, pipes, redirection, if/for/while/case, traps</li>
           <li>Classic backquote command substitution and clean POSIX exit handling</li>
@@ -594,50 +598,53 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
 
       <div class="card-grid cols-3">
         <div class="feat rv" style="--c:var(--phos)">
-          <b>RUNNING TODAY</b>
-          <h3>Python (MicroPython)</h3>
-          <p><strong>MicroPython</strong> builds and runs natively under FUZIX as a multi-bank executable
-             (<code>/bin/python</code>), bringing an interactive Python 3 REPL and scripts directly into
-             Unix processes and pipelines.</p>
-          <span class="tag">/bin/python · multi-bank</span>
+          <b>MULTI-BANK REPL</b>
+          <h3>Python (MicroPython v1.29)</h3>
+          <p><strong>MicroPython v1.29.0</strong> runs natively under FUZIX as a 10-bank executable
+             (<code>/bin/python</code>) with a 256 KiB GC heap, POSIX file I/O, TCP/TLS sockets over NEO-MUX,
+             and Bank <code>$25</code> IEEE-754 math.</p>
+          <span class="tag">/bin/python · 256 KiB heap</span>
+        </div>
+        <div class="feat rv" style="--c:var(--amber)">
+          <b>GO BYTECODE VM</b>
+          <h3>Go (Go-NEO)</h3>
+          <p><strong><code>/bin/go</code></strong> executes portable <code>.GOZ</code> bytecode inside an
+             <code>MB81(1,0,6)</code> 8-bank process with a FUZIX-safe <strong>65C816 ASM fast path</strong> (~20× speedup),
+             256 KiB BiBOP GC heap, goroutines &amp; channels with deterministic quantum preemption, POSIX <code>os</code> I/O,
+             pipes, and Bank <code>$25</code> Math ROM / Teensy FPU parity.</p>
+          <span class="tag">/bin/go · MB81 · 65C816 ASM</span>
+        </div>
+        <div class="feat rv" style="--c:var(--violet)">
+          <b>SELF-HOSTED COMPILER</b>
+          <h3>Fortran 77 (FOR-NEO)</h3>
+          <p><strong><code>/bin/fort</code></strong> compiles ANSI Fortran 77 Subset source directly on FUZIX
+             into native 65C816 <code>0x80A8</code> executables with POSIX file I/O and Bank <code>$25</code>
+             IEEE-754 transcendentals accelerated by the Teensy 4.1 HW FPU.</p>
+          <span class="tag">/bin/fort · native 0x80A8</span>
         </div>
         <div class="feat rv" style="--c:var(--blue)">
           <b>SYSTEMS &amp; APPS</b>
           <h3>C (Calypsi 24-bit)</h3>
-          <p>The entire FUZIX kernel, 75+ userland utilities, <code>libc.a</code>, and <code>libsocket</code>
-             compile with <strong>Calypsi 65816 C</strong> — with full IEEE-754 floating point, 64-bit
-             integers, and clean POSIX headers.</p>
-          <span class="tag">Calypsi 65816 · libc.a</span>
-        </div>
-        <div class="feat rv" style="--c:var(--violet)">
-          <b>SCIENTIFIC</b>
-          <h3>Fortran 77</h3>
-          <p>The NEO's native <strong>Fortran</strong> compiler and IEEE-754 math library — backed by the
-             Bank <code>$25</code> Math ROM and optional Teensy 4.1 hardware FPU — bring classic scientific
-             computing to the 65C816.</p>
-          <span class="tag">Fortran · IEEE-754 · FPU</span>
-        </div>
-        <div class="feat rv" style="--c:var(--amber)">
-          <b>MODERN VM</b>
-          <h3>Go</h3>
-          <p>The AIM-65 NEO's custom <strong>Go VM</strong> shares the same repository and 24-bit
-             architecture, providing a structured, modern language alongside classic Unix tools.</p>
-          <span class="tag">NEO Go VM</span>
+          <p>The entire FUZIX kernel, 95+ userland utilities, <code>libc.a</code>, <code>libm.a</code>,
+             <code>libreadline.a</code>, and <code>libsocket.a</code> compile with <strong>Calypsi 65816 C</strong>
+             with full 24-bit pointers and clean POSIX headers.</p>
+          <span class="tag">Calypsi 65816 · libc/libm</span>
         </div>
         <div class="feat rv" style="--c:var(--phos)">
-          <b>HERITAGE</b>
-          <h3>BASIC, Forth &amp; Pascal</h3>
-          <p>Original 1978 Rockwell <strong>BASIC</strong>, <strong>Forth + Math Pack</strong>,
-             <strong>PL/65</strong>, and <strong>Pascal</strong> live right alongside FUZIX in the
-             same 512 KB Flash — switchable at boot or via dual-boot SD card.</p>
-          <span class="tag">Banks $21–$24 ROMs</span>
+          <b>NATIVE &amp; HERITAGE</b>
+          <h3>uBASIC, BASIC, Forth &amp; Pascal</h3>
+          <p>Run <strong><code>/bin/ubasic</code></strong> (with TCP/TLS/UDP networking) right inside FUZIX,
+             while the original 1978 Rockwell <strong>BASIC</strong>, <strong>Forth + Math Pack</strong>,
+             <strong>PL/65</strong>, and <strong>Pascal</strong> remain one reboot away in Flash Banks <code>$21–$24</code>.</p>
+          <span class="tag">/bin/ubasic · Banks $21–$24</span>
         </div>
         <div class="feat rv" style="--c:var(--blue)">
-          <b>BARE METAL TO OS</b>
-          <h3>65C816 Assembler</h3>
-          <p>Native <strong>65C816 Assembly</strong> drives the kernel traps, bank switching, and
-             Monitor ROM — letting students move seamlessly from raw opcodes to multitasking Unix.</p>
-          <span class="tag">W65C816S native</span>
+          <b>SELF-HOSTED TOOLCHAIN</b>
+          <h3>6502/65C816 Assembler &amp; Make</h3>
+          <p>Assemble, link, archive, and build directly on the board with native <strong><code>as</code></strong>,
+             <strong><code>ld</code></strong>, <strong><code>nm</code></strong>, <strong><code>ar</code></strong>, and
+             <strong><code>make</code></strong> — moving seamlessly from raw opcodes to multitasking Unix.</p>
+          <span class="tag">/bin/as · ld · ar · make</span>
         </div>
       </div>
     </div>
@@ -756,10 +763,10 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
       <div class="card-grid cols-3" style="margin-top:26px">
         <div class="feat rv" style="--c:var(--phos)">
           <b>DUAL-BOOT STORAGE</b>
-          <h3>16 MB rootfs + FAT16 access</h3>
-          <p>Formats a 32,768-block (16 MB) FUZIX partition alongside optional FAT16 SD-DOS partitions
-             on the same SD card. Use <code>dosread</code> inside FUZIX to read files directly from your
-             SD-DOS volume.</p>
+          <h3>32 MB rootfs + FAT16 access</h3>
+          <p>Formats a 65,535-block (32 MiB) FUZIX partition with MBR/EBR multi-partition support
+             (<code>hda1</code>–<code>hda15</code>) alongside FAT16 SD-DOS on the same SD card. Use <code>dosread</code>
+             inside FUZIX to read files directly from your SD-DOS volume.</p>
         </div>
         <div class="feat rv" style="--c:var(--blue)">
           <b>XIP FLASH KERNEL</b>
@@ -803,7 +810,8 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
         <div class="cmd-group rv">
           <h4>Editors, files &amp; filters</h4>
           <ul class="cmd-list">
-            <li><span class="cmd">vile / fleamacs / ed</span><span class="desc">vi-like, emacs-like &amp; line editors</span></li>
+            <li><span class="cmd">nano / vile / fleamacs / ed</span><span class="desc">bank-paged nano, vi, emacs &amp; ed</span></li>
+            <li><span class="cmd">man / apropos / whatis</span><span class="desc">164 built-in manual pages</span></li>
             <li><span class="cmd">less / more / cat / tree</span><span class="desc">browse &amp; page files</span></li>
             <li><span class="cmd">grep / sed / diff / find</span><span class="desc">search, transform &amp; compare</span></li>
             <li><span class="cmd">sort / uniq / cut / tr / xargs</span><span class="desc">classic Unix pipelines</span></li>
@@ -816,8 +824,11 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
             <li><span class="cmd">httpget &lt;url&gt;</span><span class="desc">fetch HTTP over UART TCP/IP</span></li>
             <li><span class="cmd">nc &lt;host&gt; &lt;port&gt;</span><span class="desc">TCP/UDP netcat utility</span></li>
             <li><span class="cmd">ntpdate &lt;server&gt;</span><span class="desc">sync clock via NTP</span></li>
-            <li><span class="cmd">python</span><span class="desc">MicroPython interactive REPL</span></li>
-            <li><span class="cmd">fpu</span><span class="desc">Math ROM &amp; Teensy FPU test</span></li>
+            <li><span class="cmd">go [-cvm] &lt;prog.goz&gt;</span><span class="desc">Go-NEO VM (MB81 + 65C816 ASM)</span></li>
+            <li><span class="cmd">fort &lt;file.for&gt;</span><span class="desc">native Fortran 77 compiler</span></li>
+            <li><span class="cmd">python / ubasic</span><span class="desc">MicroPython REPL &amp; networked BASIC</span></li>
+            <li><span class="cmd">as / ld / ar / make</span><span class="desc">self-hosted 65C816 toolchain</span></li>
+            <li><span class="cmd">fpu [on|off|status]</span><span class="desc">Bank $25 Math ROM &amp; Teensy FPU</span></li>
           </ul>
         </div>
         <div class="cmd-group rv">
@@ -832,7 +843,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
         </div>
       </div>
 
-      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Build FUZIX kernel (Bank $27 XIP), libc, 75+ utilities, MicroPython &amp; SD image</span>
+      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Build FUZIX kernel (Bank $27 XIP), libc, 95+ utilities, Go, Fortran, MicroPython, man &amp; SD image</span>
 <span class="p">$</span> make fuzix
 
 <span class="cmt"># Assemble unified 512 KB SST39VF040 Flash image and launch in the simulator</span>
@@ -955,9 +966,10 @@ var $=function(id){return document.getElementById(id);};
 var TICK=[
   ["OS","FUZIX 0.5"],["PROCESSES","31 ISOLATED BANKS"],["RAM","2 MB SRAM (1,984 KB USER)"],
   ["MULTI-USER","TTY1–TTY5 · SU · SUDO"],["NETWORKING","TCP/IP OVER UART"],
-  ["WEB TERMINAL","4-CHANNEL MUX IN BROWSER"],["UTILITIES","75+ UNIX COMMANDS"],
-  ["SHELL","FSH WITH TAB COMPLETION"],["RUNTIMES","MICROPYTHON · C · FORTRAN · GO"],
-  ["KERNEL","FLASH BANK $27 XIP"],["STORAGE","16 MB ROOTFS + FAT16 DUAL-BOOT"]
+  ["WEB TERMINAL","4-CHANNEL MUX IN BROWSER"],["UTILITIES","95+ UNIX COMMANDS · 164 MAN PAGES"],
+  ["SHELL","FSH WITH TAB COMPLETION"],["RUNTIMES","GO · FORTRAN 77 · MICROPYTHON · C · UBASIC · AS/LD"],
+  ["MATH ROM","BANK $25 IEEE-754 · TEENSY HW FPU"],["MULTI-BANK","MB81 (GO · FORT · NANO · PYTHON)"],["KERNEL","FLASH BANK $27 XIP"],
+  ["STORAGE","32 MB ROOTFS + FAT16 DUAL-BOOT"]
 ];
 (function(){
   var h="";
