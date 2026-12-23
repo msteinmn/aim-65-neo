@@ -160,7 +160,7 @@ def build_app(name: str, c_sources: list[Path], out_bin: Path, extra_libs: list[
         td_p = Path(td)
         # Pass 1: measure code_end, data_size, and relocation count at Bank 1 & Bank 2
         lst_p1 = td_p / "p1.lst"
-        p1_splits = ((0xB000, 0xC800), (0xC000, 0xD800), (0x8000, 0x9000), (0x7000, 0x8800), (0x9000, 0xA800))
+        p1_splits = ((0xB000, 0xC800), (0xC000, 0xD800), (0x8000, 0x9000), (0x7000, 0x8800), (0x9000, 0xA800), (0x9C00, 0xA000), (0xA800, 0xAC00), (0xB600, 0xBA00))
         for p1_code_end, p1_data_end in p1_splits:
             try:
                 _, b1 = _link_bank(td_p, "p1_b1", 1, p1_code_end - 1, p1_code_end, p1_data_end - 1, p1_data_end, objs, libs, lst_path=lst_p1, quiet=True)
@@ -619,6 +619,7 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("nc",        ["LOCAL:nc.c"], None, ["libsocket.a"]),
     ("ntpdate",   ["LOCAL:ntpdate.c"], None, ["libsocket.a"]),
     ("httpget",   ["LOCAL:httpget.c"], None, ["libsocket.a"]),
+    ("ai",        ["LOCAL:ai/ai_main.c", "LOCAL:ai/ai_proto.c", "LOCAL:ai/ai_render.c", "LOCAL:ai/ai_tools.c"], None, ["libsocket.a"]),
     ("passwd",    ["Applications/util/passwd.c"]),
     ("su",        ["Applications/util/su.c"]),
     ("sudo",      ["LOCAL:sudo.c"]),

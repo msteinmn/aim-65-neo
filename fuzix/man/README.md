@@ -67,3 +67,4 @@ Then rebuild and test:
 make -C fuzix PYTHON=.venv/bin/python3 man sd
 .venv/bin/pytest -p no:sugar -v tests/test_fuzix_man.py
 ```
+- `src/man1/ai.1`: streaming AI chat & POSIX agent client (`ai(1)`).

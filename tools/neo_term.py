@@ -1159,11 +1159,13 @@ async def h_index(req):
 
 async def h_state(req):
     m = req.app["mgr"]
+    aip = req.app.get("ai_proxy")
     return web.json_response({
         "sessions": [s.meta() for s in m.sessions.values()],
         "sync": m.sync,
         "serial_busy": m.serial_busy,
         "link": m.link_meta(),
+        "ai": aip.public_status() if aip else None,
         "uptime": int(time.time() - START),
         "version": VERSION,
     })
@@ -1215,6 +1217,20 @@ async def h_ports(req):
     except Exception:
         ports = []
     return web.json_response(ports)
+
+async def h_ai_get(req):
+    aip = req.app.get("ai_proxy")
+    if not aip:
+        return web.json_response({"running": False, "needs_key": False})
+    return web.json_response(aip.public_status())
+
+async def h_ai_set(req):
+    aip = req.app.get("ai_proxy")
+    if not aip:
+        raise web.HTTPBadRequest(text="AI proxy is disabled")
+    body = await req.json()
+    status = aip.update_config(body, persist=bool(body.get("persist", True)))
+    return web.json_response(status)
 
 async def h_ws(req):
     s = req.app["mgr"].sessions.get(req.match_info["sid"])
@@ -1438,7 +1454,7 @@ body.sync-on #sb-sync{display:inline}
 .card h2{font-size:20px;margin:6px 0 18px}
 .field{margin-bottom:16px}
 .field label{display:block;margin-bottom:7px}
-.field input[type=text],.field select{width:100%;background:var(--bg);color:var(--txt);
+.field input[type=text],.field input[type=password],.field select{width:100%;background:var(--bg);color:var(--txt);
   border:1px solid var(--line2);border-radius:8px;padding:9px 12px;font-family:var(--mono);
   font-size:13px;outline:none}
 .field input:focus,.field select:focus{border-color:var(--acc)}
@@ -1464,6 +1480,18 @@ body.sync-on #sb-sync{display:inline}
 input[type=range]{accent-color:var(--acc);width:100%}
 #cdnwarn{display:none;position:fixed;top:0;left:0;right:0;z-index:99;background:var(--red);
   color:#fff;font-family:var(--mono);font-size:12px;padding:8px;text-align:center}
+#aibtn.warn{border-color:#ffb454;color:#ffb454;background:rgba(255,180,84,.12)}
+#aibtn.ok{border-color:rgba(87,227,137,.45);color:var(--acc)}
+#m-ai .ai-note{font-size:12px;color:var(--dim);line-height:1.5;margin-top:6px}
+#m-ai .ai-note a{color:var(--acc);text-decoration:none}
+#m-ai .ai-note a:hover{text-decoration:underline}
+#m-ai .ai-banner{display:none;margin-bottom:14px;padding:10px 12px;border-radius:8px;
+  border:1px solid rgba(255,180,84,.55);background:rgba(255,180,84,.1);color:#ffd294;font-size:12.5px}
+#m-ai .ai-btn{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;padding:9px 15px;
+  border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--txt);cursor:pointer}
+#m-ai .ai-btn:hover{border-color:var(--acc);color:var(--acc)}
+#m-ai .ai-btn.pri{background:var(--acc);color:#04140b;border-color:var(--acc);font-weight:700}
+#m-ai .ai-btn.pri:hover{filter:brightness(1.08);color:#04140b}
 </style>
 </head>
 <body class="crt">
@@ -1476,6 +1504,7 @@ input[type=range]{accent-color:var(--acc);width:100%}
   <div class="right">
     <div class="ospill" id="ospill" title="Active AIM-65 NEO operating system mode (Monitor/SD-DOS and FUZIX are mutually exclusive)"><span class="osdot"></span><span id="ostext">MONITOR / SD-DOS · RAW</span></div>
     <button class="tbtn" id="muxbtn" style="display:none" title="Manually switch between FUZIX NEO-MUX v1 and Monitor/SD-DOS RAW mode">ATTACH MUX</button>
+    <button class="tbtn" id="aibtn" style="display:none" title="Configure AI Proxy (OpenRouter key or local Ollama) for FUZIX /bin/ai">AI</button>
     <div class="pill" id="linkpill"><span class="dot"></span><span id="linktext">LINK</span></div>
     <span id="clock">--:--:--</span>
   </div>
@@ -1521,6 +1550,54 @@ input[type=range]{accent-color:var(--acc);width:100%}
   <span>UP <b id="sb-up">0s</b></span>
   <span class="acc" id="sb-ver"></span>
 </div>
+
+<!-- ai proxy settings modal -->
+<div class="modal" id="m-ai"><div class="card" style="max-width:520px">
+  <span class="micro">FUZIX /bin/ai · Host Proxy (127.0.0.1:<span id="ai-port-lbl">8799</span>)</span>
+  <h2>AI Backend &amp; API Key</h2>
+  <div class="ai-banner" id="ai-banner"></div>
+  <div class="field"><label class="micro">Provider</label>
+    <select id="ai-provider">
+      <option value="openrouter">OpenRouter — Free open-source models (openrouter/free)</option>
+      <option value="ollama">Ollama — Local offline models on this computer</option>
+      <option value="openai">OpenAI-Compatible — Groq, Cerebras, OpenAI, etc.</option>
+    </select>
+  </div>
+  <div id="ai-grp-openrouter">
+    <div class="field"><label class="micro">OpenRouter API Key <span id="ai-or-hint" style="color:var(--acc)"></span></label>
+      <input type="password" id="ai-or-key" placeholder="sk-or-v1-... (leave blank to keep saved key)" autocomplete="off">
+      <div class="ai-note">Need a free key (no credit card)? Get one at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys ↗</a></div>
+    </div>
+    <div class="field"><label class="micro">OpenRouter Model</label>
+      <input type="text" id="ai-or-model" value="openrouter/free" placeholder="openrouter/free">
+    </div>
+  </div>
+  <div id="ai-grp-ollama" style="display:none">
+    <div class="field"><label class="micro">Ollama Host URL</label>
+      <input type="text" id="ai-ol-host" value="http://127.0.0.1:11434">
+    </div>
+    <div class="field"><label class="micro">Ollama Model</label>
+      <input type="text" id="ai-ol-model" value="qwen2.5-coder:7b">
+    </div>
+  </div>
+  <div id="ai-grp-openai" style="display:none">
+    <div class="field"><label class="micro">Base URL</label>
+      <input type="text" id="ai-oa-url" value="https://api.openai.com/v1">
+    </div>
+    <div class="field"><label class="micro">API Key <span id="ai-oa-hint" style="color:var(--acc)"></span></label>
+      <input type="password" id="ai-oa-key" placeholder="sk-... (leave blank to keep saved key)" autocomplete="off">
+    </div>
+    <div class="field"><label class="micro">Model</label>
+      <input type="text" id="ai-oa-model" value="gpt-4o-mini">
+    </div>
+  </div>
+  <div class="ai-note">Keys are saved host-only in <code id="ai-env-path">~/.aim65_ai.env</code> (chmod 0600) and never touch the FUZIX SD card.</div>
+  <div class="row">
+    <button class="ai-btn" id="ai-use-ollama" type="button">Use Local Ollama</button>
+    <button class="ai-btn" id="ai-cancel" type="button">Skip for now</button>
+    <button class="ai-btn pri" id="ai-save" type="button">Save &amp; Activate</button>
+  </div>
+</div></div>
 
 <!-- new session modal -->
 <div class="modal" id="m-new"><div class="card">
@@ -2112,6 +2189,101 @@ $('syncbtn').onclick = async () => {
   try { await post('/api/sync', {on: !S.sync}); refresh(); } catch(e) {}
 };
 
+/* ---------- AI Proxy settings & OpenRouter key prompt ---------- */
+(function(){
+  let aiState = null, lastPromptSeq = 0, autoPrompted = false;
+  function syncAiGroups() {
+    const p = $('ai-provider').value;
+    $('ai-grp-openrouter').style.display = (p === 'openrouter') ? 'block' : 'none';
+    $('ai-grp-ollama').style.display = (p === 'ollama') ? 'block' : 'none';
+    $('ai-grp-openai').style.display = (p === 'openai') ? 'block' : 'none';
+  }
+  function openAiModal(bannerMsg) {
+    if (!aiState) return;
+    $('ai-port-lbl').textContent = aiState.proxy_port || 8799;
+    $('ai-provider').value = aiState.provider || 'openrouter';
+    $('ai-or-key').value = '';
+    $('ai-or-hint').textContent = aiState.has_openrouter_key ? ('(saved: ' + aiState.openrouter_key_hint + ')') : '(not set)';
+    $('ai-or-model').value = aiState.openrouter_model || 'openrouter/free';
+    $('ai-ol-host').value = aiState.ollama_host || 'http://127.0.0.1:11434';
+    $('ai-ol-model').value = aiState.ollama_model || 'qwen2.5-coder:7b';
+    $('ai-oa-url').value = aiState.openai_base_url || 'https://api.openai.com/v1';
+    $('ai-oa-key').value = '';
+    $('ai-oa-hint').textContent = aiState.has_openai_key ? ('(saved: ' + aiState.openai_key_hint + ')') : '(not set)';
+    $('ai-oa-model').value = aiState.openai_model || 'gpt-4o-mini';
+    if (aiState.env_path) $('ai-env-path').textContent = aiState.env_path;
+    const b = $('ai-banner');
+    if (bannerMsg) { b.textContent = bannerMsg; b.style.display = 'block'; }
+    else { b.style.display = 'none'; }
+    syncAiGroups();
+    $('m-ai').classList.add('open');
+    if ($('ai-provider').value === 'openrouter' && !aiState.has_openrouter_key) $('ai-or-key').focus();
+  }
+  async function pollAi() {
+    try {
+      const st = await api('/api/ai/config');
+      if (!st || !st.running) { $('aibtn').style.display = 'none'; return; }
+      aiState = st;
+      const btn = $('aibtn');
+      btn.style.display = 'inline-block';
+      if (st.needs_key) {
+        btn.textContent = 'AI · SET KEY';
+        btn.classList.add('warn'); btn.classList.remove('ok');
+      } else {
+        btn.textContent = 'AI · ' + (st.mock ? 'MOCK' : String(st.provider || 'ready').toUpperCase());
+        btn.classList.remove('warn'); btn.classList.add('ok');
+      }
+      const isModalOpen = $('m-ai').classList.contains('open');
+      if (st.needs_key && st.prompt_seq > lastPromptSeq) {
+        lastPromptSeq = st.prompt_seq;
+        if (!isModalOpen) openAiModal('FUZIX /bin/ai needs an OpenRouter API key to connect. Paste your free key below or switch to local Ollama.');
+      } else if (st.needs_key && !autoPrompted && !sessionStorage.getItem('neo.ai.dismissed')) {
+        autoPrompted = true;
+        if (!isModalOpen) openAiModal('No OpenRouter API key is configured yet for FUZIX /bin/ai. Add a free key below, switch to local Ollama, or skip for now.');
+      }
+    } catch(e) {}
+  }
+  $('ai-provider').onchange = syncAiGroups;
+  $('aibtn').onclick = () => openAiModal(aiState && aiState.needs_key ? 'Configure an OpenRouter API key or switch to local Ollama to enable FUZIX /bin/ai.' : '');
+  $('ai-cancel').onclick = () => { sessionStorage.setItem('neo.ai.dismissed', '1'); closeModals(); };
+  $('ai-use-ollama').onclick = async () => {
+    try {
+      aiState = await post('/api/ai/config', {
+        provider: 'ollama',
+        ollama_host: $('ai-ol-host').value.trim() || 'http://127.0.0.1:11434',
+        ollama_model: $('ai-ol-model').value.trim() || 'qwen2.5-coder:7b',
+      });
+      closeModals(); pollAi();
+    } catch(e) { alert('Save failed: ' + e.message); }
+  };
+  $('ai-save').onclick = async () => {
+    const p = $('ai-provider').value;
+    const payload = {
+      provider: p,
+      openrouter_model: $('ai-or-model').value.trim() || 'openrouter/free',
+      ollama_host: $('ai-ol-host').value.trim() || 'http://127.0.0.1:11434',
+      ollama_model: $('ai-ol-model').value.trim() || 'qwen2.5-coder:7b',
+      openai_base_url: $('ai-oa-url').value.trim() || 'https://api.openai.com/v1',
+      openai_model: $('ai-oa-model').value.trim() || 'gpt-4o-mini',
+    };
+    const orKey = $('ai-or-key').value.trim();
+    if (orKey) payload.openrouter_api_key = orKey;
+    const oaKey = $('ai-oa-key').value.trim();
+    if (oaKey) payload.openai_api_key = oaKey;
+    if (p === 'openrouter' && !orKey && !(aiState && aiState.has_openrouter_key)) {
+      alert('Please paste your OpenRouter API key, or click "Use Local Ollama".');
+      $('ai-or-key').focus(); return;
+    }
+    try {
+      aiState = await post('/api/ai/config', payload);
+      sessionStorage.removeItem('neo.ai.dismissed');
+      closeModals(); pollAi();
+    } catch(e) { alert('Save failed: ' + e.message); }
+  };
+  setTimeout(pollAi, 400);
+  setInterval(pollAi, 3000);
+})();
+
 /* ---------- shortcuts ---------- */
 window.addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
@@ -2155,10 +2327,11 @@ refresh();
 # ---------------------------------------------------------------------------
 #  App wiring
 # ---------------------------------------------------------------------------
-def build_app(auto_serial=None, auto_mux=False):
+def build_app(auto_serial=None, auto_mux=False, ai_proxy_port=8799, enable_ai_proxy=True, ai_mock=False):
     app = web.Application()
     mgr = Manager()
     app["mgr"] = mgr
+    app["ai_proxy"] = None
     app.router.add_get("/", h_index)
     if os.path.isdir(STATIC_DIR):
         app.router.add_static("/static", STATIC_DIR)
@@ -2169,10 +2342,30 @@ def build_app(auto_serial=None, auto_mux=False):
     app.router.add_post("/api/sync", h_sync)
     app.router.add_post("/api/mux", h_mux)
     app.router.add_get("/api/ports", h_ports)
+    app.router.add_get("/api/ai/config", h_ai_get)
+    app.router.add_post("/api/ai/config", h_ai_set)
     app.router.add_get("/ws/{sid}", h_ws)
 
     async def on_start(app):
         app["status_task"] = asyncio.create_task(mgr.status_loop())
+        if enable_ai_proxy:
+            try:
+                tools_dir = os.path.dirname(os.path.abspath(__file__))
+                if tools_dir not in sys.path:
+                    sys.path.insert(0, tools_dir)
+                import ai_proxy as _ai_proxy
+                aicfg = _ai_proxy.AIProxyConfig.load()
+                if ai_proxy_port is not None:
+                    aicfg.proxy_port = int(ai_proxy_port)
+                if ai_mock:
+                    aicfg.mock = True
+                aip = _ai_proxy.AIProxyServer(aicfg)
+                await aip.start()
+                app["ai_proxy"] = aip
+                state_s = "KEY NEEDED (configure in Web UI)" if aicfg.needs_key() else ("MOCK" if aicfg.mock else f"{aicfg.provider}/{aicfg.active_model()}")
+                print(f"  [AI-PROXY] 127.0.0.1:{aip.port} -> {state_s}")
+            except Exception as e:
+                print(f"  [WARN] AI proxy failed to start: {e}")
         saved = mgr._load()
         if auto_serial:
             try:
@@ -2194,6 +2387,9 @@ def build_app(auto_serial=None, auto_mux=False):
 
     async def on_shutdown(app):
         app["status_task"].cancel()
+        aip = app.get("ai_proxy")
+        if aip:
+            await aip.stop()
         for sid in list(mgr.sessions):
             await mgr.destroy(sid)
         if mgr.link:
@@ -2211,6 +2407,9 @@ def main():
     ap.add_argument("--open", action="store_true", help="open browser")
     ap.add_argument("--auto-serial", type=str, default=None, help="Auto-open a serial/TCP session (e.g. socket://127.0.0.1:9650)")
     ap.add_argument("--mux", action="store_true", help="Immediately attempt NEO-MUX v1 hot-attach handshake")
+    ap.add_argument("--ai-proxy-port", type=int, default=8799, help="Local TCP port for FUZIX /bin/ai proxy (default 8799)")
+    ap.add_argument("--no-ai-proxy", action="store_true", help="Disable embedded FUZIX /bin/ai host proxy")
+    ap.add_argument("--ai-mock", action="store_true", help="Run embedded AI proxy in offline mock mode")
     args = ap.parse_args()
     url = f"http://{args.host}:{args.port}"
     print("\x1b[32m  ┌──────────────────────────────────────────────┐")
@@ -2221,7 +2420,18 @@ def main():
     if args.open:
         import threading
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    web.run_app(build_app(args.auto_serial, args.mux), host=args.host, port=args.port, print=None)
+    web.run_app(
+        build_app(
+            args.auto_serial,
+            args.mux,
+            ai_proxy_port=args.ai_proxy_port,
+            enable_ai_proxy=not args.no_ai_proxy,
+            ai_mock=args.ai_mock,
+        ),
+        host=args.host,
+        port=args.port,
+        print=None,
+    )
 
 
 if __name__ == "__main__":

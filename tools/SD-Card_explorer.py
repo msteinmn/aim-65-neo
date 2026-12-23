@@ -1226,14 +1226,14 @@ def main():
                   f'       or omit --port to auto-select a free port.', file=sys.stderr)
             sys.exit(1)
     else:
-        for p in range(8765, 8805):
+        for p in range(8765, 8795):
             try:
                 srv = ThreadingHTTPServer((args.host, p), Handler)
                 break
             except OSError:
                 continue
         if srv is None:
-            print('error: no free port in 8765..8804', file=sys.stderr)
+            print('error: no free port in 8765..8794', file=sys.stderr)
             sys.exit(1)
     port = srv.server_address[1]
     url = f'http://{args.host}:{port}/'

@@ -38,7 +38,7 @@ A single-file, zero-dependency, **strictly read-only** (`mmap ACCESS_READ`) web 
 * **Headless validation (`--dump`):** Walks all decoded partitions and replays viewer checks from the CLI.
 
 ```bash
-# Open interactive web viewer (auto-selects free port 8765–8804)
+# Open interactive web viewer (auto-selects free port 8765–8794)
 python3 tools/SD-Card_explorer.py build/dual_sd.img
 
 # Headless partition & filesystem integrity dump

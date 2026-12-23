@@ -106,6 +106,7 @@ launch_with_web() {
 
     echo "[WEB] Launching Web Terminal Concentrator on http://127.0.0.1:${web_port} ..."
     "${py_bin}" "${SCRIPT_DIR}/tools/neo_term.py" \
+        --ai-proxy-port 8799 \
         --port "${web_port}" \
         --auto-serial "socket://127.0.0.1:${tcp_port}" \
         --open

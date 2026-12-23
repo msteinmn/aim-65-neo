@@ -92,3 +92,10 @@ Requires the [Calypsi 65816 toolchain](https://www.calypsi.cc/) in `PATH` (plus 
 * **Project website:** [https://aim65.caliviaconsult.com/index.html](https://aim65.caliviaconsult.com/index.html)
 * **Calypsi 65816 toolchain:** [https://www.calypsi.cc/](https://www.calypsi.cc/)
 * **Original AIM-65 archive:** [http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/](http://retro.hansotten.nl/6502-sbc/aim-65/aim-65/)
+
+### AI Chat & POSIX Agent (`/bin/ai`)
+
+- **Binary:** Single-bank 64 KiB (`0x80A8`) FUZIX C client built from `fuzix/userland/ai/{ai.h,ai_proto.c,ai_render.c,ai_main.c,ai_tools.c}` with raw POSIX I/O (`read`/`write`, no `stdio` overhead) and `fork()`-safe relocations.
+- **Proxy & Port:** `./run_sim.sh --web` and `tools/neo_term.py` automatically launch the embedded AI proxy on `127.0.0.1:8799` (separate from the `8765–8794` HTTP GUI range used by `SD-Card_explorer.py` and `LogicAnalyzer.py`), so running `ai` or `ai -a` inside FUZIX works out of the box with no `AI_PROXY` export required (standalone fallback: `python3 tools/ai_proxy.py`).
+- **Tools & Gate:** `run_shell`, `read_file`, `write_file`, `edit_file`, `list_dir`, and `sys_info` with `[y/n/a/q]` approval (`-y` to auto-approve).
+- **Man page:** `fuzix/man/src/man1/ai.1` (`man ai`).

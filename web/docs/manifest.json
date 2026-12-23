@@ -63,6 +63,14 @@
       "pdf": []
     },
     {
+      "name": "Fuzix_UNIX/AI_Agent",
+      "md": [
+        "AIM-65_NEO_fuzix_AI_agent_user_manual.md",
+        "fuzix_AI_agent_specification.md"
+      ],
+      "pdf": []
+    },
+    {
       "name": "Fuzix_UNIX/Assembler",
       "md": [
         "AIM-65_NEO_Assembler.md",
@@ -230,6 +238,16 @@
       ],
       "pdf": [],
       "dirs": [
+        {
+          "name": "AI_Agent",
+          "path": "Fuzix_UNIX/AI_Agent",
+          "md": [
+            "AIM-65_NEO_fuzix_AI_agent_user_manual.md",
+            "fuzix_AI_agent_specification.md"
+          ],
+          "pdf": [],
+          "dirs": []
+        },
         {
           "name": "Assembler",
           "path": "Fuzix_UNIX/Assembler",
@@ -400,6 +418,9 @@
     "Fuzix_UNIX/Fuzix_Programmers_Manual.md": "Fuzix Programmers Manual",
     "Fuzix_UNIX/Fuzix_shell_manual.md": "Fuzix Shell Manual",
     "Fuzix_UNIX/Fuzix_userland.md": "Fuzix Userland",
+    "Fuzix_UNIX/AI_Agent": "AI Agent",
+    "Fuzix_UNIX/AI_Agent/AIM-65_NEO_fuzix_AI_agent_user_manual.md": "AIM-65 NEO Fuzix AI Agent User Manual",
+    "Fuzix_UNIX/AI_Agent/fuzix_AI_agent_specification.md": "Fuzix AI Agent Specification",
     "Fuzix_UNIX/Assembler": "Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler.md": "AIM-65 NEO Assembler",
     "Fuzix_UNIX/Assembler/AIM-65_NEO_Assembler_Programmers_Guide.md": "AIM-65 NEO Assembler Programmers Guide",
