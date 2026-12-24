@@ -67,12 +67,24 @@ Enabled with `-a` / `--agent` or `/agent on` inside the REPL:
 * **`grep`** (`pattern`, `path`, `flags`, `max`, `context`) — Invokes `/bin/grep` directly (default `-rn -m 40`, whitelisted flags `EFivnclLqsHhRrw`). *(Auto-approved, read-only.)*
 * **`find`** (`path`, `name`, `iname`, `type`, `maxdepth`, `empty`, `ls`) — Invokes read-only `/bin/find` directly (no `-exec`/`-delete`). *(Auto-approved, read-only.)*
 * **`sed`** (`script`, `path`, `quiet`) — Invokes `/bin/sed` directly in strictly read-only mode (`w`/`W`/`r`/`R`/`e` commands and flags rejected by `ai_proxy.py`). *(Auto-approved, read-only.)*
+* **`awk`** (`script`, `path`, `fs`) — Invokes `/bin/awk -S` directly in sandboxed read-only mode (output redirection and `system()` disabled; Math ROM / Teensy FPU math enabled). *(Auto-approved, read-only.)*
 * **`sys_info`** — Reports `uname()`, `getcwd()`, and `/bin/date`, `/bin/free`, `/bin/fpu status` output. *(Auto-approved, read-only.)*
 * **`write_file`** (`path`, `text`) — Creates/overwrites files (`0644`, up to ~1,000 bytes/call). *(Requires `[y/n/a/q]` approval unless `-y`.)*
+* `-N`, `--no-agent-md` -- Skip loading/sending `/etc/Agent.md` on agent startup.
 * **`edit_file`** (`path`, `old`, `new`) — Streaming sliding-window single-match patcher via atomic `.ai_edit.tmp` + `rename()`, capable of patching files much larger than available RAM while previewing `- old` / `+ new` on `stderr`. *(Requires `[y/n/a/q]` approval unless `-y`.)*
 * **`run_shell`** (`cmd`) — Forks and `execve()`s `/bin/sh -c <cmd>` with `stdin` bound to `/dev/null`, capturing combined `stdout`+`stderr` with head+tail ring-buffer truncation and forwarding `SIGINT` to the child. *(Requires `[y/n/a/q]` approval unless `-y`.)*
 
 ---
+
+
+### Agent Startup Context (`/etc/Agent.md`)
+
+* **Repo source:** `fuzix/userland/ai/Agent.md` (7-bit ASCII for VT100/serial safety).
+* **SD image path:** `/etc/Agent.md` (staged automatically by `fuzix/tools/mk_sdcard.py`, mode `0644`).
+* **Startup behavior:** Whenever agent mode starts (`-a`/`--agent` in REPL or `-1`, or `/agent on`), `/bin/ai` streams `/etc/Agent.md` in 320-byte chunks using the `ctx_reset`, `ctx_add`, and `ctx_done` NDJSON commands (capped at 16 KiB, zero extra large BSS buffer) and prints:
+  `[AI] Loaded & sent /etc/Agent.md (<N>B)` to `stderr`.
+* **Inhibit flag:** Pass `-N` or `--no-agent-md` to skip loading and sending `/etc/Agent.md`.
+* **Proxy behavior:** `tools/ai_proxy.py` injects the loaded context into the system prompt in agent mode (not chat mode), preserves it across `/clear`, and reports `ctx=/etc/Agent.md(<N>B)` (or `ctx=none`) in `/status`.
 
 ## Building & Testing
 

@@ -1,0 +1,387 @@
+diff --git a/Applications/util/more.c b/Applications/util/more.c
+index f59f358..4537317 100644
+--- a/Applications/util/more.c
++++ b/Applications/util/more.c
+@@ -52,15 +52,68 @@ int main(int argc, char *argv[])
+     return 0;
+ }
+ 
+-int more(FILE *fp)
++static int more_prompt(void)
+ {
+-    int  ch, line, col;
+     char buf[80];
++    int cmd;
++
++    printf("--More--");
++    fflush(stdout);
++
++    if (read(0, buf, sizeof(buf)) <= 0)
++	return 0;
++    cmd = buf[0];
++    if (cmd == ':')
++	cmd = buf[1];
++
++    switch (cmd) {
++    case 'N':	/* next file */
++    case 'n':
++	return 1;
++
++    case 'Q':	/* quit */
++    case 'q':
++	return 0;
++    }
++    return 2;
++}
++
++int more(FILE *fp)
++{
++    int ch, line, col, esc, rc;
+ 
+     line = 1;
+     col = 0;
++    esc = 0;
+ 
+     while ((ch = fgetc(fp)) != EOF) {
++	if (esc) {
++	    putchar(ch);
++	    if (esc == 1)
++		esc = (ch == '[') ? 2 : 0;
++	    else if (ch >= 0x40 && ch <= 0x7E)
++		esc = 0;
++	    continue;
++	}
++	if (ch == 0x1B) {
++	    esc = 1;
++	    putchar(ch);
++	    continue;
++	}
++
++	if (col >= 80 && ch != '\n' && ch != '\r' && ch != '\b') {
++	    col = 0;
++	    line++;
++	    if (line >= 24) {
++		putchar('\n');
++		rc = more_prompt();
++		if (rc != 2)
++		    return rc;
++		line = 1;
++		col = 0;
++	    }
++	}
++
+ 	switch (ch) {
+ 	case '\r':
+ 	    col = 0;
+@@ -72,7 +125,7 @@ int more(FILE *fp)
+ 	    break;
+ 
+ 	case '\t':
+-	    col = ((col + 1) | 0x07) + 1;
++	    col = (col | 0x07) + 1;
+ 	    break;
+ 
+ 	case '\b':
+@@ -80,39 +133,21 @@ int more(FILE *fp)
+ 	    break;
+ 
+ 	default:
+-	    col++;
++	    if (ch >= 0x20 && ch != 0x7F)
++		col++;
++	    break;
+ 	}
+ 
+ 	putchar(ch);
+-	if (col >= 80) {
+-	    col -= 80;
+-	    ++line;
+-	}
+ 	if (line < 24)
+ 	    continue;
+ 
+ 	if (col > 0)
+ 	    putchar('\n');
+ 
+-	printf("--More--");
+-	    fflush(stdout);
+-
+-	if (read(0, buf, sizeof(buf)) < 0) {
+-	    return 0;
+-	}
+-	ch = buf[0];
+-	if (ch == ':')
+-	    ch = buf[1];
+-
+-	switch (ch) {
+-	case 'N':	/* next file */
+-	case 'n':
+-	    return 1;
+-
+-	case 'Q':	/* quit */
+-	case 'q':
+-	    return 0;
+-	}
++	rc = more_prompt();
++	if (rc != 2)
++	    return rc;
+ 
+ 	col = 0;
+ 	line = 1;
+diff --git a/Applications/util/marksman.c b/Applications/util/marksman.c
+index c964740..7986449 100644
+--- a/Applications/util/marksman.c
++++ b/Applications/util/marksman.c
+@@ -78,7 +78,7 @@ static uint8_t counting;
+ static uint8_t xright;
+ static uint8_t xpos;
+ 
+-static char wordbuf[64];
++static char wordbuf[128];
+ static char *wordptr = wordbuf;
+ static uint8_t wordsize;
+ 
+@@ -280,7 +280,7 @@ static void add_text(char *p)
+ 
+ static void wordbyte(char c)
+ {
+-    if (wordptr != wordbuf + 64)
++    if (wordptr < wordbuf + sizeof(wordbuf))
+         *wordptr++ = c;
+ }
+ 
+@@ -345,69 +345,88 @@ static void wordflush(void)
+ /* The symbols that introduce inline markdown */
+ static char tokens[] = "*~_`";
+ 
+-/* Check if our opening markdown has a tail. A lot of markdown tools assume
+-   if not the text is literal. This is however expensive so we should drop
+-   that */
+-static int token_follows(char *p, char *q, int size)
++static int is_alnum_ch(char c)
+ {
+-    while(*p) {
+-        if (memcmp(p++, q, size) == 0)
+-            return 1;
++    return isalnum((unsigned char)c) != 0;
++}
++
++/* Check if an opening markdown delimiter at q (length size) has a matching
++   closing delimiter later on the same line. */
++static int token_follows(char *start, char *q, int size)
++{
++    char *p = start;
++    char tok = *q;
++
++    while (*p) {
++        if (*p == '\\' && p[1]) {
++            p += 2;
++            continue;
++        }
++        if (memcmp(p, q, size) == 0) {
++            if (tok == '_' && is_alnum_ch(p[size])) {
++                p += size;
++                continue;
++            }
++            if (tok != '`' && p > start && isspace((unsigned char)p[-1])) {
++                p++;
++                continue;
++            }
++            if (p > start)
++                return 1;
++        }
++        p++;
+     }
+     return 0;
+ }
+ 
+-/* Extract and display the alternate text for URL and images */
+-static char *alttext(char *p, char *e)
++/* Extract and display the alternate text for ![alt](url) or [text](url) */
++static char *alttext(char *p, char *e, char *close)
+ {
++    char saved = *e;
++    *e = 0;
+     normal_syntax(p);
+-    p = strchr(e + 1, *e);
+-    if (p)
+-        p++;
+-    return p;
++    *e = saved;
++    return close + 1;
+ }
+ 
+-/* Process a line of markdown text with possible inline formatting changes */    
++/* Process a line of markdown text with possible inline formatting changes */
+ static void normal_syntax(char *p)
+ {
+     char *t;
++    char *line_start;
+     int size;
+ 
+-    while(*p && isspace(*p))
++    while (*p && isspace((unsigned char)*p))
+         p++;
++    line_start = p;
+ 
+-    while(*p) {
+-        /* Picture */
++    while (*p) {
++        /* Picture: ![alt](url) */
+         if (memcmp(p, "![", 2) == 0) {
+             char *e = strchr(p + 2, ']');
+-            if (e && (e[1] == '[' || e[1] == ')')) {
+-                *e = 0;
+-                p = alttext(p + 2 , e);
+-                continue;
++            if (e && e[1] == '(') {
++                char *close = strchr(e + 2, ')');
++                if (close) {
++                    p = alttext(p + 2, e, close);
++                    continue;
++                }
+             }
+         }
+-        /* URL */
++        /* URL: [text](url) or start-of-line [ref]: url definition */
+         if (*p == '[') {
+             char *e = strchr(p + 1, ']');
+             if (e) {
+-                /* [foo][bar] or [foo](bar) */
+-                if (e[1] == '[' || e[1] == ')') {
+-                    *e = 0;
+-                    p = alttext(p + 1, e);
+-                    continue;
++                if (e[1] == '(') {
++                    char *close = strchr(e + 2, ')');
++                    if (close) {
++                        p = alttext(p + 1, e, close);
++                        continue;
++                    }
+                 }
+-                /* This is a definition. If we ever add support for real URLs
+-                   and links we'd collect these here and make a list of them */
+-                /* [foo]: */
+-                if (e[1] == ':')
++                if (p == line_start && e[1] == ':' &&
++                    (e[2] == ' ' || e[2] == '\t'))
+                     return;
+-                /* [foo] */
+-                /* This is using the text directly so skip this lot */
+-                alttext(p + 1, e);
+-                p = e + 1;
+-                continue;
+             }
+-            /* Not valid URL */
+         }
+ 
+         /* Symbols and markdown inline */
+@@ -419,32 +438,58 @@ static void normal_syntax(char *p)
+             if (p[1])
+                 p++;
+             else {
+-                /* End of line is \ - supress a newline */
++                /* End of line is \ - suppress a newline */
+                 suppressnl = 1;
+                 break;
+             }
+         }
+ 
+-        /* We've found markdown */
++        /* Inline markdown: keep intraword '_' and unmatched delimiters literal */
+         if (t) {
+-            int n = t - tokens;
+-            if (*p == p[1])
+-                size = 2;
+-            if (format[n] == 1 || token_follows(p + size + 1, p, size))
+-                format[n] ^= 1;
+-            /* Encode the bits inline */
+-            wordbyte('\xFE' + format[n]);
+-            wordbyte(n);
+-            p += size;
++            int n = (int)(t - tokens);
++            if (format[3] && n != 3) {
++                t = NULL;
++            } else if (format[n] == 0) {
++                if (*p == p[1])
++                    size = 2;
++                if (n == 2 && p > line_start && is_alnum_ch(p[-1]))
++                    t = NULL;
++                else if (p[size] == '\0' || (n != 3 && isspace((unsigned char)p[size])))
++                    t = NULL;
++                else if (!token_follows(p + size, p, size))
++                    t = NULL;
++                if (t) {
++                    format[n] = (uint8_t)size;
++                    if (wordptr + 2 <= wordbuf + sizeof(wordbuf)) {
++                        wordbyte((char)0xFF);
++                        wordbyte((char)n);
++                    }
++                    p += size;
++                }
++            } else {
++                size = format[n];
++                if (size == 2 && p[1] != *p)
++                    t = NULL;
++                else if (n == 2 && is_alnum_ch(p[size]))
++                    t = NULL;
++                if (t) {
++                    format[n] = 0;
++                    if (wordptr + 2 <= wordbuf + sizeof(wordbuf)) {
++                        wordbyte((char)0xFE);
++                        wordbyte((char)n);
++                    }
++                    p += size;
++                }
++            }
+         }
+-        else {
++        if (!t) {
+             /* Copy bytes into the buffer stream */
+             if ((uint8_t)*p >= 0xFD)
+                 wordbyte((char)0xFD);
+-            if (isspace(*p)) {
++            if (isspace((unsigned char)*p)) {
+                 wordflush();
+                 p++;
+-                while(*p && isspace(*p))
++                while (*p && isspace((unsigned char)*p))
+                     p++;
+             } else {
+                 wordbyte(*p);
+@@ -672,6 +717,7 @@ static void unordered_list(char *p)
+     listindent = list_indent[mode];
+     newline();
+     output_byte(*p);
++    output_byte(' ');
+     indent += listindent;
+     normal_syntax(p + 2);
+     indent -= listindent;
+@@ -692,8 +738,9 @@ static void ordered_list(char *p)
+     listindent = list_indent[mode]; /* FIXME: depends on number */
+     newline();
+     output_byte(*p);	/* FIXME: output number! */
++    output_byte(' ');
+     indent += listindent;
+-    normal_syntax(p);
++    normal_syntax(p + 2);
+     indent -= listindent;
+ }
+ 
+@@ -743,12 +790,12 @@ static void parse_line(char *p)
+         return;
+     }
+     if (memcmp(p, "  ", 2)) {
+-        if (in_ulist && !(isspace(p[1]) &&
+-            (*p == '+' || *p == '*' || *p == '-')))
++        if (in_ulist && !((*p == '+' || *p == '*' || *p == '-') &&
++            isspace((unsigned char)p[1])))
+             ulist_complete();
+-        }
+         /* Should allow multi-digit */
+-        if (in_olist && (!isspace(p[1]) || !isdigit(p[0]))) {
++        if (in_olist && (!isdigit((unsigned char)p[0]) ||
++            !isspace((unsigned char)p[1])))
+             olist_complete();
+         if (in_nlist)
+             nlist_complete();

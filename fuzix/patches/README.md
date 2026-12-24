@@ -2,7 +2,7 @@
 
 This directory contains the ordered patch set applied on top of upstream FUZIX (`https://codeberg.org/EtchedPixels/FUZIX.git`, commit `901db6b06e658af1be0a655f388117db3bbbf5af`, tag `0.5rc1-2366-g901db6b06e65`).
 
-`fuzix/Makefile` (`$(PATCH_STAMP)`) resets `upstream/fuzix-65816/` to `UPSTREAM_COMMIT` and applies every `*.patch` file in lexical order (`01` → `16`) using `git apply --check` followed by `git apply`.
+`fuzix/Makefile` (`$(PATCH_STAMP)`) resets `upstream/fuzix-65816/` to `UPSTREAM_COMMIT` and applies every `*.patch` file in lexical order (`01` → `17`) using `git apply --check` followed by `git apply`.
 
 ---
 
@@ -28,6 +28,7 @@ Each patch is categorized by whether it addresses a **general upstream bug** (wo
 | `14-shell-wildcards-exit-tab-su.patch` | `Applications/V7/cmd/sh/{expand.c,xec.c}`, `Applications/util/su.c`, `Kernel/tty.c`, `Library/libs/readline.c` | **Mixed** (Upstream Bugs + NEO UX) | Partially (`expand.c`, `xec.c`, `su.c` fixes: **Yes**; `fsh`/BS-DEL/TAB: optional) |
 | `15-man-marksman-neo.patch` | `Applications/man2/access.2`, `Applications/util/{man.c,marksman.c}` | **Mixed** (Upstream Typo + NEO Features) | Partially (`access.2` typo: **Yes**; `MANWIDTH`/format sniff/`whatis`: optional) |
 | `16-util-umount-exit-code.patch` | `Applications/util/umount.c` | **General Upstream Bug** | **Yes** (`umount` always returned exit code `1`) |
+| `17-util-more-marksman-fixes.patch` | `Applications/util/{more.c,marksman.c}` | **General Upstream Bugs** | **Yes** (`more` ANSI column tracking / `--More--` newline; `marksman` `[...]` recursion, intraword `_`, list bullet spacing, `parse_line` braces) |
 
 ---
 
@@ -196,10 +197,21 @@ Each patch is categorized by whether it addresses a **general upstream bug** (wo
 
 ---
 
+### `17-util-more-marksman-fixes.patch`
+
+- **Files:** `Applications/util/more.c`, `Applications/util/marksman.c`
+- **What it does:**
+  1. `util/more.c`: Tracks ANSI escape sequences (`ESC` / CSI `ESC [ ...`) as zero-width and never pauses inside an escape sequence; fixes tab-stop column math (`(col | 7) + 1`), ignores non-printing control bytes, avoids double-counting 80-column lines followed by `\n`, and ensures `--More--` always starts on a new line.
+  2. `util/marksman.c`: Fixes `[...]` inline link parsing (`e[1] == '('` with matching `')'`, preserving plain UNIX option brackets like `[-a]` and `[ugoa][+-=]` instead of exponentially duplicating text), preserves intraword underscores (`AI_PROXY`, `MATH_FPU_MODE`, `size_t`) and unmatched delimiters as literals, adds a space after list bullets in `unordered_list()` / `ordered_list()`, widens `wordbuf` to 128 bytes with bounds checks, and fixes misaligned list-closing braces in `parse_line()`.
+- **Why we needed it:** `man` pages rendered through `marksman | more` exhibited mid-line `--More--` prompts (`ore--` when pausing mid-CSI), exponential `SYNOPSIS` duplication across 88 of 116 man pages, stripped underscores in API/config names, and glued option bullets (`--a`, `---plain`, `*/etc/Agent.md`).
+- **Scope:** **General upstream bugs.** All fixes apply to upstream FUZIX `more` and `marksman` and should be submitted upstream.
+
+---
+
 ## Rebasing / Updating `UPSTREAM_COMMIT`
 
 When advancing `UPSTREAM_COMMIT` in `fuzix/Makefile`:
 
-1. Check which upstream-bug patches (`04`, `06`, `07`, `08`, `10`, `13`, `16`, and parts of `03`/`14`/`15`) have been fixed upstream and drop them if superseded.
+1. Check which upstream-bug patches (`04`, `06`, `07`, `08`, `10`, `13`, `16`, `17`, and parts of `03`/`14`/`15`) have been fixed upstream and drop them if superseded.
 2. Run `make -C fuzix deps` to test every remaining patch with `git apply --check`.
 3. Re-generate any conflicting patch cleanly from `git -C upstream/fuzix-65816 diff` and update this `README.md`.

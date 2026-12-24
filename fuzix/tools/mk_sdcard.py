@@ -390,7 +390,7 @@ def build_sd_image(
         b"/dev/hda1 / fuzix rw 0 0\n",
         S_IFREG | 0o644,
     )
-    etc_sz, etc_blks = pack_dir_entries([
+    etc_entries = [
         (etc_ino, "."),
         (root_ino, ".."),
         (inittab_ino, "inittab"),
@@ -401,7 +401,12 @@ def build_sd_image(
         (profile_ino, "profile"),
         (mtab_ino, "mtab"),
         (termcap_ino, "termcap"),
-    ])
+    ]
+    agent_md_path = REPO_ROOT / "fuzix" / "userland" / "ai" / "Agent.md"
+    if agent_md_path.is_file():
+        agent_md_ino = make_reg_file(agent_md_path.read_bytes(), S_IFREG | 0o644)
+        etc_entries.append((agent_md_ino, "Agent.md"))
+    etc_sz, etc_blks = pack_dir_entries(etc_entries)
     write_inode(etc_ino, S_IFDIR | 0o755, 2, etc_sz, etc_blks)
 
     tmp_sz, tmp_blks = pack_dir_entries([

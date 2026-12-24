@@ -820,6 +820,7 @@ int ai_tools_execute(ai_cfg_t *cfg, const ai_msg_t *req,
         else if (strcmp(name, "grep") == 0)     { prog = "/bin/grep"; argv0 = "grep"; ok_rc1 = 1; }
         else if (strcmp(name, "find") == 0)     { prog = "/bin/find"; argv0 = "find"; }
         else if (strcmp(name, "sed") == 0)      { prog = "/bin/sed";  argv0 = "sed"; }
+        else if (strcmp(name, "awk") == 0)      { prog = "/bin/awk";  argv0 = "awk"; }
         if (prog) {
             ai_sb_init(&hb, g_ai_tmp, sizeof(g_ai_tmp));
             ai_sb_puts(&hb, "[TOOL] ");

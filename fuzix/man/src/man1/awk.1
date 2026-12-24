@@ -1,0 +1,38 @@
+AWK(1)
+## NAME
+awk - pattern scanning and text processing language
+
+## SYNOPSIS
+    awk [-S] [-F fs] [-v var=val]... [-f progfile | 'program'] [--] [file...]
+
+## DESCRIPTION
+*awk* scans each input *file* (or standard input if no files are specified or
+*-* is given) record by record, splits each record into fields (*$1*..*$NF*,
+with *$0* holding the full record), and executes the actions for every rule
+whose pattern matches.
+
+On AIM-65 NEO FUZIX, all numeric arithmetic and math built-ins (*sqrt*, *sin*,
+*cos*, *atan2*, *exp*, *log*, *pow*) use the Bank $25 Math ROM / Teensy 4.1
+hardware FPU (*float32*, accelerated automatically when *fpu on* is active).
+
+## OPTIONS
+* *-F fs* -- Set the input field separator *FS* (single character, tab, or regular expression).
+* *-v var=val* -- Assign variable *var* to *val* before *BEGIN* blocks execute (repeatable).
+* *-f progfile* -- Read the *awk* program source from *progfile* (repeatable).
+* *-S* -- Sandbox (read-only) mode. Disables output redirection (*>* and *>>*) and *system()*, while keeping comparison operators (*$5 > 100*) fully usable. Used automatically by */bin/ai*.
+
+## LANGUAGE SUMMARY
+* *Rules* -- *BEGIN { ... }*, *END { ... }*, *pattern { action }*, range patterns *pat1, pat2 { action }*, bare *pattern* (defaults to *{ print $0 }*), bare *{ action }*.
+* *Variables* -- *FS*, *OFS*, *RS* (single char or *""* paragraph mode), *ORS*, *OFMT*, *CONVFMT*, *SUBSEP*, *NR*, *FNR*, *NF*, *FILENAME*, *RSTART*, *RLENGTH*, *ARGC*, *ARGV*.
+* *Control flow* -- *if*/*else*, *while*, *do*/*while*, *for (init; cond; step)*, *for (k in arr)*, *break*, *continue*, *next*, *exit*, *delete*, *function* name(args) { *return* expr }.
+* *String functions* -- *length*, *substr*, *index*, *split*, *match*, *sub*, *gsub*, *tolower*, *toupper*, *sprintf*.
+* *Math and I/O functions* -- *int*, *sqrt*, *sin*, *cos*, *atan2*, *exp*, *log*, *rand*, *srand*, *getline*, *close*, *system*, *print*, *printf*.
+
+## EXAMPLES
+    ls -l /bin | awk '{ s += $5 } END { printf "%d bytes (%d files)\n", s, NR }'
+    awk -F: '$3 == 0 { print $1 }' /etc/passwd
+    awk -F, '{ sum[$1] += $2 * $3 } END { for (k in sum) printf "%s: %.2f\n", k, sum[k] }' data.csv
+    awk 'BEGIN { printf "sqrt(2)=%.5f\n", sqrt(2) }'
+
+## SEE ALSO
+sed(1), grep(1), cut(1), fpu(1), ai(1)

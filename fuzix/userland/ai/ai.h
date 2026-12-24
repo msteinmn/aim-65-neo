@@ -8,6 +8,10 @@
 #define AI_DEFAULT_HOST     "127.0.0.1"
 #define AI_DEFAULT_PORT     8799U
 #define AI_DEFAULT_COLS     80
+#ifndef AI_AGENT_MD_PATH
+#define AI_AGENT_MD_PATH    "/etc/Agent.md"
+#endif
+#define AI_AGENT_MD_MAX     16384UL
 
 /* Tuned for single-bank 64 KB 0x80A8 binary with >5 KB execve stack/env headroom below 0xF000. */
 #define AI_MAX_LINE         2048
@@ -85,6 +89,8 @@ typedef struct ai_cfg {
     int      plain;
     int      show_think;
     int      auto_yes;
+    int      no_agent_md;
+    int      agent_md_sent;
     int      approve_mask;
     int      cols;
     int      stdout_tty;

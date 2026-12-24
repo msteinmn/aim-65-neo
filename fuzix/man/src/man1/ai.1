@@ -3,16 +3,18 @@ AI(1)
 ai - streaming AI chat client and POSIX agent for AIM-65 NEO / FUZIX
 
 ## SYNOPSIS
-*ai* [*-a1ryh*] [*-m* spec] [*-H* ip] [*-p* port] [*-w* cols] [*--plain*] [prompt...]
+    ai [-a1rNyh] [-m spec] [-H ip] [-p port] [-w cols] [--plain] [prompt...]
 
 ## DESCRIPTION
 *ai* is a single-bank 64 KiB (0x80A8) FUZIX client that speaks NDJSON over
 TCP to a host-side proxy (*tools/ai_proxy.py* or the proxy embedded in
 *tools/neo_term.py*), which terminates TLS/SSE for OpenRouter or local Ollama.
 
-In agent mode (*-a* or */agent on*), *ai* can execute local POSIX tools
-(*run_shell*, *read_file*, *write_file*, *edit_file*, *list_dir*, *sys_info*)
-with an interactive *[y/n/a/q]* approval gate (or automatic approval with *-y*).
+In agent mode (*-a* or */agent on*), *ai* executes auto-approved read-only
+POSIX tools (*read_file*, *list_dir*, *grep*, *find*, *sed*, *awk -S*,
+*sys_info*) directly via *execv*, and gates mutating tools (*write_file*,
+*edit_file*, *run_shell*) behind an interactive *[y/n/a/q]* approval prompt
+(or automatic approval with *-y*).
 
 ## OPTIONS
 - *-a*, *--agent*: Enable local POSIX agent tools.
@@ -24,10 +26,18 @@ with an interactive *[y/n/a/q]* approval gate (or automatic approval with *-y*).
 - *-r*, *--show-reasoning*: Display reasoning/thinking deltas when provided.
 - *--plain*: Disable ANSI colors and Markdown styling.
 - *-y*, *--yes*: Auto-approve agent tool calls without prompting.
+- *-N*, *--no-agent-md*: Do not load or send */etc/Agent.md* when starting in agent mode.
 - *-h*, *--help*: Print usage summary.
 
 ## ENVIRONMENT
 *AI_PROXY* sets the default *host:port* when *-H*/*-p* are omitted.
 
+## FILES
+- */etc/Agent.md*: System-level orientation guide automatically loaded and
+  streamed to the host AI proxy whenever agent mode starts (*-a* or */agent on*),
+  up to 16 KiB. *ai* prints *Loaded & sent /etc/Agent.md* with its byte count on
+  stderr. Inhibit with *-N* or *--no-agent-md*. Preserved across */clear* and
+  shown as *ctx=...* in */status*.
+
 ## SEE ALSO
-httpget(1), nc(1), fuzix-neo(7)
+awk(1), sed(1), grep(1), find(1), httpget(1), nc(1), fuzix-neo(7)

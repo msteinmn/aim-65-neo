@@ -17,6 +17,7 @@ import dataclasses
 import getpass
 import http.client
 import json
+import re
 import os
 import queue
 import ssl
@@ -63,8 +64,8 @@ SYSTEM_PROMPT_AGENT = (
     "AIM-65 NEO (WDC W65C816S @ 8 MHz, 31 x 64 KiB SRAM banks, 80x24 VT100). "
     "Available tools in /bin/: sh, fsh, fort (ANSI Fortran 77 Subset), go "
     "(Go .GOZ runner), python (MicroPython v1.29), ubasic, as/ld/nm/ar/make "
-    "(6502/65C816 toolchain), nano, fpu, ps, free, df, ls, la, grep, sed, diff, find, man. "
-    "Prefer the auto-approved read-only tools (read_file, list_dir, grep, find, sed, sys_info) "
+    "(6502/65C816 toolchain), nano, fpu, ps, free, df, ls, la, grep, sed, awk, diff, find, man. "
+    "Prefer the auto-approved read-only tools (read_file, list_dir, grep, find, sed, awk, sys_info) "
     "instead of run_shell when inspecting files or directories. Keep responses concise for 80 columns, "
     "use edit_file for small edits, check compiler output after building, and remember tool output "
     "and write_file payloads are capped at ~1 KiB per call."
@@ -196,6 +197,22 @@ AGENT_TOOLS: list[dict[str, Any]] = [
                     "script": {"type": "string", "description": "Read-only sed script (e.g. '1,20p' or 's/foo/bar/g')"},
                     "path": {"type": "string", "description": "Input file path"},
                     "quiet": {"type": "boolean", "description": "Pass -n to suppress default printing (default false)"},
+                },
+                "required": ["script", "path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "awk",
+            "description": "Run a read-only /bin/awk program in sandbox mode (-S) against a file (auto-approved; output redirection and system() disabled).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "script": {"type": "string", "description": "AWK program (e.g. '{ s += $5 } END { print s }')"},
+                    "path": {"type": "string", "description": "Input file path"},
+                    "fs": {"type": "string", "description": "Optional field separator (-F), e.g. ',' or ':'"},
                 },
                 "required": ["script", "path"],
             },
@@ -474,6 +491,47 @@ def validate_readonly_sed_script(script: str) -> tuple[bool, str]:
     return True, ""
 
 
+def validate_readonly_awk_script(script: str) -> tuple[bool, str]:
+    """Defense-in-depth check on top of /bin/awk -S sandbox mode."""
+    s = script.strip()
+    if not s:
+        return False, "awk requires a non-empty 'script'"
+    if len(s) > 512:
+        return False, "awk script exceeds 512-byte limit"
+    # Strip double-quoted strings and # comments before checking for system( or pipe |
+    cleaned: list[str] = []
+    i = 0
+    n = len(s)
+    in_str = False
+    while i < n:
+        ch = s[i]
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            cleaned.append(" ")
+            i += 1
+            continue
+        if ch == "#":
+            while i < n and s[i] != "\n":
+                i += 1
+            continue
+        cleaned.append(ch)
+        i += 1
+    body = "".join(cleaned)
+    if re.search(r"\bsystem\s*\(", body):
+        return False, "awk system() is not allowed in read-only awk tool"
+    if re.search(r"(?<!\|)\|(?!\|)", body):
+        return False, "awk pipe '|' is not allowed in read-only awk tool"
+    return True, ""
+
+
 def pack_ro_argv(argv: list[str]) -> tuple[str, Optional[str]]:
     """Pack validated argv[1:] into a single form-feed delimited string for /bin/ai."""
     for tok in argv:
@@ -627,6 +685,26 @@ def flatten_tool_call(tc_id: str, name: str, raw_args: Any) -> tuple[Optional[di
         packed, perr = pack_ro_argv(argv)
         if perr:
             return None, f"sed: {perr}"
+        frame["path"] = path
+        frame["s"] = packed
+    elif name == "awk":
+        script = str(args.get("script", "") or "")
+        ok_awk, err_awk = validate_readonly_awk_script(script)
+        if not ok_awk:
+            return None, err_awk
+        path = str(args.get("path", "") or "").strip()[:120]
+        if not path or path.startswith("-"):
+            return None, "awk requires a valid non-flag 'path'"
+        argv = ["-S"]
+        fs = str(args.get("fs", "") or "")
+        if fs:
+            if len(fs) > 16:
+                return None, "awk fs exceeds 16-byte limit"
+            argv.extend(["-F", fs])
+        argv.extend(["--", script, path])
+        packed, perr = pack_ro_argv(argv)
+        if perr:
+            return None, f"awk: {perr}"
         frame["path"] = path
         frame["s"] = packed
     elif name == "sys_info":
@@ -948,6 +1026,8 @@ class AISession:
         self.cols: int = 80
         self.cwd: str = "/root"
         self.show_think: bool = False
+        self.agent_md: str = ""
+        self.agent_md_path: str = "/etc/Agent.md"
         self.messages: list[dict[str, Any]] = []
         self.total_in_tok: int = 0
         self.total_out_tok: int = 0
@@ -1006,6 +1086,8 @@ class AISession:
 
     def _build_api_messages(self) -> list[dict[str, Any]]:
         sys_txt = SYSTEM_PROMPT_AGENT if self.mode == "agent" else SYSTEM_PROMPT_CHAT
+        if self.mode == "agent" and self.agent_md:
+            sys_txt += f"\n\n--- Agent System Guide ({self.agent_md_path}) ---\n{self.agent_md}"
         sys_txt += f"\nCurrent working directory on FUZIX: {self.cwd}. Terminal width: {self.cols} cols."
         return [{"role": "system", "content": sys_txt}] + list(self.messages)
 
@@ -1193,15 +1275,27 @@ class AISession:
             if arg:
                 self.cwd = arg[:256]
             await self.send({"t": "info", "s": f"CWD: {self.cwd}"})
+        elif op == "ctx_reset":
+            self.agent_md = ""
+            self.agent_md_path = arg[:120] or "/etc/Agent.md"
+            await self.send({"t": "info", "s": f"Receiving agent context: {self.agent_md_path}"})
+        elif op == "ctx_add":
+            raw_arg = str(msg.get("arg", ""))
+            if raw_arg and len(self.agent_md) < 16384:
+                self.agent_md += raw_arg[: 16384 - len(self.agent_md)]
+            await self.send({"t": "info", "s": f"ctx +{len(raw_arg)}B"})
+        elif op == "ctx_done":
+            await self.send({"t": "info", "s": f"Loaded {self.agent_md_path} ({len(self.agent_md)}B)"})
         elif op == "status":
             needs = self.server.config.needs_key(self.provider)
             key_state = "MISSING KEY" if needs else "OK"
+            ctx_state = f"{self.agent_md_path}({len(self.agent_md)}B)" if self.agent_md else "none"
             await self.send({
                 "t": "info",
                 "s": (
                     f"provider={self.provider} model={self.model} mode={self.mode} "
                     f"key={key_state} msgs={len(self.messages)} "
-                    f"tok={self.total_in_tok}+{self.total_out_tok}"
+                    f"tok={self.total_in_tok}+{self.total_out_tok} ctx={ctx_state}"
                 ),
             })
         else:
@@ -1266,6 +1360,61 @@ class AISession:
                 await asyncio.sleep(0.05)
             self.messages.append({"role": "assistant", "content": "slow done"})
             await self.send({"t": "done", "in_tok": 10, "out_tok": 40, "ms": int((time.monotonic() - t0) * 1000), "model": "mock/slow"})
+            return
+
+        if self.mode == "agent" and "__MOCK_READONLY_FUZIX__" in last_user:
+            # Exercises all 5 read-only execv tools natively on FUZIX WITHOUT -y:
+            # list_dir(-laF) -> grep(-n) -> find(-maxdepth 1) -> sed(-n 1p) -> awk(-S -F:)
+            steps = [
+                ("tc_rf_1", "list_dir", {"path": "/etc", "flags": "-laF"}),
+                ("tc_rf_2", "grep",     {"pattern": "root", "path": "/etc/passwd", "flags": "-n", "max": 5}),
+                ("tc_rf_3", "find",     {"path": "/bin", "name": "awk", "maxdepth": 1}),
+                ("tc_rf_4", "sed",      {"script": "1p", "path": "/etc/passwd", "quiet": True}),
+                ("tc_rf_5", "awk",      {"script": "$3 == 0 { print $1 }", "path": "/etc/passwd", "fs": ":"}),
+            ]
+            next_idx = 0
+            if last_msg.get("role") == "tool":
+                last_id = str(last_msg.get("tool_call_id", ""))
+                for idx, (tid, _nm, _ar) in enumerate(steps):
+                    if tid == last_id:
+                        next_idx = idx + 1
+                        break
+            if next_idx < len(steps):
+                tc_id, tname, targs = steps[next_idx]
+                tool_call = {
+                    "id": tc_id,
+                    "type": "function",
+                    "function": {"name": tname, "arguments": json.dumps(targs)},
+                }
+                self.messages.append({"role": "assistant", "content": "", "tool_calls": [tool_call]})
+                self.tool_steps_in_turn += 1
+                self.pending_tool_ids = [tc_id]
+                frame, _ = flatten_tool_call(tc_id, tname, targs)
+                await self.send(frame)
+                return
+
+            outputs: dict[str, str] = {}
+            for m in self.messages:
+                if m.get("role") == "tool":
+                    outputs[str(m.get("tool_call_id", ""))] = str(m.get("content", ""))
+            ok1 = 1 if "passwd" in outputs.get("tc_rf_1", "") else 0
+            ok2 = 1 if "root" in outputs.get("tc_rf_2", "") else 0
+            ok3 = 1 if "/bin/awk" in outputs.get("tc_rf_3", "") else 0
+            ok4 = 1 if outputs.get("tc_rf_4", "").strip() else 0
+            ok5 = 1 if outputs.get("tc_rf_5", "").strip() == "root" else 0
+            reply = f"READONLY_FUZIX_VERIFIED: ls={ok1} grep={ok2} find={ok3} sed={ok4} awk={ok5}"
+            for ch in chunk_delta_text(reply, max_chars=24):
+                await self.send({"t": "delta", "s": ch})
+            self.messages.append({"role": "assistant", "content": reply})
+            self.total_in_tok += 56
+            self.total_out_tok += 18
+            await self.send({
+                "t": "done",
+                "in_tok": 56,
+                "out_tok": 18,
+                "ms": int((time.monotonic() - t0) * 1000),
+                "model": "mock/readonly-fuzix",
+            })
             return
 
         if self.mode == "agent" and "__MOCK_READONLY_TOOLS__" in last_user:

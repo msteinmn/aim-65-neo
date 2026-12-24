@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 volatile int g_ai_sigint = 0;
 
@@ -79,6 +80,7 @@ static void print_usage(void)
         "  -r, --show-reasoning Display model reasoning tokens if available\n"
         "      --plain          Disable ANSI colors and Markdown styling\n"
         "  -y, --yes            Auto-approve all local agent tools without prompting\n"
+        "  -N, --no-agent-md    Skip loading " AI_AGENT_MD_PATH " in agent mode\n"
         "  -h, --help           Show this help\n";
     ai_write_all(1, usage, sizeof(usage) - 1U);
 }
@@ -148,6 +150,8 @@ static int parse_args(int argc, char **argv, ai_cfg_t *cfg, int *first_pos_arg)
             cfg->show_think = 1;
         } else if (strcmp(a, "-y") == 0 || strcmp(a, "--yes") == 0) {
             cfg->auto_yes = 1;
+        } else if (strcmp(a, "-N") == 0 || strcmp(a, "--no-agent-md") == 0) {
+            cfg->no_agent_md = 1;
         } else if (strcmp(a, "-m") == 0 || strcmp(a, "--model") == 0) {
             if (i + 1 >= argc) {
                 ai_err_line(1, AI_CLR_NONE, a, ": requires an argument");
@@ -362,6 +366,65 @@ static int run_cmd_and_print(const ai_cfg_t *cfg, const char *op, const char *ar
     return 1;
 }
 
+static void send_agent_md(ai_cfg_t *cfg)
+{
+    int fd;
+    unsigned long total = 0UL;
+    ssize_t n;
+    ai_sbuf_t sb;
+
+    if (cfg->no_agent_md || cfg->agent_md_sent)
+        return;
+    fd = open(AI_AGENT_MD_PATH, O_RDONLY);
+    if (fd < 0) {
+        ai_err_line(cfg->plain, AI_CLR_YEL, "[AI] ",
+                    AI_AGENT_MD_PATH " not found (skipped)");
+        return;
+    }
+    if (ai_proto_send_cmd("ctx_reset", AI_AGENT_MD_PATH) < 0 ||
+        ai_proto_recv(&g_msg) != AI_MSG_INFO) {
+        close(fd);
+        ai_err_line(cfg->plain, AI_CLR_YEL, "[AI] ",
+                    "proxy rejected " AI_AGENT_MD_PATH " (skipped)");
+        return;
+    }
+    while (total < AI_AGENT_MD_MAX) {
+        size_t want = 320U;
+        if (total + want > AI_AGENT_MD_MAX)
+            want = (size_t)(AI_AGENT_MD_MAX - total);
+        n = read(fd, g_msg.s, want);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (n == 0)
+            break;
+        g_msg.s[n] = '\0';
+        if (ai_proto_send_cmd("ctx_add", g_msg.s) < 0 ||
+            ai_proto_recv(&g_msg) != AI_MSG_INFO) {
+            close(fd);
+            ai_err_line(cfg->plain, AI_CLR_YEL, "[AI] ",
+                        "send failed: " AI_AGENT_MD_PATH);
+            return;
+        }
+        total += (unsigned long)n;
+    }
+    close(fd);
+    if (ai_proto_send_cmd("ctx_done", "") < 0 ||
+        ai_proto_recv(&g_msg) != AI_MSG_INFO) {
+        ai_err_line(cfg->plain, AI_CLR_YEL, "[AI] ",
+                    "send failed: " AI_AGENT_MD_PATH);
+        return;
+    }
+    cfg->agent_md_sent = 1;
+    ai_sb_init(&sb, g_ai_tmp, sizeof(g_ai_tmp));
+    ai_sb_puts(&sb, "Loaded & sent " AI_AGENT_MD_PATH " (");
+    ai_sb_put_ulong(&sb, total);
+    ai_sb_puts(&sb, "B)");
+    ai_err_line(cfg->plain, AI_CLR_DIM, "[AI] ", sb.dst);
+}
+
 static int handle_slash(ai_cfg_t *cfg, char *line)
 {
     char *sp = strchr(line, ' ');
@@ -391,6 +454,7 @@ static int handle_slash(ai_cfg_t *cfg, char *line)
         if (ai_streq_nocase(arg, "on") || strcmp(arg, "1") == 0) {
             cfg->agent_mode = 1;
             (void)run_cmd_and_print(cfg, "mode", "agent");
+            send_agent_md(cfg);
         } else if (ai_streq_nocase(arg, "off") || strcmp(arg, "0") == 0) {
             cfg->agent_mode = 0;
             (void)run_cmd_and_print(cfg, "mode", "chat");
@@ -534,6 +598,9 @@ int main(int argc, char **argv)
             );
         }
     }
+
+    if (g_cfg.agent_mode)
+        send_agent_md(&g_cfg);
 
     if (g_prompt[0] != '\0') {
         exit_rc = run_turn(&g_cfg, g_prompt);

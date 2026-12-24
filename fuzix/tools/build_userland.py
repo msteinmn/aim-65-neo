@@ -524,6 +524,7 @@ CORE_MANIFEST: list[tuple[str, list[str]]] = [
     ("wc",       ["Applications/util/wc.c"]),
     ("grep",     ["LOCAL:grep.c"]),
     ("sed",      ["Applications/util/sed.c"]),
+    ("awk",      ["LOCAL:awk/awk_num.c", "LOCAL:awk/awk_lex.c", "LOCAL:awk/awk_parse.c", "LOCAL:awk/awk_rt.c", "LOCAL:awk/awk_vm.c", "LOCAL:awk/awk_main.c"], [f"-I{UPSTREAM.parent.parent / 'userland' / 'awk'}"], ["libm.a"], (1, 0, 0)),
     ("sort",     ["Applications/util/sort.c"]),
     ("uniq",     ["Applications/util/uniq.c"]),
     ("tr",       ["Applications/util/tr.c"]),
