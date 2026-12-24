@@ -217,7 +217,7 @@ def _build_toolchain_sd(tmp_path: Path) -> Path:
         "/src/helper.s": HELPER_S.encode("ascii"),
     }
     sd_img = tmp_path / "asm_toolchain_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra_bins, extra_files=extra_files)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra_bins, extra_files=extra_files)
     return sd_img
 
 
@@ -458,7 +458,7 @@ def test_native_mb81_multibank_and_fork_on_fuzix(tmp_path: Path) -> None:
         "/mb/mbtest.s": MB_MAIN_S.encode("ascii"),
     }
     sd_img = tmp_path / "asm_mb81_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra_bins, extra_files=extra_files)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra_bins, extra_files=extra_files)
 
     cmds = [
         "cd /mb",
@@ -500,7 +500,7 @@ def test_programmers_guide_examples_on_fuzix(tmp_path: Path) -> None:
     extra_bins = {p.stem: p.read_bytes() for p in sorted(BIN_DIR.glob("*.bin"))}
     extra_files = _extract_guide_examples()
     sd_img = tmp_path / "asm_guide_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra_bins, extra_files=extra_files)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra_bins, extra_files=extra_files)
 
     cmds = [
         "cd /ex",

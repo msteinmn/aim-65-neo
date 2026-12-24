@@ -412,7 +412,7 @@ int main(void) {
     extra["mathacc"] = acc_bin.read_bytes()
 
     sd_img = tmp_path / "math_acc_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra)
 
     out, _ = _run_shell_cmds(
         sd_img,
@@ -496,7 +496,7 @@ def test_fuzix_math_rom_preemption_and_teensy_fpu(tmp_path: Path):
     extra["mathstress"] = stress_bin.read_bytes()
 
     sd_img = tmp_path / "math_stress_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra)
 
     # 1. With Teensy 4.1 HW FPU present: test SW concurrent preemption, toggle ON, HW concurrent preemption, toggle OFF
     out, bus = _run_shell_cmds(
@@ -582,7 +582,7 @@ def test_fuzix_math_rom_signal_and_multibank_fork(tmp_path: Path):
     extra["mbmath"] = out_bin.read_bytes()
 
     sd_img = tmp_path / "mb_math_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra)
 
     out, _ = _run_shell_cmds(sd_img, ["/bin/mbmath"], enable_teensy_fpu=True)
     assert "MB_PRE_FAIL" not in out

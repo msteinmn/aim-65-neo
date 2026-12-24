@@ -130,7 +130,7 @@ def _build_staged_sd_image(dst_img: Path) -> None:
         for p in sorted(bin_dir.glob("*.bin")):
             bins[p.stem] = p.read_bytes()
     bins["python"] = PYTHON_BIN.read_bytes()
-    mk_sdcard.build_sd_image(dst_img, fs_blocks=4096, extra_bins=bins, extra_files=extra_files)
+    mk_sdcard.build_sd_image(dst_img, fs_blocks=8192, extra_bins=bins, extra_files=extra_files)
 
 
 @pytest.fixture(scope="module")

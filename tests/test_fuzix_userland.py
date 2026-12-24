@@ -34,7 +34,7 @@ def _prepare_userland_sd(tmp_path: Path) -> Path:
     assert BIN_DIR.is_dir(), "Run `make fuzix` or `python3 fuzix/tools/build_userland.py --batch` first"
     extra = {p.stem: p.read_bytes() for p in sorted(BIN_DIR.glob("*.bin"))}
     assert "sh" in extra, "sh.bin missing from fuzix/userland/bin/"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra)
     return sd_img
 
 

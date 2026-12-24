@@ -147,6 +147,17 @@ def build_sd_image(
         if name in eb_keys:
             continue
         src = UDIR / f"{name}.c"
+        if name == "ls":
+            # Modernized ls.c links against FUZIX libc (built by build_userland.py)
+            prebuilt = UDIR / "bin" / "ls.bin"
+            if not prebuilt.is_file() or prebuilt.stat().st_mtime < src.stat().st_mtime:
+                build_app("ls", [src], prebuilt)
+            data = prebuilt.read_bytes()
+            magic = struct.unpack_from("<H", data, 0)[0]
+            assert magic == 0x80A8, f"{name}.bin bad magic: {magic:#x}"
+            bins[name] = data
+            print(f"      - {name:6s} -> {prebuilt.relative_to(REPO_ROOT)} ({len(data)} bytes, large-model)")
+            continue
         out_bin = UDIR / f"{name}.bin"
         data = build_small_1000_binary(name, src, out_bin)
         magic = struct.unpack_from("<H", data, 0)[0]

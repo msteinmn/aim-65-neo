@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 95+ utilities, 164 man pages, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.">
+<meta name="description" content="FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 96+ utilities, 167 man pages, TCP/IP over UART, a native AI Agent (/bin/ai), a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.">
 <title>FUZIX · AIM-65 NEO</title>
 <link rel="canonical" href="https://aim65.caliviaconsult.com/fuzix.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="FUZIX · AIM-65 NEO">
-<meta property="og:description" content="Multi-user, preemptive multitasking Unix on the AIM-65 NEO 65C816 — 31 process banks, TCP/IP over UART, 4-channel Web Terminal, 95+ utilities, 164 man pages, Go, Fortran 77, and MicroPython.">
+<meta property="og:description" content="Multi-user, preemptive multitasking Unix on the AIM-65 NEO 65C816 — 31 process banks, TCP/IP over UART, native AI Agent (/bin/ai), 4-channel Web Terminal, 96+ utilities, 167 man pages, Go, Fortran 77, and MicroPython.">
 <meta property="og:url" content="https://aim65.caliviaconsult.com/fuzix.html">
 <meta property="og:image" content="https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FUZIX on the AIM-65 NEO — Multi-User Preemptive Unix on a 65C816","name":"FUZIX · AIM-65 NEO","description":"FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 95+ utilities, 164 man pages, TCP/IP over UART, a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.","url":"https://aim65.caliviaconsult.com/fuzix.html","image":"https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"AIM-65 NEO","url":"https://aim65.caliviaconsult.com/"},"about":{"@type":"SoftwareSourceCode","name":"FUZIX on AIM-65 NEO","codeRepository":"https://github.com/msteinmn/aim-65-neo","programmingLanguage":["65C816 Assembly","C","Python","Fortran","Go","BASIC"],"operatingSystem":"FUZIX 0.5","runtimePlatform":"WDC W65C816S (AIM-65 NEO)"},"audience":{"@type":"EducationalAudience","educationalRole":["student","teacher"]}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FUZIX on the AIM-65 NEO — Multi-User Preemptive Unix on a 65C816","name":"FUZIX · AIM-65 NEO","description":"FUZIX on the AIM-65 NEO — multi-user, preemptive multitasking Unix on a 65C816 with 31 process banks, 96+ utilities, 167 man pages, TCP/IP over UART, a native AI Agent (/bin/ai), a 4-channel Web Terminal, and MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler.","url":"https://aim65.caliviaconsult.com/fuzix.html","image":"https://aim65.caliviaconsult.com/assets/img/aim65-neo-web-terminal.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"AIM-65 NEO","url":"https://aim65.caliviaconsult.com/"},"about":{"@type":"SoftwareSourceCode","name":"FUZIX on AIM-65 NEO","codeRepository":"https://github.com/msteinmn/aim-65-neo","programmingLanguage":["65C816 Assembly","C","Python","Fortran","Go","BASIC"],"operatingSystem":"FUZIX 0.5","runtimePlatform":"WDC W65C816S (AIM-65 NEO)"},"audience":{"@type":"EducationalAudience","educationalRole":["student","teacher"]}}</script>
 <noscript><style>.rv{opacity:1!important;transform:none!important}</style></noscript>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304070c'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%233ffb8c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -185,14 +185,16 @@ code{font-family:var(--mono);font-size:.88em;color:var(--phos);background:rgba(6
 
 /* process & bank visualization */
 .proc-viz{background:linear-gradient(155deg,var(--surface),var(--ink2));border:1px solid var(--line2);border-radius:16px;padding:28px;margin-top:16px}
-.proc-row{display:grid;grid-template-columns:56px 56px 76px 68px 1fr 94px;gap:12px;font-family:var(--mono);font-size:12.5px;padding:8px 12px;border-radius:8px;align-items:center}
+.proc-row{display:grid;grid-template-columns:56px 56px 76px 68px minmax(0,1fr) 94px;gap:12px;font-family:var(--mono);font-size:12.5px;padding:8px 12px;border-radius:8px;align-items:center}
+.proc-row>span{min-width:0}
 .proc-row.header{color:var(--faint);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;border-bottom:1px solid var(--line);margin-bottom:6px;padding-bottom:10px}
 .proc-row:not(.header):hover{background:rgba(63,251,140,.05)}
 .proc-row .pid{color:var(--amber)}
 .proc-row .usr{color:var(--blue)}
 .proc-row .bank{color:var(--violet)}
 .proc-row .cmd{color:#fff}
-.proc-row .state{color:var(--phos);font-size:11px}
+.proc-row .state{color:var(--phos);font-size:11px;text-align:right;white-space:nowrap}
+.proc-row.header span:last-child{text-align:right}
 .bank-legend{margin-top:22px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--faint)}
 .bank-bar{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:5px;margin-top:12px}
 .bank-cell{height:30px;border-radius:6px;font-family:var(--mono);font-size:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);color:var(--faint);background:var(--ink2);transition:.16s;cursor:default}
@@ -264,11 +266,16 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
   .net-flow{flex-direction:column;gap:8px}
   .net-arrow{transform:rotate(90deg)}
   .bank-bar{grid-template-columns:repeat(8,minmax(0,1fr))}
-  .proc-row{grid-template-columns:46px 46px 64px 54px 1fr 78px;font-size:11px;gap:8px}
+  .proc-row{grid-template-columns:46px 46px 64px 54px minmax(0,1fr) 78px;font-size:11px;gap:8px}
 }
 @media(max-width:640px){
   .sec{padding:66px 0}
   .hero-specs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .proc-viz{padding:16px 10px;overflow-x:auto}
+  .proc-row{grid-template-columns:24px 32px 32px 30px minmax(0,1fr) auto;gap:5px;padding:7px 4px;font-size:10.5px}
+  .proc-row.header{font-size:9px;letter-spacing:.06em;padding-bottom:8px}
+  .proc-row .cmd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .proc-row .state{font-size:10px}
 }
 </style>
 </head>
@@ -282,6 +289,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
     <nav class="nav-links">
       <a href="index.html" class="keep">Story</a>
       <a href="#networking" data-sec="networking">TCP/IP</a>
+      <a href="#ai-agent" data-sec="ai-agent">AI Agent</a>
       <a href="#processes" data-sec="processes">Multi-User</a>
       <a href="#languages" data-sec="languages">Languages</a>
       <a href="#web-terminal" data-sec="web-terminal">Web Terminal</a>
@@ -302,8 +310,9 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         <h1><span class="prompt">$</span> fuzix<span class="cursor"></span></h1>
         <p class="lede">
           A <em>multi-user, preemptive multitasking Unix</em> running natively on the AIM-65 NEO's
-          65C816 — now with <strong>31 concurrent process banks</strong>, <strong>95+ classic Unix utilities</strong>,
-          <strong>164 built-in man pages</strong>, a <strong>4-channel browser Web Terminal</strong>, <strong>TCP/IP networking over UART</strong>,
+          65C816 — now with <strong>31 concurrent process banks</strong>, <strong>96+ classic Unix utilities</strong>,
+          <strong>167 built-in man pages</strong>, a <strong>4-channel browser Web Terminal</strong>, <strong>TCP/IP networking over UART</strong>,
+          a native <strong>AI chat &amp; POSIX agent (<code>/bin/ai</code>)</strong>,
           preemption-safe <strong>IEEE-754 floating-point math</strong> (shared Bank <code>$25</code> Math ROM &amp; Teensy 4.1 HW FPU),
           and <em>MicroPython, Go, Fortran 77, C, uBASIC, and self-hosted Assembler</em> under one transparent kernel you can actually read.
         </p>
@@ -313,7 +322,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </div>
         <div class="hero-specs">
           <div class="hero-spec"><strong>31</strong>Process banks</div>
-          <div class="hero-spec"><strong>95+</strong>Unix utilities</div>
+          <div class="hero-spec"><strong>96+</strong>Unix utilities</div>
           <div class="hero-spec"><strong>Multi-user</strong>tty1–tty5</div>
           <div class="hero-spec"><strong>TCP/IP</strong>Over UART</div>
           <div class="hero-spec"><strong>IEEE-754</strong>Math ROM + FPU</div>
@@ -403,14 +412,14 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
         </div>
         <div class="feat rv" style="--c:var(--blue)">
           <b>TOOLKIT</b>
-          <h3>95+ pre-installed Unix utilities &amp; 164 man pages</h3>
+          <h3>96+ pre-installed Unix utilities &amp; 167 man pages</h3>
           <p>A full command-line environment right in <code>/bin</code>: shells (<code>fsh</code>, <code>sh</code>),
              editors (<code>nano</code>, <code>vile</code>, <code>fleamacs</code>, <code>ed</code>), on-system manuals
              (<code>man</code>, <code>apropos</code>, <code>whatis</code>), native toolchain (<code>as</code>, <code>ld</code>, <code>ar</code>, <code>make</code>),
-             filters (<code>grep</code>, <code>sed</code>, <code>diff</code>, <code>find</code>, <code>sort</code>, <code>cut</code>, <code>xargs</code>),
-             disk tools (<code>tar</code>, <code>dd</code>, <code>fsck</code>, <code>dosread</code>), and network tools
+             filters (<code>grep</code>, <code>sed</code>, <code>awk</code>, <code>diff</code>, <code>find</code>, <code>sort</code>, <code>cut</code>, <code>xargs</code>),
+             disk tools (<code>tar</code>, <code>dd</code>, <code>fsck</code>, <code>dosread</code>), and network/AI tools
              (<code>nc</code>, <code>httpget</code>, <code>ntpdate</code>, <code>ai</code>).</p>
-          <span class="tag">95+ binaries · 164 man pages · nano</span>
+          <span class="tag">96+ binaries · 167 man pages · nano</span>
         </div>
         <div class="feat rv" style="--c:var(--violet)">
           <b>NETWORKING</b>
@@ -482,8 +491,93 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
     </div>
   </section>
 
+  <!-- AI AGENT -->
+  <section class="sec" id="ai-agent">
+    <div class="wrap">
+      <div class="head rv">
+        <div class="kicker">Native AI assistant &amp; POSIX agent</div>
+        <h2>Talk to an AI agent directly from the 65C816 shell</h2>
+        <p>Built on top of FUZIX's UART TCP/IP link, <strong><code>/bin/ai</code></strong> brings streaming
+           LLM chat and hands-on <strong>POSIX agent tools</strong> right into your Unix terminal.
+           Connect to cloud models on <strong>OpenRouter</strong> or a private local <strong>Ollama</strong>
+           server through the host proxy — with interactive Markdown output, Unix pipe support,
+           read-only auto-inspection, and an explicit approval gate before any file is modified.</p>
+      </div>
+
+      <div class="net-flow rv">
+        <div class="net-node hi">
+          <div class="label">FUZIX USERLAND</div>
+          <div class="name">/bin/ai</div>
+          <div class="sub">Chat, pipes &amp; POSIX agent</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">NEO-MUX TCP/IP</div>
+          <div class="name">NDJSON Stream</div>
+          <div class="sub">Over existing USB UART</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">HOST PROXY</div>
+          <div class="name">ai_proxy.py / Web Term</div>
+          <div class="sub">TLS/SSE &amp; API key dialog</div>
+        </div>
+        <div class="net-arrow">↔</div>
+        <div class="net-node">
+          <div class="label">LLM BACKEND</div>
+          <div class="name">OpenRouter or Ollama</div>
+          <div class="sub">Cloud or local private AI</div>
+        </div>
+      </div>
+
+      <div class="card-grid cols-3">
+        <div class="feat rv" style="--c:var(--phos)">
+          <b>CHAT &amp; PIPELINES</b>
+          <h3>Cloud or local models, REPL or pipes</h3>
+          <p>Stream ANSI-styled Markdown answers right in your terminal from <strong>OpenRouter</strong>
+             or a private local <strong>Ollama</strong> server. Switch models on the fly with
+             <code>/model</code>, manage context with <code>/compact</code> and <code>/status</code>,
+             or pipe any Unix command straight into <code>ai -1</code> for one-shot analysis.</p>
+          <span class="tag">OpenRouter · Ollama · ai -1</span>
+        </div>
+        <div class="feat rv" style="--c:var(--blue)">
+          <b>POSIX AGENT TOOLS</b>
+          <h3>Fast read-only inspection, gated writes</h3>
+          <p>In agent mode (<code>-a</code> or <code>/agent on</code>), <code>/bin/ai</code> inspects
+             files and runs diagnostics automatically using read-only tools (<code>read_file</code>,
+             <code>list_dir</code>, <code>grep</code>, <code>find</code>, <code>sed</code>,
+             <code>awk -S</code>, <code>sys_info</code>), while mutating tools (<code>write_file</code>,
+             <code>edit_file</code>, <code>run_shell</code>) pause at a <code>[y/n/a/q]</code> approval prompt.</p>
+          <span class="tag">read-only auto · [y/n/a/q] gate</span>
+        </div>
+        <div class="feat rv" style="--c:var(--violet)">
+          <b>SYSTEM ORIENTATION</b>
+          <h3>Built-in <code>/etc/Agent.md</code> guide</h3>
+          <p>Every agent session automatically loads and streams <strong><code>/etc/Agent.md</code></strong>
+             to the proxy so the model knows the AIM-65 NEO hardware, installed FUZIX utilities, and
+             V7 shell conventions from turn one — printed on <code>stderr</code> and easily skipped
+             with <code>-N</code> / <code>--no-agent-md</code>.</p>
+          <span class="tag">/etc/Agent.md · -N to skip</span>
+        </div>
+      </div>
+
+      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Launch interactive POSIX agent mode (auto-loads /etc/Agent.md)</span>
+<span class="p">$</span> <span class="hl">ai</span> -a
+<span class="out">[AI] openrouter / qwen/qwen3-coder (agent) | /help for commands
+[AI] Loaded &amp; sent /etc/Agent.md (6339B)</span>
+<span class="p">you&gt;</span> Find the largest files in /bin and summarize disk usage
+<span class="out">[tool] list_dir /bin
+[tool] awk -S ...</span>
+<span class="hl">Largest binaries in /bin: python (360 KiB), fort (262 KiB), awk (94 KiB).
+Root filesystem has 59,466 free blocks (~29.0 MiB free).</span>
+
+<span class="cmt"># Single-shot Unix pipeline (use -N to skip /etc/Agent.md, or -m ollama:... for local models)</span>
+<span class="p">$</span> <span class="hl">ps -al</span> | <span class="hl">ai</span> -1 -m ollama:llama3.2 "Explain which processes are active"</div>
+    </div>
+  </section>
+
   <!-- MULTI-USER & 32 BANKS -->
-  <section class="sec" id="processes">
+  <section class="sec sec-alt" id="processes">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Multi-user process model</div>
@@ -529,7 +623,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);background:v
   </section>
 
   <!-- SHELLS -->
-  <section class="sec sec-alt" id="shells">
+  <section class="sec" id="shells">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Interactive shells</div>
@@ -575,7 +669,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
 /etc/profile</span>
 
 <span class="p">#</span> <span class="c">ls /bin | wc -l</span>
-<span class="out">95</span></div>
+<span class="out">96</span></div>
         <ul class="limit-list">
           <li>Full V7 scripting: variables, pipes, redirection, if/for/while/case, traps</li>
           <li>Classic backquote command substitution and clean POSIX exit handling</li>
@@ -586,7 +680,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
   </section>
 
   <!-- LANGUAGES -->
-  <section class="sec" id="languages">
+  <section class="sec sec-alt" id="languages">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Languages &amp; runtimes</div>
@@ -625,7 +719,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
         <div class="feat rv" style="--c:var(--blue)">
           <b>SYSTEMS &amp; APPS</b>
           <h3>C (Calypsi 24-bit)</h3>
-          <p>The entire FUZIX kernel, 95+ userland utilities, <code>libc.a</code>, <code>libm.a</code>,
+          <p>The entire FUZIX kernel, 96+ userland utilities, <code>libc.a</code>, <code>libm.a</code>,
              <code>libreadline.a</code>, and <code>libsocket.a</code> compile with <strong>Calypsi 65816 C</strong>
              with full 24-bit pointers and clean POSIX headers.</p>
           <span class="tag">Calypsi 65816 · libc/libm</span>
@@ -651,7 +745,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
   </section>
 
   <!-- WEB TERMINAL SHOWCASE -->
-  <section class="sec sec-alt" id="web-terminal">
+  <section class="sec" id="web-terminal">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Browser-based multi-terminal workspace</div>
@@ -714,7 +808,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
 
 
   <!-- FOR STUDENTS & EDUCATORS -->
-  <section class="sec" id="learn">
+  <section class="sec sec-alt" id="learn">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">For students &amp; educators</div>
@@ -739,7 +833,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
   </section>
 
   <!-- HOW FUZIX FITS THE NEO -->
-  <section class="sec sec-alt" id="fits">
+  <section class="sec" id="fits">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Hardware integration</div>
@@ -787,7 +881,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
   </section>
 
   <!-- QUICK REFERENCE & BOOT -->
-  <section class="sec" id="reference">
+  <section class="sec sec-alt" id="reference">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Quick reference</div>
@@ -811,9 +905,9 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
           <h4>Editors, files &amp; filters</h4>
           <ul class="cmd-list">
             <li><span class="cmd">nano / vile / fleamacs / ed</span><span class="desc">bank-paged nano, vi, emacs &amp; ed</span></li>
-            <li><span class="cmd">man / apropos / whatis</span><span class="desc">164 built-in manual pages</span></li>
+            <li><span class="cmd">man / apropos / whatis</span><span class="desc">167 built-in manual pages</span></li>
             <li><span class="cmd">less / more / cat / tree</span><span class="desc">browse &amp; page files</span></li>
-            <li><span class="cmd">grep / sed / diff / find</span><span class="desc">search, transform &amp; compare</span></li>
+            <li><span class="cmd">grep / sed / awk / find / diff</span><span class="desc">search, transform &amp; compare</span></li>
             <li><span class="cmd">sort / uniq / cut / tr / xargs</span><span class="desc">classic Unix pipelines</span></li>
             <li><span class="cmd">tar / dd / dosread</span><span class="desc">archives &amp; FAT16 bridge</span></li>
           </ul>
@@ -822,7 +916,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
           <h4>Networking &amp; runtimes</h4>
           <ul class="cmd-list">
             <li><span class="cmd">httpget &lt;url&gt;</span><span class="desc">fetch HTTP over UART TCP/IP</span></li>
-            <li><span class="cmd">ai [-a] [-1] &lt;prompt&gt;</span><span class="desc">NDJSON AI chat &amp; POSIX agent</span></li>
+            <li><span class="cmd">ai [-a] [-1] [-N] &lt;prompt&gt;</span><span class="desc">AI chat &amp; POSIX agent (OpenRouter/Ollama)</span></li>
             <li><span class="cmd">nc &lt;host&gt; &lt;port&gt;</span><span class="desc">TCP/UDP netcat utility</span></li>
             <li><span class="cmd">ntpdate &lt;server&gt;</span><span class="desc">sync clock via NTP</span></li>
             <li><span class="cmd">go [-cvm] &lt;prog.goz&gt;</span><span class="desc">Go-NEO VM (MB81 + 65C816 ASM)</span></li>
@@ -844,7 +938,7 @@ uid=0(root) gid=100(neo) egid=0(root)</span></div>
         </div>
       </div>
 
-      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Build FUZIX kernel (Bank $27 XIP), libc, 95+ utilities, Go, Fortran, MicroPython, man &amp; SD image</span>
+      <div class="code-block rv" style="margin-top:26px"><span class="cmt"># Build FUZIX kernel (Bank $27 XIP), libc, 96+ utilities, Go, Fortran, MicroPython, man &amp; SD image</span>
 <span class="p">$</span> make fuzix
 
 <span class="cmt"># Assemble unified 512 KB SST39VF040 Flash image and launch in the simulator</span>
@@ -868,7 +962,7 @@ login: neo</span>
   </section>
 
   <!-- SOURCES & ATTRIBUTION -->
-  <section class="sec sec-alt" id="sources">
+  <section class="sec" id="sources">
     <div class="wrap">
       <div class="head rv">
         <div class="kicker">Sources</div>
@@ -967,7 +1061,7 @@ var $=function(id){return document.getElementById(id);};
 var TICK=[
   ["OS","FUZIX 0.5"],["PROCESSES","31 ISOLATED BANKS"],["RAM","2 MB SRAM (1,984 KB USER)"],
   ["MULTI-USER","TTY1–TTY5 · SU · SUDO"],["NETWORKING","TCP/IP OVER UART"],
-  ["WEB TERMINAL","4-CHANNEL MUX IN BROWSER"],["UTILITIES","95+ UNIX COMMANDS · 164 MAN PAGES"],
+  ["AI AGENT","/BIN/AI · OPENROUTER &amp; OLLAMA"],["WEB TERMINAL","4-CHANNEL MUX IN BROWSER"],["UTILITIES","96+ UNIX COMMANDS · 167 MAN PAGES"],
   ["SHELL","FSH WITH TAB COMPLETION"],["RUNTIMES","GO · FORTRAN 77 · MICROPYTHON · C · UBASIC · AS/LD"],
   ["MATH ROM","BANK $25 IEEE-754 · TEENSY HW FPU"],["MULTI-BANK","MB81 (GO · FORT · NANO · PYTHON)"],["KERNEL","FLASH BANK $27 XIP"],
   ["STORAGE","32 MB ROOTFS + FAT16 DUAL-BOOT"]

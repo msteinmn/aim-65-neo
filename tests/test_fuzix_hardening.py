@@ -99,7 +99,7 @@ def _run_with_extra_bin(
     extra[bin_name] = custom_bin.read_bytes()
 
     sd_img = tmp_path / f"{bin_name}_sd.img"
-    build_sd_image(sd_img, fs_blocks=4096, extra_bins=extra)
+    build_sd_image(sd_img, fs_blocks=8192, extra_bins=extra)
     cpu, via, console = _boot_fuzix_vm(sd_img)
 
     cpu_step = cpu.step
