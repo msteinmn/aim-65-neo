@@ -606,14 +606,26 @@ distclean: clean
 # CPLD SYNTHESIS & VERIFICATION (Altera MAX II EPM570T100C5 via Docker Quartus)
 # ============================================================================
 
+.PHONY: cpld-test cpld-test-wave cpld-verify cpld cpld-clean
+
 cpld-test:
 	@command -v iverilog >/dev/null 2>&1 || { echo "[ERROR] iverilog not found. Install via: brew install icarus-verilog"; exit 1; }
 	@mkdir -p $(BLD_DIR)/cpld
-	iverilog -g2005 -o $(BLD_DIR)/cpld/tb_cpld.vvp hdl/cpld/AIM65_CPLD.v hdl/cpld/tb_cpld.v
+	iverilog -g2005 -Wall -o $(BLD_DIR)/cpld/tb_cpld.vvp hdl/cpld/AIM65_CPLD.v hdl/cpld/tb_cpld.v
 	vvp $(BLD_DIR)/cpld/tb_cpld.vvp
+
+cpld-test-wave:
+	@command -v iverilog >/dev/null 2>&1 || { echo "[ERROR] iverilog not found. Install via: brew install icarus-verilog"; exit 1; }
+	@mkdir -p $(BLD_DIR)/cpld
+	iverilog -g2005 -Wall -o $(BLD_DIR)/cpld/tb_cpld.vvp hdl/cpld/AIM65_CPLD.v hdl/cpld/tb_cpld.v
+	vvp $(BLD_DIR)/cpld/tb_cpld.vvp +vcd=$(BLD_DIR)/cpld/tb_cpld.vcd
+
+cpld-verify:
+	$(PYTHON) tools/check_cpld_timing.py
 
 cpld: cpld-test
 	./tools/build_cpld.sh
+	$(MAKE) cpld-verify
 
 cpld-clean:
 	rm -rf $(BLD_DIR)/cpld

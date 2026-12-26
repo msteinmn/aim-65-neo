@@ -70,18 +70,14 @@ set_location_assignment PIN_67 -to RAM_CS1
 set_location_assignment PIN_68 -to VIA_CS_N
 set_location_assignment PIN_69 -to T_CS_N
 set_location_assignment PIN_70 -to UART_CS
+set_location_assignment PIN_71 -to COPROC_CS_N
+set_location_assignment PIN_72 -to RTC_CS_N
 
-# High Address Outputs
-set_location_assignment PIN_71 -to FLASH_A16
-set_location_assignment PIN_72 -to FLASH_A17
-set_location_assignment PIN_73 -to FLASH_A18
-set_location_assignment PIN_74 -to RAM_A16
-set_location_assignment PIN_75 -to RAM_A17
-set_location_assignment PIN_76 -to RAM_A18
+# Freed pins (formerly FLASH_A16..18 / RAM_A16..18): PIN_73, PIN_74, PIN_75, PIN_76
 
 # Interrupt & Keyboard
 set_location_assignment PIN_77 -to IRQ4B_N
-set_location_assignment PIN_78 -to KBD_RX
+set_location_assignment PIN_81 -to KBD_RX
 
 # Bank Address Outputs
 set_location_assignment PIN_82 -to BA0
@@ -93,8 +89,8 @@ set_location_assignment PIN_87 -to BA5
 set_location_assignment PIN_89 -to BA6
 set_location_assignment PIN_91 -to BA7
 
-# Debug LED & SD SPI
-set_location_assignment PIN_14 -to Debug_LED_N
+# Debug LED (active-high to Q4 SS8050) & Shared SD/RTC SPI
+set_location_assignment PIN_14 -to Debug_LED
 set_location_assignment PIN_92 -to SD_CS_N
 set_location_assignment PIN_95 -to SD_CLK
 set_location_assignment PIN_97 -to SD_MISO

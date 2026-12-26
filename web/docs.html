@@ -39,7 +39,7 @@
       font-family: var(--font-exo);
       font-weight: 400;
       color: var(--text); background: var(--bg);
-      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+      display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
     }
 
     /* ── Header ─────────────────────────────────────────── */
@@ -242,8 +242,8 @@
       header { padding: 0 10px; gap: 8px; }
       header h1 { display: none; }
       header .source-link { display: none; }
-      header .home-link { font-size: 12.5px; }
-      .search-box { width: auto; flex: 1; max-width: none; margin-left: 4px; }
+      header .home-link { font-size: 12.5px; flex-shrink: 0; }
+      .search-box { width: auto; flex: 1; min-width: 0; max-width: none; margin-left: 4px; }
       .layout { position: relative; }
       #sidebar {
         position: fixed; top: var(--header-height); bottom: var(--footer-height); left: 0;
@@ -274,6 +274,7 @@
   <link rel="stylesheet" href="assets/css/exo.css">
 </head>
 <body>
+  <script>if(window.matchMedia('(max-width:768px)').matches)document.body.classList.add('sidebar-collapsed');</script>
 
   <header>
     <button type="button" id="sidebar-toggle" aria-label="Toggle documentation sidebar" aria-expanded="true" title="Toggle sidebar">☰</button>

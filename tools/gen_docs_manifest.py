@@ -344,6 +344,9 @@ SEARCH_JS = r'''
 '''
 
 
+SIDEBAR_TOGGLE_JS = "\n    (function initSidebarToggle() {\n      const MOBILE_MQ = window.matchMedia('(max-width: 768px)');\n      const btn = document.getElementById('sidebar-toggle');\n      const backdrop = document.getElementById('sidebar-backdrop');\n      function setSidebarCollapsed(collapsed) {\n        document.body.classList.toggle('sidebar-collapsed', collapsed);\n        if (btn) btn.setAttribute('aria-expanded', String(!collapsed));\n      }\n      setSidebarCollapsed(MOBILE_MQ.matches);\n      if (btn) {\n        btn.addEventListener('click', () => {\n          setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));\n        });\n      }\n      if (backdrop) {\n        backdrop.addEventListener('click', () => setSidebarCollapsed(true));\n      }\n      document.addEventListener('keydown', (e) => {\n        if (e.key === 'Escape' && MOBILE_MQ.matches && !document.body.classList.contains('sidebar-collapsed')) {\n          setSidebarCollapsed(true);\n        }\n      });\n      if (MOBILE_MQ.addEventListener) {\n        MOBILE_MQ.addEventListener('change', (e) => setSidebarCollapsed(e.matches));\n      }\n    })();\n"
+
+
 def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
     md_path = DOCS_DIR / rel_md
     md_text = md_path.read_text(encoding="utf-8")
@@ -390,8 +393,10 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
   <link rel="stylesheet" href="{rel_root}assets/css/exo.css">
 </head>
 <body>
+  <script>if(window.matchMedia('(max-width:768px)').matches)document.body.classList.add('sidebar-collapsed');</script>
   <header>
-    <a href="{rel_root}index.html" class="home-link">← AIM-65 NEO Home</a>
+    <button type="button" id="sidebar-toggle" aria-label="Toggle documentation sidebar" aria-expanded="true" title="Toggle sidebar">☰</button>
+    <a href="{rel_root}index.html" class="home-link">← Home</a>
     <h1>Documentation — AIM-65 NEO</h1>
     <div class="search-box" id="search-box">
       <input type="search" id="doc-search" placeholder="Search this document…" autocomplete="off" aria-label="Search documentation">
@@ -401,6 +406,7 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
     <a href="{quote(raw_name)}" class="source-link" id="source-link">View Raw: {html.escape(raw_name)}</a>
   </header>
   <div class="layout">
+    <div id="sidebar-backdrop" aria-hidden="true"></div>
     <nav id="sidebar">
       <h3>Documentation</h3>
       <div id="doc-list">{sidebar_html}</div>
@@ -410,7 +416,8 @@ def render_static_doc(rel_md: str, manifest: dict, docs_css: str) -> str:
     </main>
   </div>
   <footer>AIM-65 NEO • Open-Source Hardware &amp; Software Educational Platform</footer>
-  <script>{SEARCH_JS}</script>
+  <script>{SIDEBAR_TOGGLE_JS}
+{SEARCH_JS}</script>
 </body>
 </html>
 """
