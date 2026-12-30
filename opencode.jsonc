@@ -31,20 +31,34 @@
     // Safe project verification & on-demand Docker/RAG lifecycle commands.
     { "action": "shell", "resource": "./scripts/agent_verify.sh *", "effect": "allow" },
     { "action": "shell", "resource": "./scripts/ensure_docker.sh *", "effect": "allow" },
+    { "action": "shell", "resource": "./.venv-agent/bin/python3 tools/mcp_rag/indexer.py", "effect": "allow" },
+    { "action": "shell", "resource": "./.venv-agent/bin/python3 tools/mcp_rag/indexer.py *", "effect": "allow" },
+    { "action": "shell", "resource": "make parity", "effect": "allow" },
     { "action": "shell", "resource": "make parity *", "effect": "allow" },
+    { "action": "shell", "resource": "make setup-deps", "effect": "allow" },
     { "action": "shell", "resource": "make setup-deps *", "effect": "allow" },
+    { "action": "shell", "resource": "make rag-up", "effect": "allow" },
     { "action": "shell", "resource": "make rag-up *", "effect": "allow" },
+    { "action": "shell", "resource": "make rag-stop", "effect": "allow" },
     { "action": "shell", "resource": "make rag-stop *", "effect": "allow" },
+    { "action": "shell", "resource": "make rag-index", "effect": "allow" },
+    { "action": "shell", "resource": "make rag-index *", "effect": "allow" },
 
     // Read-only Git, search, syntax check, and Docker inspection commands.
+    { "action": "shell", "resource": "git status", "effect": "allow" },
     { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff", "effect": "allow" },
     { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log", "effect": "allow" },
     { "action": "shell", "resource": "git log *", "effect": "allow" },
     { "action": "shell", "resource": "git show *", "effect": "allow" },
+    { "action": "shell", "resource": "git branch", "effect": "allow" },
     { "action": "shell", "resource": "git branch *", "effect": "allow" },
+    { "action": "shell", "resource": "git worktree list", "effect": "allow" },
     { "action": "shell", "resource": "git worktree list *", "effect": "allow" },
     { "action": "shell", "resource": "rg *", "effect": "allow" },
     { "action": "shell", "resource": "ctags *", "effect": "allow" },
+    { "action": "shell", "resource": "ls", "effect": "allow" },
     { "action": "shell", "resource": "ls *", "effect": "allow" },
     { "action": "shell", "resource": "head *", "effect": "allow" },
     { "action": "shell", "resource": "tail *", "effect": "allow" },
@@ -52,6 +66,7 @@
     { "action": "shell", "resource": "wc *", "effect": "allow" },
     { "action": "shell", "resource": "bash -n *", "effect": "allow" },
     { "action": "shell", "resource": "python3 -m py_compile *", "effect": "allow" },
+    { "action": "shell", "resource": "docker ps", "effect": "allow" },
     { "action": "shell", "resource": "docker ps *", "effect": "allow" },
     { "action": "shell", "resource": "docker logs *", "effect": "allow" },
   ],
@@ -59,19 +74,26 @@
   // Hard-deny policies: cannot be bypassed even by "Allow always".
   "policies": [
     // No physical hardware connected; block flashing and live-board tests.
+    { "action": "tool.use", "resource": "shell:make cpld-flash", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:make cpld-flash *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:make test-hw", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:make test-hw *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:openFPGALoader *", "effect": "deny" },
 
     // Block destructive clean targets (bare `make` still prompts via shell ask).
+    { "action": "tool.use", "resource": "shell:make distclean", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:make distclean *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:make all", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:make all *", "effect": "deny" },
 
     // Block high-risk host and Git history commands.
     { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:rm -rf *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push --force", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push --force *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push -f", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push -f *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git reset --hard", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git reset --hard *", "effect": "deny" },
   ],
 
@@ -84,8 +106,11 @@
       "permissions": [
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git status", "effect": "allow" },
         { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff", "effect": "allow" },
         { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git log", "effect": "allow" },
         { "action": "shell", "resource": "git log *", "effect": "allow" },
         { "action": "shell", "resource": "git show *", "effect": "allow" },
         { "action": "shell", "resource": "rg *", "effect": "allow" },
@@ -93,7 +118,7 @@
     },
   },
 
-  // Local MCP RAG server (disabled until tools/mcp_rag/server.py is created).
+  // Local hybrid RAG + symbol MCP server (auto-starts Docker ChromaDB on vector queries).
   "mcp": {
     "servers": {
       "aim65-rag": {
@@ -101,10 +126,10 @@
         "command": ["./.venv-agent/bin/python3", "tools/mcp_rag/server.py"],
         "cwd": ".",
         "environment": {
-          "CHROMA_URL": "http://127.0.0.1:8000",
+          "CHROMA_URL": "http://127.0.0.1:8765",
           "OLLAMA_URL": "http://127.0.0.1:11434",
         },
-        "disabled": true,
+        "disabled": false,
       },
     },
   },

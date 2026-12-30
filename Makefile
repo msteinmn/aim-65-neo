@@ -350,8 +350,8 @@ setup-deps:
 	else \
 	    echo "  [MISSING]  ollama (install from https://ollama.com for local embeddings)"; \
 	fi; \
-	if curl -sf --connect-timeout 1 --max-time 2 http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
-	    echo "  [OK]       chromadb (Docker @ 127.0.0.1:8000)"; \
+	if curl -sf --connect-timeout 1 --max-time 2 http://127.0.0.1:8765/api/v2/heartbeat >/dev/null 2>&1; then \
+	    echo "  [OK]       chromadb (Docker @ 127.0.0.1:8765)"; \
 	elif command -v $(DOCKER) >/dev/null 2>&1; then \
 	    echo "  [IDLE]     chromadb (stopped; auto-starts on demand via make rag-up / scripts/ensure_docker.sh rag)"; \
 	else \
@@ -770,9 +770,12 @@ cpld-flash: cpld
 	$(OPENFPGALOADER) -c dirtyJtag --freq $(JTAG_FREQ) $(CPLD_SVF)
 
 # On-demand RAG vector database lifecycle (does not run during setup-deps)
-.PHONY: rag-up rag-stop
+.PHONY: rag-up rag-stop rag-index
 rag-up:
 	@DOCKER="$(DOCKER)" ./scripts/ensure_docker.sh rag
+
+rag-index:
+	@./.venv-agent/bin/python3 tools/mcp_rag/indexer.py
 
 rag-stop:
 	@if [ -f "docker/docker-compose.rag.yml" ] && command -v $(DOCKER) >/dev/null 2>&1 && $(DOCKER) info >/dev/null 2>&1; then \

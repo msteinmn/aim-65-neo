@@ -43,7 +43,7 @@ Always verify code changes through `./scripts/agent_verify.sh <mode> [pytest -k 
 ## 3. On-Demand Docker & RAG Lifecycle
 
 - Docker Desktop and the `aim65neo-chroma` container are **stopped by default** (`make setup-deps` only audits status).
-- Use `make rag-up` / `make rag-stop` (backed by `./scripts/ensure_docker.sh`) to manage ChromaDB at `http://127.0.0.1:8000`.
+- Use `make rag-up` / `make rag-stop` (backed by `./scripts/ensure_docker.sh`) to manage ChromaDB at `http://127.0.0.1:8765`.
 - For CPLD edits, iterate with `./scripts/agent_verify.sh cpld-rtl` first; only invoke `./scripts/agent_verify.sh cpld` when you need Docker Quartus synthesis and timing verification.
 
 ## 4. Architecture & Toolchain Invariants

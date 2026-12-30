@@ -7,7 +7,7 @@ MODE="${1:-docker}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker/docker-compose.rag.yml"
 DOCKER="${DOCKER:-docker}"
-CHROMA_URL="${CHROMA_URL:-http://127.0.0.1:8000}"
+CHROMA_URL="${CHROMA_URL:-http://127.0.0.1:8765}"
 DOCKER_WAIT_SECS="${DOCKER_WAIT_SECS:-90}"
 CHROMA_WAIT_SECS="${CHROMA_WAIT_SECS:-30}"
 
