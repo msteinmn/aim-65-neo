@@ -347,7 +347,7 @@ MATH_SYM_H     := $(BLD_DIR)/calypsi/math_syms.h
 
 $(MATH_ROM_BIN): tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c $(SRC_DIR)/cmd/fort/cg_num32.h $(SRC_DIR)/cmd/fort/forneo.h
 	@mkdir -p $(BLD_DIR)
-	$(CC) $(CFLAGS_HOST) -I$(SRC_DIR)/cmd/fort -o $@ tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c
+	$(HOST_CC) -O2 -I$(SRC_DIR)/cmd/fort -o $@ tools/build_math_rom.c $(SRC_DIR)/cmd/fort/cg_num32.c
 
 $(MATH_TRANS_TBL): tools/gen_trans_tables.py
 	$(PYTHON) tools/gen_trans_tables.py $@
@@ -361,7 +361,8 @@ $(MATH_TRANS_OBJ): $(SRC_DIR)/math_rom/fp_trans.s $(MATH_TRANS_TBL)
 	$(AS) $(ASFLAGS_LANG) -I$(SRC_DIR)/math_rom --list-file=$(@:.o=.lst) -o $@ $<
 
 $(MATH_TEENSY_OBJ): $(SRC_DIR)/math_rom/teensy_fpu.s
-	$(AS) $(ASFLAGS) -I$(SRC_DIR)/math_rom -o $@ $<
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS_LANG) -I$(SRC_DIR)/math_rom --list-file=$(@:.o=.lst) -o $@ $<
 
 $(MATH_OPT_RAW): $(MATH_OPT_OBJ) $(MATH_TRANS_OBJ) $(MATH_TEENSY_OBJ) linker/math_opt.scm
 	@mkdir -p $(ROM_DIR)
@@ -557,7 +558,7 @@ $(BANK0_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
 # Monitor Modules
 $(BANK20_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
 	@mkdir -p $(dir $@)
-	$(AS) $(ASFLAGS_B0) --list-file=$(@:.o=.lst) -o $@ $<
+	$(AS) $(ASFLAGS_B20) --list-file=$(@:.o=.lst) -o $@ $<
 
 # SD-DOS Modules
 $(BANK21_OBJS): $(OBJ_DIR)/%.o: $(SRC_DIR)/%.s $(DEPS)
