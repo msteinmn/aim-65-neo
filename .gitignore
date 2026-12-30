@@ -53,7 +53,7 @@ KiCAD/AIM-65_NEO_HW
 fuzix/upstream
 fuzix/upstream/
 fuzix/build/
-.venv/
+.venv
 
 # Generated FUZIX userland binaries
 fuzix/userland/*.bin
@@ -62,3 +62,12 @@ fuzix/userland/bin/
 # neo_term runtime state & backups
 tools/.neo_term_sessions.json
 tools/*.bak
+
+# ============================================
+# OpenCode
+# ============================================
+.venv-agent/
+.chroma_db/
+.env
+*.local.jsonc
+
