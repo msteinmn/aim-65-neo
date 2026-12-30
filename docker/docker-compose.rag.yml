@@ -1,0 +1,9 @@
+services:
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: aim65neo-chroma
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../.chroma_db:/data
+    restart: unless-stopped

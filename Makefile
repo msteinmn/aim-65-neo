@@ -283,6 +283,86 @@ setup-deps:
 	$(PYTHON) -c "import pytest"        >/dev/null 2>&1 && echo "  [OK]       pytest"        || echo "  [MISSING]  pytest"; \
 	$(PYTHON) -c "import xdist"         >/dev/null 2>&1 && echo "  [OK]       pytest-xdist"   || echo "  [MISSING]  pytest-xdist"; \
 	$(PYTHON) -c "import pytest_sugar"  >/dev/null 2>&1 && echo "  [OK]       pytest-sugar"   || echo "  [MISSING]  pytest-sugar"; \
+	echo ""; \
+	echo "Agentic AI & RAG tooling (.venv-agent, ctags, rg, OpenCode V2, Ollama, ChromaDB Docker):"; \
+	if [ ! -x ".venv-agent/bin/python3" ]; then \
+	    echo "[INFO] Creating isolated agent virtualenv (.venv-agent)..."; \
+	    python3 -m venv .venv-agent || rc=1; \
+	fi; \
+	if [ -x ".venv-agent/bin/python3" ]; then \
+	    (.venv-agent/bin/python3 -c "import numpy, requests, rank_bm25, mcp, tree_sitter, pypdf" >/dev/null 2>&1 && [ -x ".venv-agent/bin/fortls" ]) || { \
+	        echo "[INFO] Installing wheel-only RAG/MCP dependencies into .venv-agent..."; \
+	        .venv-agent/bin/python3 -m pip install --no-cache-dir --only-binary=:all: numpy requests rank-bm25 mcp tree-sitter pypdf fortls || rc=1; \
+	    }; \
+	    if .venv-agent/bin/python3 -c "import numpy, requests, rank_bm25, mcp, tree_sitter, pypdf" >/dev/null 2>&1 && [ -x ".venv-agent/bin/fortls" ]; then \
+	        echo "  [OK]       .venv-agent (numpy, requests, rank-bm25, mcp, tree-sitter, pypdf, fortls)"; \
+	    else \
+	        echo "  [MISSING]  .venv-agent packages"; \
+	        rc=1; \
+	    fi; \
+	fi; \
+	UCTAGS=$$(command -v ctags 2>/dev/null || true); \
+	if [ -z "$$UCTAGS" ] || ! "$$UCTAGS" --version 2>/dev/null | grep -qi "Universal Ctags"; then \
+	    for p in /usr/local/bin/ctags /opt/homebrew/bin/ctags; do \
+	        if [ -x "$$p" ] && "$$p" --version 2>/dev/null | grep -qi "Universal Ctags"; then UCTAGS="$$p"; break; fi; \
+	    done; \
+	fi; \
+	if [ -z "$$UCTAGS" ] || ! "$$UCTAGS" --version 2>/dev/null | grep -qi "Universal Ctags"; then \
+	    if command -v brew >/dev/null 2>&1; then \
+	        echo "[INFO] Installing Universal Ctags via Homebrew (brew install universal-ctags)..."; \
+	        brew install universal-ctags || rc=1; \
+	        UCTAGS=$$(command -v ctags 2>/dev/null || true); \
+	    fi; \
+	fi; \
+	if [ -n "$$UCTAGS" ] && "$$UCTAGS" --version 2>/dev/null | grep -qi "Universal Ctags"; then \
+	    printf '  [OK]       universal-ctags (%s)\n' "$$UCTAGS"; \
+	else \
+	    echo "  [MISSING]  universal-ctags (macOS BSD ctags unsupported; run: brew install universal-ctags)"; \
+	    rc=1; \
+	fi; \
+	if ! command -v rg >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then \
+	    echo "[INFO] Installing ripgrep via Homebrew (brew install ripgrep)..."; \
+	    brew install ripgrep || rc=1; \
+	fi; \
+	chk rg "ripgrep (exact code search); macOS: brew install ripgrep" req; \
+	if ! command -v opencode >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then \
+	    echo "[INFO] Installing OpenCode V2 via Homebrew (brew install anomalyco/tap/opencode-v2)..."; \
+	    brew install anomalyco/tap/opencode-v2 || true; \
+	fi; \
+	if command -v opencode >/dev/null 2>&1; then \
+	    OC_VER=$$(opencode --version 2>/dev/null | head -n 1); \
+	    printf '  [OK]       opencode (%s)\n' "$$OC_VER"; \
+	else \
+	    echo "  [MISSING]  opencode (install: brew install anomalyco/tap/opencode-v2 or curl -fsSL https://opencode.ai/v2/install | bash)"; \
+	fi; \
+	if command -v ollama >/dev/null 2>&1; then \
+	    echo "  [OK]       ollama"; \
+	    if ollama list >/dev/null 2>&1; then \
+	        if ollama list 2>/dev/null | grep -q "^nomic-embed-text"; then \
+	            echo "  [OK]       ollama model: nomic-embed-text"; \
+	        else \
+	            echo "[INFO] Pulling Ollama embedding model (nomic-embed-text)..."; \
+	            ollama pull nomic-embed-text && echo "  [OK]       ollama model: nomic-embed-text" || echo "  [MISSING]  ollama model: nomic-embed-text"; \
+	        fi; \
+	    else \
+	        echo "  [WARN]     ollama daemon not running (start Ollama to verify/pull nomic-embed-text)"; \
+	    fi; \
+	else \
+	    echo "  [MISSING]  ollama (install from https://ollama.com for local embeddings)"; \
+	fi; \
+	if curl -sf http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
+	    echo "  [OK]       chromadb (Docker @ 127.0.0.1:8000)"; \
+	elif [ -f "docker/docker-compose.rag.yml" ] && command -v $(DOCKER) >/dev/null 2>&1 && $(DOCKER) info >/dev/null 2>&1; then \
+	    echo "[INFO] Starting ChromaDB vector DB container (docker/docker-compose.rag.yml)..."; \
+	    $(DOCKER) compose -f docker/docker-compose.rag.yml up -d >/dev/null 2>&1 && sleep 2; \
+	    if curl -sf http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
+	        echo "  [OK]       chromadb (Docker @ 127.0.0.1:8000)"; \
+	    else \
+	        echo "  [WARN]     chromadb container starting (check: docker logs aim65neo-chroma)"; \
+	    fi; \
+	else \
+	    echo "  [WARN]     chromadb not running (start Docker Desktop, then: docker compose -f docker/docker-compose.rag.yml up -d)"; \
+	fi; \
 	echo "======================================================================"; \
 	if [ "$$rc" -ne 0 ]; then \
 		echo "[ERROR] One or more required dependencies are missing."; \
