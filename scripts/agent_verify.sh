@@ -100,6 +100,7 @@ case "$MODE" in
     ;;
   cpld)
     # Full CPLD flow: RTL sim + Docker Quartus synthesis + timing check
+    "$REPO_ROOT/scripts/ensure_docker.sh" docker
     make cpld
     ;;
   teensy)

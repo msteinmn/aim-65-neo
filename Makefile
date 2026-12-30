@@ -350,18 +350,12 @@ setup-deps:
 	else \
 	    echo "  [MISSING]  ollama (install from https://ollama.com for local embeddings)"; \
 	fi; \
-	if curl -sf http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
+	if curl -sf --connect-timeout 1 --max-time 2 http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
 	    echo "  [OK]       chromadb (Docker @ 127.0.0.1:8000)"; \
-	elif [ -f "docker/docker-compose.rag.yml" ] && command -v $(DOCKER) >/dev/null 2>&1 && $(DOCKER) info >/dev/null 2>&1; then \
-	    echo "[INFO] Starting ChromaDB vector DB container (docker/docker-compose.rag.yml)..."; \
-	    $(DOCKER) compose -f docker/docker-compose.rag.yml up -d >/dev/null 2>&1 && sleep 2; \
-	    if curl -sf http://127.0.0.1:8000/api/v2/heartbeat >/dev/null 2>&1; then \
-	        echo "  [OK]       chromadb (Docker @ 127.0.0.1:8000)"; \
-	    else \
-	        echo "  [WARN]     chromadb container starting (check: docker logs aim65neo-chroma)"; \
-	    fi; \
+	elif command -v $(DOCKER) >/dev/null 2>&1; then \
+	    echo "  [IDLE]     chromadb (stopped; auto-starts on demand via make rag-up / scripts/ensure_docker.sh rag)"; \
 	else \
-	    echo "  [WARN]     chromadb not running (start Docker Desktop, then: docker compose -f docker/docker-compose.rag.yml up -d)"; \
+	    echo "  [MISSING]  docker (needed for CPLD synthesis and ChromaDB RAG)"; \
 	fi; \
 	echo "======================================================================"; \
 	if [ "$$rc" -ne 0 ]; then \
@@ -774,3 +768,15 @@ cpld-detect:
 cpld-flash: cpld
 	@command -v $(OPENFPGALOADER) >/dev/null 2>&1 || { echo "[ERROR] openFPGALoader not found. Install via: brew install openfpgaloader"; exit 1; }
 	$(OPENFPGALOADER) -c dirtyJtag --freq $(JTAG_FREQ) $(CPLD_SVF)
+
+# On-demand RAG vector database lifecycle (does not run during setup-deps)
+.PHONY: rag-up rag-stop
+rag-up:
+	@DOCKER="$(DOCKER)" ./scripts/ensure_docker.sh rag
+
+rag-stop:
+	@if [ -f "docker/docker-compose.rag.yml" ] && command -v $(DOCKER) >/dev/null 2>&1 && $(DOCKER) info >/dev/null 2>&1; then \
+	    $(DOCKER) compose -f docker/docker-compose.rag.yml stop; \
+	else \
+	    echo "[INFO] Docker daemon not running; ChromaDB already stopped."; \
+	fi
